@@ -141,7 +141,7 @@ protected:
         std::promise<void> connect_promise;
         EXPECT_CALL(connection_manager_,
                     Connect(Eq(peer_address),
-                            Eq("peer-vm-name:google.sdv.dt.IDataTunnelAgent/default"), _))
+                            Eq("peer-vm-name:com.android.sdv.dt.IDataTunnelAgent/default"), _))
                 .WillOnce([&](auto&, auto&, auto& eh) {
                     event_handler_ = &eh;
                     connect_promise.set_value();
@@ -162,8 +162,8 @@ protected:
     }
 
     void CompleteClientConnection() {
-        auto owned_connection = std::make_unique<FakeConnection>();
-        connection_ = owned_connection.get();
+        auto [owned_connection, deleter] = MakeFakeConnection();
+        connection_ = static_cast<FakeConnection*>(owned_connection.get());
 
         // Client will request handshake and get success.
         std::promise<void> handshake_promise;
@@ -330,7 +330,7 @@ TEST_F(RemoteAgentClientManagerTest, FetchLastMessage_SucceedsAndSendsRequestIfC
 
     auto payload = connection_->GetNextSentDataIfPayload<Payload_LastMessageRequest>();
     ASSERT_TRUE(payload);
-    EXPECT_EQ(payload->topic_name_, kTestTopicName);
+    EXPECT_EQ(payload->topic_name, kTestTopicName);
 }
 
 TEST_F(RemoteAgentClientManagerTest, RequestSubscribe_FailsBeforeStartup) {
@@ -360,7 +360,7 @@ TEST_F(RemoteAgentClientManagerTest,
 
     auto payload = connection_->GetNextSentDataIfPayload<Payload_SubscribeRequest>();
     ASSERT_TRUE(payload);
-    EXPECT_EQ(payload->topic_name_, kTestTopicName);
+    EXPECT_EQ(payload->topic_name, kTestTopicName);
 }
 
 TEST_F(RemoteAgentClientManagerTest, RequestSubscribe_QueuesAndLaterProcessesRequestToUnknownPeer) {
@@ -374,7 +374,7 @@ TEST_F(RemoteAgentClientManagerTest, RequestSubscribe_QueuesAndLaterProcessesReq
 
     auto payload = connection_->GetNextSentDataIfPayload<Payload_SubscribeRequest>();
     ASSERT_TRUE(payload);
-    EXPECT_EQ(payload->topic_name_, kTestTopicName);
+    EXPECT_EQ(payload->topic_name, kTestTopicName);
 }
 
 TEST_F(RemoteAgentClientManagerTest,
