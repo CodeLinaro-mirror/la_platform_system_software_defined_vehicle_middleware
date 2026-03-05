@@ -191,6 +191,47 @@ impl Communicate for SdvComms {
         Ok(Box::pin(dt_stream))
     }
 
+    async fn create_message_stream(
+        &self,
+        type_name: &TypeName,
+        topic_name: &str,
+        options: &SubscribeOptions,
+    ) -> SdvResult<ByteBuffersStream> {
+        let unit_type = UnitType::builder()
+            .set_sdv_package_name(type_name.get_package_name())
+            .set_unit_type_name(type_name.get_type_name())
+            .build()?;
+        let dt_stream = DtStream::create_for_topic(
+            self.context,
+            &unit_type,
+            topic_name,
+            options.get_min_interval(),
+            DtSubscriberOptions { fetch_last_message: options.read_on_subscribe() },
+        )
+        .await?;
+        Ok(Box::pin(dt_stream))
+    }
+
+    async fn create_history_handle(
+        &self,
+        type_name: &TypeName,
+        topic_name: &str,
+        options: &SubscribeOptions,
+    ) -> SdvResult<Box<dyn sdv_mw_rs_comms::ReadHistory>> {
+        let unit_type = UnitType::builder()
+            .set_sdv_package_name(type_name.get_package_name())
+            .set_unit_type_name(type_name.get_type_name())
+            .build()?;
+        let dt_history = sdv_comms::dt::HistoryReader::create_for_topic(
+            self.context,
+            &unit_type,
+            topic_name,
+            options.get_message_count(),
+        )
+        .await?;
+        Ok(Box::new(crate::pubsub_impl::SdvHistory::new(dt_history)))
+    }
+
     async fn create_client_transport(
         &self,
         attributes: &ClientAttributes,
@@ -337,19 +378,17 @@ impl Communicate for SdvComms {
                     .build()?;
 
                 let stream = sd.subscribe_service_unit_change_by_type(&unit_type).await?;
-                let filtered_stream = stream.filter_map(|event: ServiceUnitChangeEvent| {
-                    async move {
-                        match event {
-                            ServiceUnitChangeEvent::Registered(_) => Some(Availability::Available),
-                            ServiceUnitChangeEvent::Unregistered(_) => {
-                                Some(Availability::Unavailable)
-                            }
-                            ServiceUnitChangeEvent::Changed(_) => None,
-                        }
-                    }
-                    .boxed()
-                });
-                Box::pin(filtered_stream)
+                Box::pin(Self::filter_availability_stream(stream))
+            }
+            UnitQuery::Topic((type_name, topic)) => {
+                let unit_type = UnitType::builder()
+                    .set_sdv_package_name(type_name.get_package_name())
+                    .set_unit_type_name(type_name.get_type_name())
+                    .build()?;
+
+                let stream =
+                    sd.subscribe_service_unit_change_by_topic(&unit_type, topic.as_str()).await?;
+                Box::pin(Self::filter_availability_stream(stream))
             }
             _ => {
                 return Err(SdvStatus::with_message(
@@ -396,6 +435,25 @@ impl SdvComms {
             })
             .next()
             .await
+    }
+
+    /// Maps a stream of ServiceUnitChangeEvent to produce a stream of Availability.
+    ///
+    /// Maps `Registered` events to `Availability::Available` and `Unregistered` events to
+    /// `Availability::Unavailable`. `Changed` events are ignored.
+    fn filter_availability_stream(
+        stream: impl Stream<Item = ServiceUnitChangeEvent> + Send + 'static,
+    ) -> impl Stream<Item = Availability> + Send {
+        stream.filter_map(|event: ServiceUnitChangeEvent| {
+            async move {
+                match event {
+                    ServiceUnitChangeEvent::Registered(_) => Some(Availability::Available),
+                    ServiceUnitChangeEvent::Unregistered(_) => Some(Availability::Unavailable),
+                    ServiceUnitChangeEvent::Changed(_) => None,
+                }
+            }
+            .boxed()
+        })
     }
 }
 
@@ -711,6 +769,96 @@ mod test {
         let received = observer.next().await.unwrap().unwrap();
         assert_eq!(received.len(), 1);
         assert_eq!(received[0].pressure, pressure);
+
+        // Dropping the publisher to test for the `Unavailable` event
+        drop(publisher);
+
+        // THEN unavailable
+        assert_eq!(
+            tokio::time::timeout(
+                EVENT_STREAM_TIMEOUT,
+                registration_event_stream_created_at_start.next()
+            )
+            .await,
+            Ok(Some(Availability::Unavailable))
+        );
+        assert_eq!(
+            tokio::time::timeout(
+                EVENT_STREAM_TIMEOUT,
+                registration_event_stream_created_after_publisher.next()
+            )
+            .await,
+            Ok(Some(Availability::Unavailable))
+        );
+    }
+
+    #[tokio::test]
+    async fn test_publication_availability_by_topic() {
+        // We need to init Binder for the event registration stream
+        // as Binder is used internally by SDV Service Discovery.
+        // Events are not emitted unless `binder::ProcessState::start_thread_pool()`
+        // is called beforehand.
+        binder::ProcessState::start_thread_pool();
+
+        let bundle_name: &str = "PublicationAvailabilityTopic";
+        let publication_name: &str = "pressure-publication";
+        let topic_name: &str = "pressure_topic";
+
+        // GIVEN a TypeName and topic.
+        let type_name =
+            TypeName::builder().package_name(PACKAGE).type_name(TYPE_NAME).build().unwrap();
+
+        let context = ContextRef::create(
+            ServiceFqin::from_str(&format!("{VM}:{PACKAGE}.{bundle_name}/sample"))
+                .expect("ServiceFqin should not be malformed"),
+        );
+        let comms = Arc::new(SdvComms { context });
+
+        // WHEN create registration event stream
+        let mut registration_event_stream_created_at_start = comms
+            .create_registration_event_stream(&UnitQuery::Topic((
+                type_name.clone(),
+                topic_name.to_string(),
+            )))
+            .await
+            .unwrap();
+
+        // WHEN creating a publisher using SdvComms.
+        let publisher = new_pressure_publisher(
+            comms.clone(),
+            publication_name,
+            Some(TYPE_NAME),
+            Some(topic_name),
+            PublisherMetadata::builder().message_count(10).message_size(5).build().unwrap(),
+        )
+        .await;
+
+        // AND WHEN creating a registration event stream after the publisher was created
+        let mut registration_event_stream_created_after_publisher = comms
+            .create_registration_event_stream(&UnitQuery::Topic((
+                type_name.clone(),
+                topic_name.to_string(),
+            )))
+            .await
+            .unwrap();
+
+        // THEN both event streams have an available item.
+        assert_eq!(
+            tokio::time::timeout(
+                EVENT_STREAM_TIMEOUT,
+                registration_event_stream_created_at_start.next()
+            )
+            .await,
+            Ok(Some(Availability::Available))
+        );
+        assert_eq!(
+            tokio::time::timeout(
+                EVENT_STREAM_TIMEOUT,
+                registration_event_stream_created_after_publisher.next()
+            )
+            .await,
+            Ok(Some(Availability::Available))
+        );
 
         // Dropping the publisher to test for the `Unavailable` event
         drop(publisher);
@@ -2183,11 +2331,38 @@ mod test {
                 .unwrap(),
         );
 
+        // AND GIVEN an observer on the same topic.
+        let mut observer = observe::<Pressure>(
+            comms
+                .create_message_stream(&fq_type_name, topic_name, &SubscribeOptions::default())
+                .await
+                .unwrap(),
+        );
+
+        // AND GIVEN a history on the same topic.
+        const HISTORY_BUFFER_SIZE: u32 = 2;
+        let history = History::<Pressure>::new(
+            comms
+                .create_history_handle(
+                    &fq_type_name,
+                    topic_name,
+                    &SubscribeOptions::builder()
+                        .message_count(HISTORY_BUFFER_SIZE)
+                        .build()
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        );
+
         // Needed for the topic reader to be created on a separate process.
         tokio::time::sleep(TOPIC_CREATION_DURATION).await;
 
         // WHEN messages are published from both publishers.
         pub_one.publish(&Pressure { pressure: 1234, ..Default::default() }).unwrap();
+
+        // Make sure History copy data in the same order
+        tokio::time::sleep(TOPIC_CREATION_DURATION).await;
         pub_two.publish(&Pressure { pressure: 5678, ..Default::default() }).unwrap();
 
         // THEN the subscriber can read messages from both publishers.
@@ -2197,5 +2372,30 @@ mod test {
         read.sort_by_key(|x| x.pressure);
         assert_eq!(read[0].pressure, 1234);
         assert_eq!(read[1].pressure, 5678);
+
+        // AND THEN the observer can receive messages from both publishers.
+        let mut received = observer.next().await.unwrap().unwrap();
+        assert_eq!(received.len(), 2);
+        received.sort_by_key(|x| x.pressure);
+        assert_eq!(received[0].pressure, 1234);
+        assert_eq!(received[1].pressure, 5678);
+
+        // THEN one can read from history.
+        // SLEEP to ensure the message is forwarded to the history buffer.
+        tokio::time::sleep(HISTORY_PROCESSING_DURATION).await;
+        let history_read_batch = history.read_from_history(HISTORY_BUFFER_SIZE).unwrap();
+        assert_eq!(history_read_batch.len(), HISTORY_BUFFER_SIZE as usize);
+        assert_eq!(history_read_batch[0].pressure, 1234);
+        assert_eq!(history_read_batch[1].pressure, 5678);
+
+        // WHEN a new message is published
+        pub_two.publish(&Pressure { pressure: 5678, ..Default::default() }).unwrap();
+
+        // SLEEP to ensure the message is forwarded to the history buffer.
+        tokio::time::sleep(HISTORY_PROCESSING_DURATION).await;
+        let history_read_batch = history.read_from_history(HISTORY_BUFFER_SIZE + 1).unwrap();
+        assert_eq!(history_read_batch.len(), HISTORY_BUFFER_SIZE as usize);
+        assert_eq!(history_read_batch[0].pressure, 5678);
+        assert_eq!(history_read_batch[1].pressure, 5678);
     }
 }

@@ -175,18 +175,18 @@ impl Communicate for LocalComms {
     ) -> SdvResult<Pin<Box<dyn Stream<Item = Availability> + Send>>> {
         let (mut tx, rx): (mpsc::Sender<Availability>, mpsc::Receiver<Availability>) =
             mpsc::channel(1);
-        let publication_name = match attributes {
-            UnitQuery::Name(name) => name.get_service_unit_name().to_owned(),
-            UnitQuery::Type(name) => name.to_string(),
-            _ => {
+        let topic_name = match attributes {
+            UnitQuery::Name(name) => {
+                self.find_channel_queue_for_publisher(name.get_service_unit_name())
+            }
+            UnitQuery::Topic((_, topic)) => Some(topic.clone()),
+            UnitQuery::Type(_) | &_ => {
                 return Err(SdvStatus::with_message(
                     SdvStatusCode::Unimplemented,
-                    "UnitQuery variant not handled.",
+                    "UnitQuery::Type not handled for create_registration_event_stream.",
                 ))
             }
         };
-
-        let mut topic_name = self.find_channel_queue_for_publisher(&publication_name);
 
         let publishers = self.publishers.lock().unwrap();
         let availability = if let Some(ref channel) = topic_name {
@@ -201,12 +201,8 @@ impl Communicate for LocalComms {
 
         let _ = tx.try_send(availability);
 
-        if topic_name.is_none() {
-            // if the channel does not exist, let's register this on the test default channel
-            topic_name = Some("pressure-channel".to_string())
-        }
-        let topic_name = topic_name.expect("Expecting channel name to be set");
-        self.registration_streams.lock().unwrap().entry(topic_name).or_default().push(tx);
+        let topic_to_register = topic_name.unwrap_or_else(|| "pressure-channel".to_string());
+        self.registration_streams.lock().unwrap().entry(topic_to_register).or_default().push(tx);
 
         Ok(Box::pin(rx))
     }
@@ -246,7 +242,39 @@ impl Communicate for LocalComms {
         _type_name: &TypeName,
         _options: &SubscribeOptions,
     ) -> SdvResult<ByteBuffersStream> {
-        unimplemented!("subscribe by type not implemented")
+        unimplemented!("observe by type not implemented")
+    }
+
+    async fn create_message_stream(
+        &self,
+        _type_name: &TypeName,
+        topic_name: &str,
+        _options: &SubscribeOptions,
+    ) -> SdvResult<ByteBuffersStream> {
+        let msg_queues = self.msg_queues.lock().unwrap();
+        match msg_queues.get(topic_name) {
+            Some(msg_q_arc) => {
+                let stream = msg_q_arc.lock().unwrap().observe();
+                Ok(stream)
+            }
+            None => Err(SdvStatus::new(SdvStatusCode::Unavailable)),
+        }
+    }
+
+    async fn create_history_handle(
+        &self,
+        _type_name: &TypeName,
+        topic_name: &str,
+        options: &SubscribeOptions,
+    ) -> SdvResult<Box<dyn sdv_mw_rs_comms::ReadHistory>> {
+        let msg_queues = self.msg_queues.lock().unwrap();
+        match msg_queues.get(topic_name) {
+            Some(msg_q_arc) => {
+                let id = msg_q_arc.lock().unwrap().enable_history(options.get_message_count());
+                Ok(Box::new(crate::pubsub_impl::LocalHistory::new(msg_q_arc.clone(), id)))
+            }
+            None => Err(SdvStatus::new(SdvStatusCode::Unavailable)),
+        }
     }
 
     async fn create_server_transport(
@@ -574,7 +602,10 @@ mod test {
 
         // WHEN create registration event stream
         let mut registration_event_stream_created_at_start = comms
-            .create_registration_event_stream(&UnitQuery::Name(get_pressure_unit_name()))
+            .create_registration_event_stream(&UnitQuery::Topic((
+                get_pressure_type_name(),
+                DEFAULT_TOPIC_NAME.to_string(),
+            )))
             .await
             .unwrap();
         // THEN unavailable before the publisher was created
@@ -615,7 +646,10 @@ mod test {
 
         // WHEN create registration event stream after the publisher was created
         let mut registration_event_stream_created_after_publisher = comms
-            .create_registration_event_stream(&UnitQuery::Name(get_pressure_unit_name()))
+            .create_registration_event_stream(&UnitQuery::Topic((
+                get_pressure_type_name(),
+                DEFAULT_TOPIC_NAME.to_string(),
+            )))
             .await
             .unwrap();
         // THEN available
@@ -714,7 +748,10 @@ mod test {
 
         // WHEN create registration event stream after the publisher was dropped
         let mut registration_event_stream_created_after_publisher_dropped = comms
-            .create_registration_event_stream(&UnitQuery::Name(get_pressure_unit_name()))
+            .create_registration_event_stream(&UnitQuery::Topic((
+                get_pressure_type_name(),
+                DEFAULT_TOPIC_NAME.to_string(),
+            )))
             .await
             .unwrap();
         // THEN unavailable
@@ -748,21 +785,81 @@ mod test {
                 .unwrap(),
         );
 
+        // AND WHEN an observer is created
+        let mut observer = observe::<Pressure>(
+            comms
+                .create_message_stream(
+                    &get_pressure_type_name(),
+                    DEFAULT_TOPIC_NAME,
+                    &SubscribeOptions::default(),
+                )
+                .await
+                .unwrap(),
+        );
+
+        // AND WHEN an history reader is created
+        const HISTORY_MESSAGE_COUNT: u32 = 3;
+        let history = History::<Pressure>::new(
+            comms
+                .create_history_handle(
+                    &get_pressure_type_name(),
+                    DEFAULT_TOPIC_NAME,
+                    &SubscribeOptions::builder()
+                        .message_count(HISTORY_MESSAGE_COUNT)
+                        .build()
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        );
+
         // WHEN publisher1 publishes a message
         let mut pressure_msg_1 = Pressure::new();
         pressure_msg_1.pressure = 1234;
         let _ = publisher1.publish(&pressure_msg_1);
+
+        // THEN the subscriber can read the message
+        let messages = subscriber.read_next_messages(1).unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].pressure, 1234);
+
+        // THEN the observer can receive the message
+        let messages = observer.next().await.unwrap().unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].pressure, 1234);
 
         // AND WHEN publisher2 publishes a message
         let mut pressure_msg_2 = Pressure::new();
         pressure_msg_2.pressure = 5678;
         let _ = publisher2.publish(&pressure_msg_2);
 
-        // THEN the subscriber can read both messages
-        let messages = subscriber.read_next_messages(2).unwrap();
+        // THEN the subscriber can read the message
+        let messages = subscriber.read_next_messages(1).unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].pressure, 5678);
+
+        // THEN the observer can receive the message
+        let messages = observer.next().await.unwrap().unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].pressure, 5678);
+
+        // THEN we can read 2 messages from history;
+        let messages = history.read_from_history(HISTORY_MESSAGE_COUNT).unwrap();
         assert_eq!(messages.len(), 2);
-        let mut pressures: Vec<u32> = messages.iter().map(|m| m.pressure).collect();
-        pressures.sort();
-        assert_eq!(pressures, vec![1234, 5678]);
+        assert_eq!(messages[0].pressure, 1234);
+        assert_eq!(messages[1].pressure, 5678);
+
+        pressure_msg_2.pressure = 9012;
+        let _ = publisher2.publish(&pressure_msg_2);
+
+        pressure_msg_1.pressure = 3456;
+        let _ = publisher1.publish(&pressure_msg_1);
+
+        // THEN we can read 3 messages from history;
+        let messages = history.read_from_history(HISTORY_MESSAGE_COUNT).unwrap();
+        assert_eq!(messages.len(), HISTORY_MESSAGE_COUNT as usize);
+        assert_eq!(messages[0].pressure, 5678);
+        assert_eq!(messages[1].pressure, 9012);
+        assert_eq!(messages[2].pressure, 3456);
     }
 }
