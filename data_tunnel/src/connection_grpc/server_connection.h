@@ -36,8 +36,8 @@ namespace android::sdv::dt::agent {
 // Server-side specialization of GrpcConnectionBase.
 class GrpcServerConnection : public GrpcConnectionBase<grpc::ServerGenericBidiReactor> {
 public:
-    static GrpcServerConnection* Start(ConnectionManager::EventHandler& event_handler,
-                                       grpc::GenericCallbackServerContext* context);
+    static GrpcServerConnection* Start(grpc::GenericCallbackServerContext* context,
+                                       ConnectionManager::AcceptCallback& accept_cb);
 
     // Returns a string representation of the connection.
     std::string ToString() const;
@@ -46,8 +46,8 @@ public:
     virtual void RequestDisconnect() override;
 
 private:
-    GrpcServerConnection(ConnectionManager::EventHandler& event_handler,
-                         grpc::GenericCallbackServerContext* context);
+    GrpcServerConnection(grpc::GenericCallbackServerContext* context,
+                         ConnectionManager::AcceptCallback& accept_cb);
 
     // Server-specific implementations of operation required by GrpcConnectionBase.
     std::shared_ptr<const grpc::AuthContext> GetAuthContext() const;
@@ -58,9 +58,9 @@ private:
     // Called when GRPC is done with the connection.
     virtual void OnDone() override;
 
-    ConnectionManager::EventHandler& event_handler_;
     std::string peer_;
     grpc::GenericCallbackServerContext* context_;
+    ConnectionManager::AcceptCallback accept_cb_;
 };
 
 }  // namespace android::sdv::dt::agent

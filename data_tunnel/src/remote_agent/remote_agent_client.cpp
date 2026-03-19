@@ -127,13 +127,14 @@ RemoteAgentClient::LastMessageResultFuture RemoteAgentClient::FetchLastMessage(
     return result_future;
 }
 
-void RemoteAgentClient::ActivateConnection() {
+void RemoteAgentClient::ActivateConnection(IConnectionHolder connection) {
     ALOGD("RemoteAgentClient(%s): ActivateConnection running", peer_vm_name_.c_str());
     // Process all the pending subscription requests
     std::lock_guard guard(lock_);
     if (client_state_ != ClientState::CONNECT_WAIT) {
         return;
     }
+    connection_ = std::move(connection);
     client_state_ = ClientState::ACTIVE;
     std::erase_if(subscriptions_, [this](const auto& entry) {
         const auto& topic_name = entry.second.topic.GetMetadata().name;
@@ -436,18 +437,12 @@ void RemoteAgentClient::DeactivateConnection() {
         subscription.second.is_active = false;
     }
 
+    connection_.reset();
+
     // Return to CONNECT_WAIT if this wasn't a requested disconnect.
     if (client_state_ != ClientState::TERMINATING) {
         client_state_ = ClientState::CONNECT_WAIT;
     }
-}
-
-void RemoteAgentClient::OnConnectionManagerEvent(
-        ::sdv::SdvResult<IConnectionHolder> connection_result) {
-    std::unique_lock guard(lock_);
-    pending_connection_result_.emplace(std::move(connection_result));
-    guard.unlock();
-    pending_connection_ready_.notify_one();
 }
 
 void RemoteAgentClient::ConnectionThread(ConnectionManager& connection_manager,
@@ -464,43 +459,77 @@ void RemoteAgentClient::ConnectionThread(ConnectionManager& connection_manager,
         }
         first_iteration = false;
 
-        // Initiate outbound connect
-        ALOGD("Connecting to %s @ %s", peer_vm_name_.c_str(), peer_address_.ToString().c_str());
-        connection_manager.Connect(peer_address_, MakeFqinString(peer_identity_.name), *this);
+        // Destroying a promise that has not had a value set normally resolves the promise with
+        // an exception that is to be thrown when get() is called on the associated future.  But
+        // (possibly because we disable exceptions) in practice it's terminating the program from
+        // the promise destructor.
+        // This should never happen normally (the ConnectionManager::Connect implementation should
+        // always fire the connect callback before destroying it), but it does happen in some tests.
+        // To avoid requiring tests to deal with this and provide some extra insurance against a bug
+        // in ConnectionManager, this class wraps the promise and ensures that it's resolved before
+        // being destroyed.
+        class ConnectResultPromise {
+            std::atomic<bool> was_set_ = false;
+            std::promise<::sdv::SdvStatus> promise_;
 
-        // Wait for connect result
-        std::unique_lock guard(lock_);
-        pending_connection_ready_.wait(guard, [&]() -> bool {
-            // We don't check client_state_ because we need to hang around long enough for the
-            // Connect call above to fire OnConnectionManagerEvent, or we'll get a segfault.
-            return pending_connection_result_.has_value();
-        });
+        public:
+            auto get_future() { return promise_.get_future(); }
+            void set_value(::sdv::SdvStatus status) {
+                if (!was_set_.exchange(true, std::memory_order::relaxed)) {
+                    promise_.set_value(std::move(status));
+                } else {
+                    ALOGW("RemoteAgentClient::ConnectResultPromise: attempt to resolve twice.");
+                }
+            }
+            ~ConnectResultPromise() {
+                if (!was_set_.exchange(true, std::memory_order::relaxed)) {
+                    ALOGW("RemoteAgentClient::ConnectResultPromise destroyed without being "
+                          "resolved.  Resolving now.");
+                    promise_.set_value(::sdv::SdvStatus(::sdv::SdvStatusCode::kUnknown));
+                }
+            }
+        };
 
-        // Move pending_connection_result_ contents into local storage.
-        auto connection_result = std::exchange(pending_connection_result_, std::nullopt);
-        guard.unlock();
+        // Promise is shared to make capturing lambda copyable as required by std::function.
+        auto connect_promise = std::make_shared<ConnectResultPromise>();
+        auto connect_future = connect_promise->get_future();
+
+        // This handler captures (and takes ownership of) only connect_promise, so it can safely
+        // be executed even if the RemoteAgentClient has been destroyed.  This means the
+        // RemoteAgentClient can abandon the pending connection and be deleted when termination is
+        // requested, without waiting until the connect result is available.
+        auto connect_cb = [connect_promise = std::move(connect_promise)](::sdv::SdvStatus status) {
+            connect_promise->set_value(status);
+        };
+
+        auto connection =
+                connection_manager.Connect(peer_address_, MakeFqinString(peer_identity_.name),
+                                           std::move(connect_cb));
+
+        // Wait for connect result, waking periodically to check for termination.
+        while (connect_future.wait_for(std::chrono::milliseconds(100)) ==
+                       std::future_status::timeout &&
+               client_state_ != ClientState::TERMINATING);
 
         if (client_state_ == ClientState::TERMINATING) {
             break;
         }
-        if (!connection_result->has_value()) {
+
+        auto connect_status = connect_future.get();
+        if (!connect_status.isOk()) {
             ALOGE("RemoteAgentClient(%s): Connect() error: %s", peer_vm_name_.c_str(),
-                  connection_result->error().toString().c_str());
+                  connect_status.toString().c_str());
             continue;
         }
 
-        if (!handshaker.PerformHandshake(*connection_result->value(), peer_vm_name_)) {
+        if (!handshaker.PerformHandshake(*connection, peer_vm_name_)) {
             ALOGE("RemoteAgentClient(%s): Failed handshake", peer_vm_name_.c_str());
             continue;
         }
 
-        connection_ = std::move(connection_result->value());
-        ActivateConnection();
+        ActivateConnection(std::move(connection));
         HandleConnectionMessages();
         DeactivateConnection();
-
-        // Do possibly blocking delete in this thread to avoid having it happen in binder.
-        connection_.reset();
     }
 
     std::lock_guard guard(lock_);

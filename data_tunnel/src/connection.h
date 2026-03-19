@@ -210,13 +210,27 @@ public:
     virtual ~ConnectionManager() = default;
     virtual void Shutdown() = 0;
 
-    virtual bool Listen(EventHandler& event_handler) = 0;
+    // Listens for inbound connections.
+    // Accept callback will be fired each time a new inbound connection is established.
+    using AcceptCallback = std::function<void(IConnectionHolder)>;
+    virtual bool Listen(AcceptCallback accept_cb) = 0;
 
+    // Connect() asynchronously initiates a connection to a remote peer.
+    //
+    // The returned connection is not yet ready for use, and is only provided to the application to
+    // allow it to abandon the connection without waiting for the connect operation to complete.
+    //
+    // The application must wait for the connect_cb to fire and report success before sending /
+    // receiving data using the connection.
+    //
     // addr: The raw IP / socket to connect to.
     // target_name: Expected name of the target we're connecting to, required for peer
-    // authentication when running with ssl enabled.
-    virtual void Connect(const SocketAddressV4& addr, const std::string& target_name,
-                         EventHandler& event_handler) = 0;
+    //   authentication when running with ssl enabled.
+    // connect_cb: Callback that will be fired when the connect operation succeeds or fails.
+    //   Note that this callback will always be fired, even if the connection is abandoned.
+    using ConnectCallback = std::function<void(::sdv::SdvStatus)>;
+    virtual IConnectionHolder Connect(const SocketAddressV4& addr, const std::string& target_name,
+                                      ConnectCallback connect_cb) = 0;
 
 protected:
     ConnectionManager(const IPAddressV4& local_ip) : local_ip_(local_ip), listen_port_(0) {}

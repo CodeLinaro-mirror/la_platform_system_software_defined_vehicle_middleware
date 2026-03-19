@@ -144,7 +144,6 @@ protected:
     std::shared_ptr<StrictMock<MockTransportSupportAgent>> transport_support_agent_;
     std::shared_ptr<IAuthoritiesListener> authorities_listener_;
     std::shared_ptr<IServiceUnitChangeListener> service_unit_change_listener_;
-    ConnectionManager::EventHandler* listen_event_handler_;
     FakeConnection* connection_;
     std::unique_ptr<RemoteAgentService> service_;
 };

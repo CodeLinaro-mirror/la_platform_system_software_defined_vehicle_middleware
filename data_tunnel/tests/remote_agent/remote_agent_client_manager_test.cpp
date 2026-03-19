@@ -98,16 +98,12 @@ protected:
     std::shared_ptr<StrictMock<MockTransportSupportAgent>> transport_support_agent_;
     std::shared_ptr<IServiceUnitChangeListener> listener_;
     RemoteAgentClientManager client_manager_;
-    ConnectionManager::EventHandler* event_handler_;
+    ConnectionManager::ConnectCallback connect_cb_;
     FakeConnection* connection_;
 
     ~RemoteAgentClientManagerTest() {
-        if (event_handler_) {
+        if (connection_) {
             listener_->onServiceUnitUnregistered(kTestPeerServiceUnitDefinition);
-            if (!connection_) {
-                event_handler_->OnConnectionManagerEvent(
-                        base::unexpected(::sdv::SdvStatus(::sdv::SdvStatusCode::kInternal)));
-            }
         }
     }
 
@@ -142,16 +138,19 @@ protected:
         EXPECT_CALL(connection_manager_,
                     Connect(Eq(peer_address),
                             Eq("peer-vm-name:com.android.sdv.dt.IDataTunnelAgent/default"), _))
-                .WillOnce([&](auto&, auto&, auto& eh) {
-                    event_handler_ = &eh;
+                .WillOnce([&](auto&, auto&, auto connect_cb) {
+                    auto [connection, releaser] = MakeFakeConnection();
+                    connection_ = static_cast<FakeConnection*>(connection.get());
+                    connect_cb_ = std::move(connect_cb);
                     connect_promise.set_value();
+                    return std::move(connection);
                 });
 
         listener_->onServiceUnitRegistered(kTestPeerServiceUnitDefinition);
 
         ASSERT_EQ(connect_promise.get_future().wait_for(std::chrono::seconds(1)),
                   std::future_status::ready);
-        ASSERT_NE(event_handler_, nullptr);
+        ASSERT_TRUE(connect_cb_);
 
         Mock::VerifyAndClearExpectations(transport_support_agent_.get());
         Mock::VerifyAndClearExpectations(&connection_manager_);
@@ -162,9 +161,6 @@ protected:
     }
 
     void CompleteClientConnection() {
-        auto [owned_connection, deleter] = MakeFakeConnection();
-        connection_ = static_cast<FakeConnection*>(owned_connection.get());
-
         // Client will request handshake and get success.
         std::promise<void> handshake_promise;
         EXPECT_CALL(handshaker_, PerformHandshake(_, _)).WillOnce([&](auto&, auto) {
@@ -172,7 +168,7 @@ protected:
             return kTestPeerVmName;
         });
 
-        event_handler_->OnConnectionManagerEvent(std::move(owned_connection));
+        connect_cb_(::sdv::SdvStatus(::sdv::SdvStatusCode::kOk));
 
         ASSERT_EQ(handshake_promise.get_future().wait_for(std::chrono::seconds(1)),
                   std::future_status::ready);
@@ -258,9 +254,12 @@ TEST_F(RemoteAgentClientManagerTest, onServiceUnitRegistered_CreatesClientThatIn
     std::promise<void> connect_promise;
     EXPECT_CALL(connection_manager_,
                 Connect(Eq(peer_address), Eq(MakeFqinString(kTestPeerFqin)), _))
-            .WillOnce([&](auto&, auto&, auto& eh) {
-                event_handler_ = &eh;
+            .WillOnce([&](auto&, auto&, auto connect_cb) {
+                auto [connection, releaser] = MakeFakeConnection();
+                connection_ = static_cast<FakeConnection*>(connection.get());
+                connect_cb_ = std::move(connect_cb);  // Delay destruct until test teardown
                 connect_promise.set_value();
+                return std::move(connection);
             });
 
     listener_->onServiceUnitRegistered(kTestPeerServiceUnitDefinition);

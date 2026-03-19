@@ -34,10 +34,9 @@
 
 namespace android::sdv::dt::agent {
 
-GrpcServerConnection* GrpcServerConnection::Start(ConnectionManager::EventHandler& event_handler,
-                                                  grpc::GenericCallbackServerContext* context) {
-    auto conn =
-            std::unique_ptr<GrpcServerConnection>(new GrpcServerConnection(event_handler, context));
+GrpcServerConnection* GrpcServerConnection::Start(grpc::GenericCallbackServerContext* context,
+                                                  ConnectionManager::AcceptCallback& accept_cb) {
+    auto conn = std::unique_ptr<GrpcServerConnection>(new GrpcServerConnection(context, accept_cb));
 
     // Trigger explicit send of initial metadata so that we'll get an OnSendInitialMetadataDone
     // event to tell us when the connection is ready and we can pass it to the event handler.
@@ -47,12 +46,9 @@ GrpcServerConnection* GrpcServerConnection::Start(ConnectionManager::EventHandle
     return conn.release();
 }
 
-GrpcServerConnection::GrpcServerConnection(ConnectionManager::EventHandler& event_handler,
-                                           grpc::GenericCallbackServerContext* context) :
-      GrpcConnectionBase(),
-      event_handler_(event_handler),
-      peer_(context->peer()),
-      context_(context) {}
+GrpcServerConnection::GrpcServerConnection(grpc::GenericCallbackServerContext* context,
+                                           ConnectionManager::AcceptCallback& accept_cb) :
+      GrpcConnectionBase(), peer_(context->peer()), context_(context), accept_cb_(accept_cb) {}
 
 std::string GrpcServerConnection::ToString() const {
     return std::format("GrpcServerConnection({})", peer_);
@@ -69,7 +65,8 @@ std::shared_ptr<const grpc::AuthContext> GrpcServerConnection::GetAuthContext() 
 void GrpcServerConnection::OnSendInitialMetadataDone(bool success) {
     if (!success) {
         ALOGW("%s: Failure establishing connection", ToString().c_str());
-        // Release hold to allow connection to finish.
+        // Tell GRPC to finish the connection; it was never given to the application so
+        // no need to wait for the application to release it.
         Finish(grpc::Status::CANCELLED);
         return;
     }
@@ -77,10 +74,10 @@ void GrpcServerConnection::OnSendInitialMetadataDone(bool success) {
     ALOGI("%s: Connection established", ToString().c_str());
 
     // Since connect succeeded, send the connection to the client application.
-    event_handler_.OnConnectionManagerEvent(IConnectionHolder(this, [](IConnection* iconn) {
+    accept_cb_(IConnectionHolder(this, [](IConnection* iconn) {
         // This releaser function must not block, and we need to keep the connection around until
-        // GRPC is finished with it.  So instead of deleting it right away we tell GRPC to finish it
-        // done with it, so that GRPC will finalize it and call OnDone, which can then delete.
+        // GRPC is finished with it.  So instead of deleting it right away we tell GRPC to finish
+        // it, after which OnDone is called and it can be deleted.
 
         // Get typed pointer and verify that all read/write operations are terminated.
         auto* gconn = static_cast<GrpcServerConnection*>(iconn);

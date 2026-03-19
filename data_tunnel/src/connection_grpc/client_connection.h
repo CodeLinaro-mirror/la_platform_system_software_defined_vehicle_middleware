@@ -41,9 +41,11 @@ using ClientGenericBidiReactor = grpc::ClientBidiReactor<grpc::ByteBuffer, grpc:
 // Client-side specialization of GrpcConnectionBase.
 class GrpcClientConnection : public GrpcConnectionBase<ClientGenericBidiReactor> {
 public:
-    static void Start(ConnectionManager::EventHandler& event_handler, const SocketAddressV4& addr,
-                      const std::string& target,
-                      std::shared_ptr<grpc::ChannelCredentials> credentials);
+    static IConnectionHolder Start(const SocketAddressV4& addr, const std::string& target,
+                                   std::shared_ptr<grpc::ChannelCredentials> credentials,
+                                   ConnectionManager::ConnectCallback connect_cb);
+
+    virtual ~GrpcClientConnection();
 
     // Returns a string representation of the connection.
     virtual std::string ToString() const;
@@ -52,9 +54,9 @@ public:
     virtual void RequestDisconnect() override;
 
 private:
-    GrpcClientConnection(ConnectionManager::EventHandler& event_handler,
-                         const SocketAddressV4& addr, const std::string& target,
-                         std::shared_ptr<grpc::Channel> channel);
+    GrpcClientConnection(const SocketAddressV4& addr, const std::string& target,
+                         std::shared_ptr<grpc::Channel> channel,
+                         ConnectionManager::ConnectCallback connect_cb);
 
     std::shared_ptr<const grpc::AuthContext> GetAuthContext() const;
 
@@ -71,11 +73,11 @@ private:
     // How long to wait after a connection failure before trying again.
     static constexpr auto kConnectRetryDelay = std::chrono::seconds(1);
 
-    ConnectionManager::EventHandler& event_handler_;
     SocketAddressV4 peer_;
     std::string target_;
     std::unique_ptr<grpc::GenericStub> stub_;
     std::unique_ptr<grpc::ClientContext> context_;
+    ConnectionManager::ConnectCallback connect_cb_;
 };
 
 }  // namespace android::sdv::dt::agent

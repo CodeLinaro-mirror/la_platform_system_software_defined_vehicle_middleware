@@ -73,8 +73,8 @@ protected:
         EXPECT_CALL(*service_registration_agent_, registerServiceUnit(_, _, _, _, _))
                 .WillOnce(Return(ndk::ScopedAStatus::ok()));
 
-        EXPECT_CALL(connection_manager_, Listen(_)).WillOnce([&](auto& eh) {
-            event_handler_ = &eh;
+        EXPECT_CALL(connection_manager_, Listen(_)).WillOnce([&](auto cb) {
+            accept_cb_ = std::move(cb);
             return true;
         });
 
@@ -96,7 +96,7 @@ protected:
     }
 
     MockConnectionManager connection_manager_;
-    ConnectionManager::EventHandler* event_handler_;
+    ConnectionManager::AcceptCallback accept_cb_;
     FakeConnection* connection_ = nullptr;
     StrictMock<MockHandshaker> handshaker_;
     TopicManager topic_manager_;
@@ -118,8 +118,8 @@ TEST_F(RemoteAgentServerTest, Startup_And_Shutdown_Success) {
             });
 
     // Starts connection manager listening
-    EXPECT_CALL(connection_manager_, Listen(_)).WillOnce([&](auto& eh) {
-        event_handler_ = &eh;
+    EXPECT_CALL(connection_manager_, Listen(_)).WillOnce([&](auto cb) {
+        accept_cb_ = std::move(cb);
         return true;
     });
 
@@ -185,8 +185,8 @@ TEST_F(RemoteAgentServerTest, Startup_FailsOnTransportRegistrationFailure) {
             .WillOnce(Return(ndk::ScopedAStatus::ok()));
 
     // Listen starts.
-    EXPECT_CALL(connection_manager_, Listen(_)).WillOnce([&](auto& eh) {
-        event_handler_ = &eh;
+    EXPECT_CALL(connection_manager_, Listen(_)).WillOnce([&](auto cb) {
+        accept_cb_ = std::move(cb);
         return true;
     });
 
@@ -203,9 +203,8 @@ TEST_F(RemoteAgentServerTest, Startup_FailsOnTransportRegistrationFailure) {
 }
 
 TEST_F(RemoteAgentServerTest, DropsConnectionReceivedWhileShutdown) {
-    // Startup server to get event handler, then shut it down again.
+    // Startup server to populate accept_cb_, then shut it down again.
     StartupServer();
-    auto* event_handler = event_handler_;
 
     // Shutdown will unregister service unit.
     EXPECT_CALL(*service_registration_agent_, unregisterServiceUnit(Eq(kUnitName)))
@@ -217,7 +216,7 @@ TEST_F(RemoteAgentServerTest, DropsConnectionReceivedWhileShutdown) {
     auto [connection, releaser] = MakeFakeConnection();
 
     EXPECT_CALL(*releaser, Call(Eq(connection.get())));
-    event_handler->OnConnectionManagerEvent(std::move(connection));
+    accept_cb_(std::move(connection));
 }
 
 TEST_F(RemoteAgentServerTest, AcceptsConnectionAndSpawnsSession) {
@@ -232,7 +231,7 @@ TEST_F(RemoteAgentServerTest, AcceptsConnectionAndSpawnsSession) {
     });
 
     auto [connection, deleter] = MakeFakeConnection();
-    event_handler_->OnConnectionManagerEvent(std::move(connection));
+    accept_cb_(std::move(connection));
 
     WaitForConditionOrTimeout([&]() { return server_.GetTotalSessionCount() == 1; });
     EXPECT_TRUE(server_.GetPairedClientVmNames().empty());
@@ -253,7 +252,7 @@ TEST_F(RemoteAgentServerTest, ReplacesExistingSessionForVmWithNew) {
 
     EXPECT_CALL(handshaker_, PerformHandshake(_, Eq(std::nullopt))).WillOnce(Return(kTestVmName));
 
-    event_handler_->OnConnectionManagerEvent(std::move(first_connection_owned));
+    accept_cb_(std::move(first_connection_owned));
 
     // Wait for session to show up in list.
     ASSERT_TRUE(WaitForConditionOrTimeout(
@@ -269,7 +268,7 @@ TEST_F(RemoteAgentServerTest, ReplacesExistingSessionForVmWithNew) {
 
     auto [second_connection_owned, second_deleter] = MakeFakeConnection();
     auto* second_connection = static_cast<FakeConnection*>(second_connection_owned.get());
-    event_handler_->OnConnectionManagerEvent(std::move(second_connection_owned));
+    accept_cb_(std::move(second_connection_owned));
 
     // Wait until second session shows up.
     EXPECT_TRUE(server_.GetPairedClientVmNames().contains(kTestVmName));
@@ -300,7 +299,7 @@ TEST_F(RemoteAgentServerTest, CleansUpTerminatedSessions_OnNewConnection) {
     EXPECT_CALL(handshaker_,
                 PerformHandshake(Address(first_connection_owned.get()), Eq(std::nullopt)))
             .WillOnce(Return(kTestVmName));
-    event_handler_->OnConnectionManagerEvent(std::move(first_connection_owned));
+    accept_cb_(std::move(first_connection_owned));
 
     // Fake failure of first connection and sleep briefly to give it a chance to process.
     first_connection->EnqueueReceiveFailure();
@@ -313,7 +312,7 @@ TEST_F(RemoteAgentServerTest, CleansUpTerminatedSessions_OnNewConnection) {
     auto [second_connection_owned, second_deleter] = MakeFakeConnection();
 
     // Get a new connection for a different VM; handshake will block and wait for main
-    // thread so we can inspect connections present at that point, after OnConnectionManagerEvent
+    // thread so we can inspect connections present at that point, after OnConnectionAccepted
     // has run but before OnHandshakeSuccess does.
     std::promise<void> handshake_block;
     EXPECT_CALL(handshaker_,
@@ -322,7 +321,7 @@ TEST_F(RemoteAgentServerTest, CleansUpTerminatedSessions_OnNewConnection) {
                 handshake_block.get_future().get();
                 return kSecondTestVmName;
             });
-    event_handler_->OnConnectionManagerEvent(std::move(second_connection_owned));
+    accept_cb_(std::move(second_connection_owned));
 
     // Give new connection thread a bit of time start handshake, then check that only new
     // (not-yet-paired) session present.
@@ -348,12 +347,12 @@ TEST_F(RemoteAgentServerTest, CleansUpTerminatedSessions_OnHandshakeSuccess) {
     EXPECT_CALL(handshaker_,
                 PerformHandshake(Address(first_connection_owned.get()), Eq(std::nullopt)))
             .WillOnce(Return(kTestVmName));
-    event_handler_->OnConnectionManagerEvent(std::move(first_connection_owned));
+    accept_cb_(std::move(first_connection_owned));
 
     auto [second_connection_owned, second_deleter] = MakeFakeConnection();
 
     // Get a new connection for a different VM; handshake will block and wait for main
-    // thread so we can inspect connections present at that point, after OnConnectionManagerEvent
+    // thread so we can inspect connections present at that point, after OnConnectionAccepted
     // has run but before OnHandshakeSuccess does.
     std::promise<void> handshake_block;
     EXPECT_CALL(handshaker_,
@@ -362,7 +361,7 @@ TEST_F(RemoteAgentServerTest, CleansUpTerminatedSessions_OnHandshakeSuccess) {
                 handshake_block.get_future().get();
                 return kSecondTestVmName;
             });
-    event_handler_->OnConnectionManagerEvent(std::move(second_connection_owned));
+    accept_cb_(std::move(second_connection_owned));
 
     // Give new connection thread a bit of time start handshake, then check that both sessions
     // present but only the first is paired (so far).
@@ -440,7 +439,7 @@ TEST_F(RemoteAgentServerTest, DumpStats) {
         return std::optional<std::string>(kTestVmName);
     });
 
-    event_handler_->OnConnectionManagerEvent(std::move(owned_connection));
+    accept_cb_(std::move(owned_connection));
     ASSERT_TRUE(WaitForConditionOrTimeout([&]() { return server_.GetTotalSessionCount() == 1; }));
 
     // Check output with unpaired session.

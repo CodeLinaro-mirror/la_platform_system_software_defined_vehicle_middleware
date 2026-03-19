@@ -49,16 +49,15 @@ public:
     virtual void Shutdown() override;
 
     // Starts listening for incoming connections.
-    virtual bool Listen(EventHandler& event_handler) override;
+    virtual bool Listen(AcceptCallback accept_cb) override;
 
     // Initiates a connection to a remote endpoint.
-    virtual void Connect(const SocketAddressV4& addr, const std::string& target,
-                         EventHandler& event_handler) override;
+    virtual IConnectionHolder Connect(const SocketAddressV4& addr, const std::string& target,
+                                      ConnectCallback connect_cb) override;
 
     virtual ~GrpcConnectionManager();
 
 private:
-    // Called by Grpc framework for each incoming connection.
     // Called by Grpc framework for each incoming connection.
     grpc::ServerGenericBidiReactor* CreateReactor(
             grpc::GenericCallbackServerContext* context) override;
@@ -69,7 +68,7 @@ private:
     std::shared_ptr<grpc::ChannelCredentials> MakeClientCredentials(
             const std::optional<ConnectionManager::SslConfig>& ssl_config);
 
-    EventHandler* listen_event_handler_ = nullptr;
+    AcceptCallback accept_cb_;
     std::unique_ptr<grpc::Server> server_ = nullptr;
     std::optional<SslConfig> ssl_config_ = std::nullopt;
 };
