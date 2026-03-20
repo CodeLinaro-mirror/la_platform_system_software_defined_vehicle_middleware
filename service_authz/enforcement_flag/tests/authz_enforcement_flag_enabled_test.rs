@@ -19,9 +19,9 @@ use sdv_authz_enforcement_flag::SystemPropertyAuthzEnforcementFlag;
 /// template config is applied which turns on authz enforcement flag
 /// before test run and turns it off after the test run.
 #[test]
-fn authz_enforcement_flag_enabled_by_config_is_lenient() {
+fn authz_enforcement_flag_enabled_by_config_is_permissions_only() {
     assert_eq!(
         SystemPropertyAuthzEnforcementFlag::new().get_enforcement_strategy(),
-        AuthzStrategy::Lenient
+        AuthzStrategy::PermissionsOnly
     );
 }

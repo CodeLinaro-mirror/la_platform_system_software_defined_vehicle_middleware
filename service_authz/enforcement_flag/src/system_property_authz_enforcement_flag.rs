@@ -59,10 +59,11 @@ impl AuthzEnforcementFlag for SystemPropertyAuthzEnforcementFlag {
 
 /// Returns authz enforcement strategy read from `sdv.authz.enable` system property.
 ///
-/// Returns `AuthzStrategy::Lenient` if flag is not set correctly, or error during reading system
-/// property, or property does not exist, or failed to determine whether the build type is "user".
+/// Returns `AuthzStrategy::PermissionsOnly` if flag is not set correctly, or error during
+/// reading system property, or property does not exist, or failed to determine whether the build
+/// type is "user".
 fn get_enforcement_strategy_from_property(property_path: &str) -> AuthzStrategy {
-    const DEFAULT_ENFORCEMENT_STRATEGY: AuthzStrategy = AuthzStrategy::Lenient;
+    const DEFAULT_ENFORCEMENT_STRATEGY: AuthzStrategy = AuthzStrategy::PermissionsOnly;
 
     match is_user_build() {
         Ok(is_user_build) => {
@@ -90,7 +91,7 @@ fn get_enforcement_strategy_from_property(property_path: &str) -> AuthzStrategy 
             "strict" => AuthzStrategy::Strict,
             "disabled" => AuthzStrategy::Disabled,
             // Legacy property values
-            "true" => AuthzStrategy::Lenient,
+            "true" => AuthzStrategy::PermissionsOnly,
             "false" => AuthzStrategy::Disabled,
             _ => {
                 error!(
