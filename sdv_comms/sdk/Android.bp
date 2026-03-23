@@ -142,6 +142,7 @@ rust_test {
     rustlibs: [
         "libgoogletest_rust",
         "liblazy_static",
+        "librand",
         "libsdv_comms_ctx_impl",
         "libsdv_comms_dt",
         "libsdv_comms_id",
