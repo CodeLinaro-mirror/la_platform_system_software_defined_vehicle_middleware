@@ -20,7 +20,6 @@
 
 #include "remote_agent/remote_agent_topic_exporter.h"
 
-#include <android-base/scopeguard.h>
 #include <log/log.h>
 
 #include <algorithm>
@@ -38,7 +37,7 @@ using proto::Payload_LastMessageRequest;
 using proto::Payload_LastMessageResult;
 using proto::Payload_SubscribeRequest;
 
-RemoteAgentServerSession::RemoteAgentServerSession(std::unique_ptr<IConnection> connection,
+RemoteAgentServerSession::RemoteAgentServerSession(IConnectionHolder connection,
                                                    const RemoteAgentHandshaker& handshaker,
                                                    HandshakeCallback handshake_cb,
                                                    TopicManager& topic_manager) :
@@ -49,6 +48,8 @@ RemoteAgentServerSession::RemoteAgentServerSession(std::unique_ptr<IConnection> 
     connection_thread_ =
             std::jthread([this, &handshaker, handshake_cb = std::move(handshake_cb)]() {
                 ConnectionThread(handshaker, std::move(handshake_cb));
+                std::unique_lock guard(connection_lock_);
+                connection_.reset();
             });
 }
 
@@ -58,23 +59,34 @@ RemoteAgentServerSession::~RemoteAgentServerSession() {
 }
 
 void RemoteAgentServerSession::RequestTerminate() {
-    connection_->RequestDisconnect();
+    std::unique_lock guard(connection_lock_);
+    if (connection_) {
+        connection_->RequestDisconnect();
+    }
+}
+
+bool RemoteAgentServerSession::IsTerminated() {
+    std::unique_lock guard(connection_lock_);
+    return !connection_;
 }
 
 void RemoteAgentServerSession::DumpStats(std::ostream& out_stream) const {
-    out_stream << std::format("\t{},{},{},{}\n", peer_vm_name_, connection_->ToString(),
-                              connection_->BytesSent(), connection_->BytesReceived());
+    std::unique_lock guard(connection_lock_);
+    if (connection_) {
+        out_stream << std::format("\t{},{},{},{}\n", peer_vm_name_, connection_->ToString(),
+                                  connection_->BytesSent(), connection_->BytesReceived());
+    }
 }
 
 bool RemoteAgentServerSession::HandleLastMessageRequest(const Payload_LastMessageRequest& request,
                                                         RawBuffer& send_buffer) {
-    auto& topic_name = request.topic_name_;
+    auto& topic_name = request.topic_name;
     ALOGD("RemoteAgentServerSession(%s): Last message request for %s", peer_vm_name_.c_str(),
           topic_name.c_str());
 
     Payload_LastMessageResult response;
-    response.topic_name_ = topic_name;
-    response.result_ = Payload_LastMessageResult::Result_Failure;
+    response.topic_name = topic_name;
+    response.result = Payload_LastMessageResult::Result_Failure;
 
     // Try to fetch the last message and populate the payload
     auto topic = topic_manager_.FindTopic(topic_name, /* local_only= */ true);
@@ -87,8 +99,8 @@ bool RemoteAgentServerSession::HandleLastMessageRequest(const Payload_LastMessag
             ALOGW("RemoteAgentServerSession(%s): Unable to get last message from %s.",
                   peer_vm_name_.c_str(), topic_name.c_str());
         } else {
-            response.result_ = Payload_LastMessageResult::Result_Ok;
-            response.buffer_ = RawBuffer(*message);
+            response.result = Payload_LastMessageResult::Result_Ok;
+            response.buffer = RawBuffer(*message);
         }
     }
 
@@ -110,16 +122,6 @@ void RemoteAgentServerSession::ConnectionThread(
         const RemoteAgentHandshaker& handshaker,
         RemoteAgentServerSession::HandshakeCallback handshake_cb) {
     ALOGD("RemoteAgentServerSession(%s)::ConnectionThread started", peer_vm_name_.c_str());
-
-    android::base::ScopeGuard exit_guard([this]() {
-        // Do potentially-blocking Disconnect from ConnectionThread so that destruction
-        // doesn't have to wait on it and so that we don't depend on garbage collection to
-        // shut down server connection and allow ConnectionManager destruction to complete.
-        connection_->Disconnect();
-
-        // Ensure marked inactive on exit.
-        connection_thread_active_ = false;
-    });
 
     RawBuffer send_buffer(kDefaultBufferSize);
     // ReceivePayload() may later increase the buffer size if needed
@@ -158,7 +160,7 @@ void RemoteAgentServerSession::ConnectionThread(
             should_continue = exporter.HandleSubscribeRequest(*sub_request, send_buffer);
         } else {
             ALOGE("RemoteAgentServerSession(%s): Received unsupported payload type: %d",
-                  peer_vm_name_.c_str(), payload->type_);
+                  peer_vm_name_.c_str(), payload->type);
         }
     }
 }

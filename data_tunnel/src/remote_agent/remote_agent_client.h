@@ -61,12 +61,12 @@ public:
     };
 
     // Exists to support testing.
-    std::unordered_map<std::string, Subscription> Subscriptions() { return subscriptions_; }
+    std::unordered_map<int32_t, Subscription> Subscriptions() { return subscriptions_; }
 
     void DumpStats(std::ostream& out_stream) const;
 
 private:
-    ::sdv::SdvStatus SendSubscribeRequest(const std::string& publication_name);
+    ::sdv::SdvStatus SendSubscribeRequest(const std::string& topic_name, int32_t publication_id);
 
     // Moves the connection from CONNECT_WAIT to ACTIVE, executing any pending operations that were
     // waiting for this transition.
@@ -82,7 +82,7 @@ private:
     // and updating client_state_ if needed.
     void DeactivateConnection();
 
-    void OnConnectionManagerEvent(::sdv::SdvResult<std::unique_ptr<IConnection>>);
+    void OnConnectionManagerEvent(::sdv::SdvResult<IConnectionHolder>);
 
     void ConnectionThread(ConnectionManager&, const RemoteAgentHandshaker&);
 
@@ -105,8 +105,8 @@ private:
     };
     std::unordered_map<std::string, LastMessageRequest> last_message_requests_;
 
-    // List of remote topics imported from this peer.  Guarded by lock_.
-    std::unordered_map<std::string, Subscription> subscriptions_;
+    // List of remote topics imported from this peer.  Key is internal pub_id.  Guarded by lock_.
+    std::unordered_map<int32_t, Subscription> subscriptions_;
 
     // State of the Client.
     enum class ClientState {
@@ -128,12 +128,12 @@ private:
     // Used to pass new connection to ConnectionThread; can't just assign
     // connection_ because it may be occupied in a receive wait.
     std::condition_variable pending_connection_ready_;
-    std::optional<::sdv::SdvResult<std::unique_ptr<IConnection>>> pending_connection_result_;
+    std::optional<::sdv::SdvResult<IConnectionHolder>> pending_connection_result_;
 
     // Outbound connection to "Server" DT Agent.
     // Only modified by connection_thread; can only be used by code outside of connection_thread_
     // when connection_state_ is ACTIVE and lock_ is held.
-    std::unique_ptr<IConnection> connection_;
+    IConnectionHolder connection_;
 
     // Thread executing ConnectionThread
     std::jthread connection_thread_;

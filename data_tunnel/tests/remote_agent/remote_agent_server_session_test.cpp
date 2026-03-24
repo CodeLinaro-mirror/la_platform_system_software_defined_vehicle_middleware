@@ -47,12 +47,14 @@ namespace {
 
 static const char* kTestVmName = "testvm2";
 static const char* kTestTopicName = "test-topic-name";
+static uint32_t kTestTopicSubId = 42;
 
 class RemoteAgentServerSessionTest : public ::testing::Test {
 protected:
     void PrepareSession() {
-        auto connection = std::make_unique<FakeConnection>();
-        connection_ = connection.get();
+        auto [connection, releaser] = MakeFakeConnection();
+        connection_ = static_cast<FakeConnection*>(connection.get());
+        connection_releaser_ = std::move(releaser);
 
         EXPECT_CALL(handshaker_,
                     PerformHandshake(Address(static_cast<IConnection*>(connection.get())),
@@ -122,6 +124,7 @@ protected:
     // Ownership of the connection will be handed into the RemoteAgentServerSession, but tests
     // retain a raw pointer so they can interact with it.
     FakeConnection* connection_;
+    FakeConnectionReleaser connection_releaser_;
     StrictMock<MockHandshaker> handshaker_;
     StrictMock<MockFunction<RemoteAgentServerSession::HandshakeCallback>> handshake_callback_;
     TopicManager topic_manager_;
@@ -130,19 +133,18 @@ protected:
 };
 
 TEST_F(RemoteAgentServerSessionTest, Construction_BecomesInactiveOnHandshakeFailure) {
-    auto connection = std::make_unique<FakeConnection>();
-    connection_ = connection.get();
+    auto [connection, releaser] = MakeFakeConnection();
+    connection_ = static_cast<FakeConnection*>(connection.get());
 
     // Will attempt handshake on construction and get failure.
-    EXPECT_CALL(handshaker_,
-                PerformHandshake(Address(static_cast<IConnection*>(connection_)), Eq(std::nullopt)))
+    EXPECT_CALL(handshaker_, PerformHandshake(Address(connection.get()), Eq(std::nullopt)))
             .WillOnce(Return(std::nullopt));
 
     // Handshake callback never fires since handshake fails.
     EXPECT_CALL(handshake_callback_, Call(_, _)).Times(0);
 
-    // ConnectionThread should call Disconnect before exiting.
-    EXPECT_CALL(*connection_, Disconnect());
+    // ConnectionThread should release connection before exiting.
+    EXPECT_CALL(*releaser, Call(Eq(connection.get())));
 
     RemoteAgentServerSession session(std::move(connection), handshaker_,
                                      handshake_callback_.AsStdFunction(), topic_manager_);
@@ -156,7 +158,7 @@ TEST_F(RemoteAgentServerSessionTest, Construction_BecomesInactiveOnHandshakeFail
 }
 
 TEST_F(RemoteAgentServerSessionTest, Construction_ReportsHandshakeSuccess) {
-    auto connection = std::make_unique<FakeConnection>();
+    auto [connection, deleter] = MakeFakeConnection();
 
     // Will attempt handshake on construction, which returns success with VM name.
     EXPECT_CALL(handshaker_,
@@ -188,16 +190,16 @@ TEST_F(RemoteAgentServerSessionTest, RequestTerminate_Shuts_Down_Connection) {
         connection_->SetSendDataReturnValue(false);
     });
 
-    EXPECT_CALL(*connection_, Disconnect());
+    EXPECT_CALL(*connection_releaser_, Call(Eq(connection_)));
 
     session_->RequestTerminate();
 
     // Session should reach terminated state.
     WaitForConditionOrTimeout([&]() { return session_->IsTerminated(); });
 
-    // Explicitly verify connection_ expectations before Session destruction to
+    // Explicitly verify connection_releaser_ expectations before Session destruction to
     // ensure they don't depend on destruction.
-    Mock::VerifyAndClearExpectations(connection_);
+    Mock::VerifyAndClearExpectations(connection_releaser_.get());
 }
 
 TEST_F(RemoteAgentServerSessionTest, LastMessage_FailsForUnknownTopic) {
@@ -207,9 +209,9 @@ TEST_F(RemoteAgentServerSessionTest, LastMessage_FailsForUnknownTopic) {
 
     auto payload = connection_->GetNextSentDataIfPayload<Payload_LastMessageResult>();
     ASSERT_TRUE(payload);
-    EXPECT_EQ(payload->topic_name_, kTestTopicName);
-    EXPECT_EQ(payload->result_, Payload_LastMessageResult::Result_Failure);
-    EXPECT_EQ(payload->buffer_.Size(), 0);
+    EXPECT_EQ(payload->topic_name, kTestTopicName);
+    EXPECT_EQ(payload->result, Payload_LastMessageResult::Result_Failure);
+    EXPECT_EQ(payload->buffer.Size(), 0);
 }
 
 TEST_F(RemoteAgentServerSessionTest, LastMessage_FailsForRemoteTopic) {
@@ -220,9 +222,9 @@ TEST_F(RemoteAgentServerSessionTest, LastMessage_FailsForRemoteTopic) {
 
     auto payload = connection_->GetNextSentDataIfPayload<Payload_LastMessageResult>();
     ASSERT_TRUE(payload);
-    EXPECT_EQ(payload->topic_name_, kTestTopicName);
-    EXPECT_EQ(payload->result_, Payload_LastMessageResult::Result_Failure);
-    EXPECT_EQ(payload->buffer_.Size(), 0);
+    EXPECT_EQ(payload->topic_name, kTestTopicName);
+    EXPECT_EQ(payload->result, Payload_LastMessageResult::Result_Failure);
+    EXPECT_EQ(payload->buffer.Size(), 0);
 }
 
 TEST_F(RemoteAgentServerSessionTest, LastMessage_SucceedsWithEmptyBufferForEmptyTopic) {
@@ -233,9 +235,9 @@ TEST_F(RemoteAgentServerSessionTest, LastMessage_SucceedsWithEmptyBufferForEmpty
 
     auto payload = connection_->GetNextSentDataIfPayload<Payload_LastMessageResult>();
     ASSERT_TRUE(payload);
-    EXPECT_EQ(payload->topic_name_, kTestTopicName);
-    EXPECT_EQ(payload->result_, Payload_LastMessageResult::Result_Ok);
-    EXPECT_EQ(payload->buffer_.Size(), 0);
+    EXPECT_EQ(payload->topic_name, kTestTopicName);
+    EXPECT_EQ(payload->result, Payload_LastMessageResult::Result_Ok);
+    EXPECT_EQ(payload->buffer.Size(), 0);
 }
 
 TEST_F(RemoteAgentServerSessionTest, LastMessage_Success) {
@@ -247,10 +249,10 @@ TEST_F(RemoteAgentServerSessionTest, LastMessage_Success) {
 
     auto payload = connection_->GetNextSentDataIfPayload<Payload_LastMessageResult>();
     ASSERT_TRUE(payload);
-    EXPECT_EQ(payload->topic_name_, kTestTopicName);
-    EXPECT_EQ(payload->result_, Payload_LastMessageResult::Result_Ok);
-    EXPECT_EQ(payload->buffer_.Size(), kTestMessageSize);
-    const auto* message = reinterpret_cast<const TestMessageType*>(payload->buffer_.Ptr());
+    EXPECT_EQ(payload->topic_name, kTestTopicName);
+    EXPECT_EQ(payload->result, Payload_LastMessageResult::Result_Ok);
+    EXPECT_EQ(payload->buffer.Size(), kTestMessageSize);
+    const auto* message = reinterpret_cast<const TestMessageType*>(payload->buffer.Ptr());
     EXPECT_EQ(*message, 31337);
 }
 
@@ -268,10 +270,10 @@ TEST_F(RemoteAgentServerSessionTest, LastMessage_SuccessWithLargeMessages) {
 
     auto payload = connection_->GetNextSentDataIfPayload<Payload_LastMessageResult>();
     ASSERT_TRUE(payload);
-    EXPECT_EQ(payload->topic_name_, kTestTopicName);
-    EXPECT_EQ(payload->result_, Payload_LastMessageResult::Result_Ok);
-    EXPECT_EQ(payload->buffer_.Size(), kBigMessageSize);
-    EXPECT_EQ(memcmp(payload->buffer_.Ptr(), &big_messages[1], kBigMessageSize), 0);
+    EXPECT_EQ(payload->topic_name, kTestTopicName);
+    EXPECT_EQ(payload->result, Payload_LastMessageResult::Result_Ok);
+    EXPECT_EQ(payload->buffer.Size(), kBigMessageSize);
+    EXPECT_EQ(memcmp(payload->buffer.Ptr(), &big_messages[1], kBigMessageSize), 0);
 }
 
 // Single happy-path case for working with RemoteAgentTopicExporter; most server-side
@@ -282,19 +284,20 @@ TEST_F(RemoteAgentServerSessionTest, Subscription_FullFlow) {
 
     WriteTestTopicMessages({15, 25});
 
-    connection_->EnqueueParcelForReceive(1234, Payload_SubscribeRequest(kTestTopicName));
+    connection_->EnqueueParcelForReceive(1234,
+                                         Payload_SubscribeRequest(kTestTopicName, kTestTopicSubId));
 
     // Get a subscribe result including the last message content.
     auto sub_result_payload = connection_->GetNextSentDataIfPayload<Payload_SubscribeResult>();
     ASSERT_TRUE(sub_result_payload);
-    EXPECT_EQ(sub_result_payload->topic_name_, kTestTopicName);
-    EXPECT_EQ(sub_result_payload->result_, Payload_SubscribeResult::Result_Ok);
-    EXPECT_EQ(sub_result_payload->message_size_, kTestMessageSize);
-    EXPECT_EQ(sub_result_payload->message_count_, kTestMessageCount);
-    EXPECT_EQ(sub_result_payload->has_last_message_, 1);
-    EXPECT_GE(sub_result_payload->last_message_content_.Size(), 1 * kTestMessageSize);
+    EXPECT_EQ(sub_result_payload->subscriber_pub_id, kTestTopicSubId);
+    EXPECT_EQ(sub_result_payload->result, Payload_SubscribeResult::Result_Ok);
+    EXPECT_EQ(sub_result_payload->message_size, kTestMessageSize);
+    EXPECT_EQ(sub_result_payload->message_count, kTestMessageCount);
+    EXPECT_EQ(sub_result_payload->has_last_message, 1);
+    EXPECT_GE(sub_result_payload->last_message_content.Size(), 1 * kTestMessageSize);
     const auto* messages = reinterpret_cast<const TestMessageType*>(
-            sub_result_payload->last_message_content_.Ptr());
+            sub_result_payload->last_message_content.Ptr());
     EXPECT_EQ(messages[0], 25);
 
     // Brief sleep to ensure Exporter processing thread returns to waiting and doesn't
@@ -305,11 +308,10 @@ TEST_F(RemoteAgentServerSessionTest, Subscription_FullFlow) {
 
     auto data_payload_2 = connection_->GetNextSentDataIfPayload<Payload_TopicRawData>();
     ASSERT_TRUE(data_payload_2);
-    EXPECT_EQ(data_payload_2->topic_name_, kTestTopicName);
-    EXPECT_EQ(data_payload_2->data_size_, 2 * kTestMessageSize);
-    EXPECT_GE(data_payload_2->buffer_.Size(), 2 * kTestMessageSize);
-    const auto* messages_2 =
-            reinterpret_cast<const TestMessageType*>(data_payload_2->buffer_.Ptr());
+    EXPECT_EQ(data_payload_2->subscriber_pub_id, kTestTopicSubId);
+    EXPECT_EQ(data_payload_2->data_size, 2 * kTestMessageSize);
+    EXPECT_GE(data_payload_2->buffer.Size(), 2 * kTestMessageSize);
+    const auto* messages_2 = reinterpret_cast<const TestMessageType*>(data_payload_2->buffer.Ptr());
     EXPECT_EQ(messages_2[0], 35);
     EXPECT_EQ(messages_2[1], 45);
 
@@ -317,7 +319,7 @@ TEST_F(RemoteAgentServerSessionTest, Subscription_FullFlow) {
 
     auto destroyed_payload = connection_->GetNextSentDataIfPayload<Payload_TopicDestroyed>();
     ASSERT_TRUE(destroyed_payload);
-    EXPECT_EQ(destroyed_payload->topic_name_, kTestTopicName);
+    EXPECT_EQ(destroyed_payload->subscriber_pub_id, kTestTopicSubId);
 }
 
 }  // namespace

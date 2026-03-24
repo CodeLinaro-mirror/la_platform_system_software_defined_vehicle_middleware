@@ -47,11 +47,11 @@ namespace {
 static const char* kTestVmName_1 = "peer_vm_1";
 static const char* kTestVmName_2 = "peer_vm_2";
 
-// EncodedNameForCert("peer_vm_1:google.sdv.dt.IDataTunnelAgent/default")
-static const char* kTestEncodedIdentity_1 = "8ugkptjiqkt0odn9rlodhtdvts7hlmk79vsmiv2ad1qulbnffh9g";
+// EncodedNameForCert("peer_vm_1:com.android.sdv.dt.IDataTunnelAgent/default")
+static const char* kPeerEncodedIdentity_1 = "456qtdgtj9vgmjj273vt3dh215r3qfar57g8vbemocj6iaiv4k00";
 
-// EncodedNameForCert("peer_vm_2:google.sdv.dt.IDataTunnelAgent/default")
-static const char* kTestEncodedIdentity_2 = "hd0g6qbe2hpar3s6osjkdlkt31jhs1gdhuod8g0th0sl08haffu0";
+// EncodedNameForCert("peer_vm_2:com.android.sdv.dt.IDataTunnelAgent/default")
+static const char* kPeerEncodedIdentity_2 = "v2kccpjo4ct81v85hugk8vnuc989hkhh107dt8ct2nm7l833l7pg";
 
 static const char* kTestTopicName = "test-topic";
 static const size_t kTestTopicMessageSize = 57;
@@ -69,10 +69,9 @@ static const ServiceIdentity kDtAgentServiceIdentity_1 = ServiceIdentity{
         .name = kDtAgentFqin_1,
 };
 
-using ConnectionResult = ::sdv::SdvResult<std::unique_ptr<IConnection>>;
+using ConnectionResult = ::sdv::SdvResult<IConnectionHolder>;
 struct TestEventHandler : ConnectionManager::EventHandler {
-    virtual void OnConnectionManagerEvent(
-            ::sdv::SdvResult<std::unique_ptr<IConnection>> result) override {
+    virtual void OnConnectionManagerEvent(::sdv::SdvResult<IConnectionHolder> result) override {
         std::unique_lock guard(lock_);
         result_queue_.emplace(std::move(result));
         cv_.notify_one();
@@ -92,7 +91,7 @@ struct TestEventHandler : ConnectionManager::EventHandler {
 private:
     std::mutex lock_;
     std::condition_variable cv_;
-    std::queue<::sdv::SdvResult<std::unique_ptr<IConnection>>> result_queue_;
+    std::queue<::sdv::SdvResult<IConnectionHolder>> result_queue_;
 };
 
 struct IntegrationTestFixture {
@@ -117,7 +116,7 @@ struct IntegrationTestFixture {
                                server_connection_manager->GetListenPort());
     }
 
-    std::pair<std::unique_ptr<IConnection>, std::unique_ptr<IConnection>> MakeConnectionPair() {
+    std::pair<IConnectionHolder, IConnectionHolder> MakeConnectionPair() {
         auto listen_address = StartServerListen();
 
         TestEventHandler client_event_handler;

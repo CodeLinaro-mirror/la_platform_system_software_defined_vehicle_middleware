@@ -91,6 +91,7 @@ public:
         topic_ = topic_manager_.RegisterTopic(metadata, /* client_id = */ 0, is_remote,
                                               std::move(mq));
         ASSERT_TRUE(topic_);
+        topic_id_ = topic_->GetId();
         auto reader = topic_->CreateReader();
         ASSERT_TRUE(reader);
         topic_reader_.emplace(std::move(*reader));
@@ -102,8 +103,8 @@ public:
         ASSERT_NE(bytes, 0);
 
         Payload_TopicRawData payload(bytes);
-        payload.topic_name_ = kTestTopicName;
-        memcpy(payload.buffer_.Ptr(), data, bytes);
+        payload.subscriber_pub_id = topic_id_;
+        memcpy(payload.buffer.Ptr(), data, bytes);
         connection_->EnqueueParcelForReceive(777, payload);
     }
 
@@ -131,8 +132,9 @@ public:
     }
 
     void CompleteConnection() {
-        auto owned_connection = std::make_unique<FakeConnection>();
-        connection_ = owned_connection.get();
+        auto [owned_connection, releaser] = MakeFakeConnection();
+        connection_ = static_cast<FakeConnection*>(owned_connection.get());
+        releaser_ = std::move(releaser);
 
         std::promise<void> handshake_promise;
         EXPECT_CALL(handshaker_,
@@ -167,7 +169,7 @@ public:
 
         auto payload = connection_->GetNextSentDataIfPayload<Payload_LastMessageRequest>();
         ASSERT_TRUE(payload);
-        ASSERT_EQ(payload->topic_name_, kTestTopicName);
+        ASSERT_EQ(payload->topic_name, kTestTopicName);
     }
 
     void PrepareClientWithPendingSubscribeRequest(size_t message_size = kTestMessageSize) {
@@ -180,15 +182,16 @@ public:
 
         auto payload = connection_->GetNextSentDataIfPayload<Payload_SubscribeRequest>();
         ASSERT_TRUE(payload);
-        ASSERT_EQ(payload->topic_name_, kTestTopicName);
+        ASSERT_EQ(payload->topic_name, kTestTopicName);
+        ASSERT_EQ(payload->subscriber_pub_id, topic_id_);
     }
 
     void EnqueueSubscribeResultOkForReceive() {
         Payload_SubscribeResult subscribe_result;
-        subscribe_result.topic_name_ = kTestTopicName;
-        subscribe_result.result_ = Payload_SubscribeResult::Result_Ok;
-        subscribe_result.message_size_ = topic_->GetMetadata().message_size;
-        subscribe_result.message_count_ = topic_->GetMetadata().message_count;
+        subscribe_result.subscriber_pub_id = topic_id_;
+        subscribe_result.result = Payload_SubscribeResult::Result_Ok;
+        subscribe_result.message_size = topic_->GetMetadata().message_size;
+        subscribe_result.message_count = topic_->GetMetadata().message_count;
         connection_->EnqueueParcelForReceive(242, subscribe_result);
     }
 
@@ -199,21 +202,23 @@ public:
         // Give ConnectionThread a chance to work.
         WaitForConditionOrTimeout([&]() {
             auto subs = client_->Subscriptions();
-            return subs.contains(kTestTopicName) && subs.at(kTestTopicName).is_active;
+            return subs.contains(topic_id_) && subs.at(topic_id_).is_active;
         });
 
         // Topic active
         ASSERT_TRUE(topic_manager_.FindTopic(kTestTopicName, /*local_only=*/false));
-        ASSERT_TRUE(client_->Subscriptions().at(kTestTopicName).is_active);
+        ASSERT_TRUE(client_->Subscriptions().at(topic_id_).is_active);
     }
 
 protected:
     MockConnectionManager connection_manager_;
     FakeConnection* connection_;
+    FakeConnectionReleaser releaser_;
     ConnectionManager::EventHandler* connect_event_handler_ = nullptr;
     StrictMock<MockHandshaker> handshaker_;
     TopicManager topic_manager_;
-    Topic* topic_;
+    Topic* topic_ = nullptr;
+    uint32_t topic_id_ = 0;
     std::optional<Topic::Reader> topic_reader_;
     std::optional<RemoteAgentClient> client_;
     RemoteAgentClient::LastMessageResultFuture pending_last_message_result_;
@@ -253,8 +258,8 @@ TEST_F(RemoteAgentClientTest, ConnectionThread_RetriesOnConnectFailure) {
 TEST_F(RemoteAgentClientTest, ConnectionThread_RetriesOnHandshakeFailure) {
     PrepareClientAwaitingConnectResult();
 
-    auto owned_connection = std::make_unique<FakeConnection>();
-    connection_ = owned_connection.get();
+    auto [owned_connection, releaser] = MakeFakeConnection();
+    connection_ = static_cast<FakeConnection*>(owned_connection.get());
 
     std::promise<void> second_connect_promise;
     {
@@ -264,6 +269,9 @@ TEST_F(RemoteAgentClientTest, ConnectionThread_RetriesOnHandshakeFailure) {
                     PerformHandshake(Address(static_cast<IConnection*>(connection_)),
                                      Eq(kTestVmName)))
                 .WillOnce(Return(std::nullopt));
+
+        // Connection whose handshake fails will be dropped.
+        EXPECT_CALL(*releaser, Call(Eq(static_cast<IConnection*>(owned_connection.get()))));
 
         EXPECT_CALL(connection_manager_,
                     Connect(Eq(kTestServerAddress), Eq(kTestServerFqinString),
@@ -279,17 +287,35 @@ TEST_F(RemoteAgentClientTest, ConnectionThread_RetriesOnHandshakeFailure) {
               std::future_status::ready);
 }
 
+TEST_F(RemoteAgentClientTest, ConnectionThread_DropsConnectionThatSucceedsWhileTerminating) {
+    PrepareClientAwaitingConnectResult();
+
+    auto [owned_connection, releaser] = MakeFakeConnection();
+
+    client_->RequestTerminate();
+
+    EXPECT_CALL(*releaser, Call(Eq(owned_connection.get())));
+    connect_event_handler_->OnConnectionManagerEvent(std::move(owned_connection));
+}
+
 TEST_F(RemoteAgentClientTest, ConnectionThread_ReconnectsAfterFailure) {
     PrepareClientWithActiveConnection();
 
     std::promise<void> reconnect_promise;
-    EXPECT_CALL(connection_manager_,
-                Connect(Eq(kTestServerAddress), Eq(kTestServerFqinString),
-                        Address(connect_event_handler_)))
-            .WillOnce([&](const auto&, const auto&, auto&) { reconnect_promise.set_value(); });
+    {
+        ::testing::InSequence s;
+
+        // Old connection will be dropped
+        EXPECT_CALL(*releaser_, Call(Eq(connection_)));
+
+        EXPECT_CALL(connection_manager_,
+                    Connect(Eq(kTestServerAddress), Eq(kTestServerFqinString),
+                            Address(connect_event_handler_)))
+                .WillOnce([&](const auto&, const auto&, auto&) { reconnect_promise.set_value(); });
+    }
 
     // Simulate connection failure.
-    connection_->Disconnect();
+    connection_->RequestDisconnect();
 
     ASSERT_EQ(reconnect_promise.get_future().wait_for(std::chrono::seconds(4)),
               std::future_status::ready);
@@ -304,7 +330,7 @@ TEST_F(RemoteAgentClientTest, FetchLastMessage_SendsRequestAndReturnsUnresolvedF
     // Message was sent to peer.
     auto payload = connection_->GetNextSentDataIfPayload<Payload_LastMessageRequest>();
     ASSERT_TRUE(payload);
-    EXPECT_EQ(payload->topic_name_, kTestTopicName);
+    EXPECT_EQ(payload->topic_name, kTestTopicName);
 
     // Future not already resolved
     EXPECT_EQ(result_future.wait_for(std::chrono::seconds(0)), std::future_status::timeout);
@@ -351,8 +377,8 @@ TEST_F(RemoteAgentClientTest, FetchLastMessage_ResolvesFutureToFailureOnFailureM
 
     // Make client receive failure result.
     Payload_LastMessageResult payload;
-    payload.topic_name_ = kTestTopicName;
-    payload.result_ = Payload_LastMessageResult::Result_Failure;
+    payload.topic_name = kTestTopicName;
+    payload.result = Payload_LastMessageResult::Result_Failure;
     connection_->EnqueueParcelForReceive(124, payload);
 
     // Future resolves to failure.
@@ -366,8 +392,8 @@ TEST_F(RemoteAgentClientTest, FetchLastMessage_ResolvesFutureToEmptyBufferOnOkBu
 
     // Make client receive OK result with empty buffer from peer.
     Payload_LastMessageResult payload;
-    payload.topic_name_ = kTestTopicName;
-    payload.result_ = Payload_LastMessageResult::Result_Ok;
+    payload.topic_name = kTestTopicName;
+    payload.result = Payload_LastMessageResult::Result_Ok;
     connection_->EnqueueParcelForReceive(124, payload);
 
     // Future resolved to empty buffer.
@@ -385,9 +411,9 @@ TEST_F(RemoteAgentClientTest, FetchLastMessage_ResolvesFutureToPopulatedBufferOn
 
     // Client receives OK result with populated buffer from peer.
     Payload_LastMessageResult payload;
-    payload.topic_name_ = kTestTopicName;
-    payload.result_ = Payload_LastMessageResult::Result_Ok;
-    payload.buffer_ = RawBuffer(fake_message);
+    payload.topic_name = kTestTopicName;
+    payload.result = Payload_LastMessageResult::Result_Ok;
+    payload.buffer = RawBuffer(fake_message);
     connection_->EnqueueParcelForReceive(124, payload);
 
     // Future resolved to vector whose contents match received buffer.
@@ -403,8 +429,8 @@ TEST_F(RemoteAgentClientTest, FetchLastMessage_LeavesFutureUnresolvedOnUnrelated
 
     // Make client receive result for different topic from peer.
     Payload_LastMessageResult payload;
-    payload.topic_name_ = "different-test-topic";
-    payload.result_ = Payload_LastMessageResult::Result_Failure;
+    payload.topic_name = "different-test-topic";
+    payload.result = Payload_LastMessageResult::Result_Failure;
     connection_->EnqueueParcelForReceive(124, payload);
 
     // Future remains unresolved.
@@ -423,8 +449,8 @@ TEST_F(RemoteAgentClientTest, FetchLastMessage_SharesResultForDuplicateRequests)
 
     // Client receives OK result with empty buffer.
     Payload_LastMessageResult payload;
-    payload.topic_name_ = kTestTopicName;
-    payload.result_ = Payload_LastMessageResult::Result_Ok;
+    payload.topic_name = kTestTopicName;
+    payload.result = Payload_LastMessageResult::Result_Ok;
     connection_->EnqueueParcelForReceive(124, payload);
 
     // Both futures resolved.
@@ -451,7 +477,8 @@ TEST_F(RemoteAgentClientTest,
     // SubscribeRequest sent on connect.
     auto payload = connection_->GetNextSentDataIfPayload<Payload_SubscribeRequest>();
     ASSERT_TRUE(payload);
-    EXPECT_EQ(payload->topic_name_, kTestTopicName);
+    EXPECT_EQ(payload->topic_name, kTestTopicName);
+    EXPECT_EQ(payload->subscriber_pub_id, topic_id_);
 }
 
 TEST_F(RemoteAgentClientTest,
@@ -466,7 +493,8 @@ TEST_F(RemoteAgentClientTest,
     // Subscribe goes out immediately.
     auto payload = connection_->GetNextSentDataIfPayload<Payload_SubscribeRequest>();
     ASSERT_TRUE(payload);
-    EXPECT_EQ(payload->topic_name_, kTestTopicName);
+    EXPECT_EQ(payload->topic_name, kTestTopicName);
+    EXPECT_EQ(payload->subscriber_pub_id, topic_id_);
 }
 
 TEST_F(RemoteAgentClientTest, RequestSubscribe_SucceedsForDuplicateButDoesNotResend) {
@@ -525,27 +553,12 @@ TEST_F(RemoteAgentClientTest, RequestSubscribe_FailsWhenTopicIsNotRemote) {
     EXPECT_FALSE(connection_->GetNextSentData(/*timeout_seconds=*/1));
 }
 
-TEST_F(RemoteAgentClientTest, RequestSubscribe_FailsForDuplicateWithDifferentTopic) {
-    PrepareClientWithPendingSubscribeRequest();
-
-    // Unregister and re-create to change the topic instance
-    topic_manager_.UnregisterRemoteTopic(kTestTopicName);
-    CreateTestTopic(/*is_remote=*/true);
-
-    // Subscribe returns failure when no topic was registered.
-    auto subscribe_result = client_->RequestSubscribe(kTestTopicName);
-    EXPECT_EQ(subscribe_result.getStatusCode(), ::sdv::SdvStatusCode::kAlreadyExists);
-
-    // No request sent to peer
-    EXPECT_FALSE(connection_->GetNextSentData(/*timeout_seconds=*/1));
-}
-
 TEST_F(RemoteAgentClientTest, SubscribeResult_IgnoredWhenTopicUnrecognized) {
     PrepareClientWithPendingSubscribeRequest();
 
     Payload_SubscribeResult subscribe_result;
-    subscribe_result.topic_name_ = "unknown-topic-name";
-    subscribe_result.result_ = Payload_SubscribeResult::Result_Failure;
+    subscribe_result.subscriber_pub_id = 31337;
+    subscribe_result.result = Payload_SubscribeResult::Result_Failure;
     connection_->EnqueueParcelForReceive(484, subscribe_result);
 
     // Give ConnectionThread a chance to work.
@@ -553,15 +566,15 @@ TEST_F(RemoteAgentClientTest, SubscribeResult_IgnoredWhenTopicUnrecognized) {
 
     // Topic unaffected.
     EXPECT_TRUE(topic_manager_.FindTopic(kTestTopicName, /*local_only=*/false));
-    EXPECT_FALSE(client_->Subscriptions().at(kTestTopicName).is_active);
+    EXPECT_FALSE(client_->Subscriptions().at(topic_id_).is_active);
 }
 
 TEST_F(RemoteAgentClientTest, SubscribeResult_UnregistersTopicOnFailure) {
     PrepareClientWithPendingSubscribeRequest();
 
     Payload_SubscribeResult subscribe_result;
-    subscribe_result.topic_name_ = kTestTopicName;
-    subscribe_result.result_ = Payload_SubscribeResult::Result_Failure;
+    subscribe_result.subscriber_pub_id = topic_id_;
+    subscribe_result.result = Payload_SubscribeResult::Result_Failure;
     connection_->EnqueueParcelForReceive(242, subscribe_result);
 
     // Give ConnectionThread a chance to work.
@@ -570,17 +583,17 @@ TEST_F(RemoteAgentClientTest, SubscribeResult_UnregistersTopicOnFailure) {
 
     // Topic unregistered and no longer among imports.
     EXPECT_FALSE(topic_manager_.FindTopic(kTestTopicName, /*local_only=*/false));
-    EXPECT_FALSE(client_->Subscriptions().contains(kTestTopicName));
+    EXPECT_FALSE(client_->Subscriptions().contains(topic_id_));
 }
 
 TEST_F(RemoteAgentClientTest, SubscribeResult_UnregistersTopicOnMessageSizeMismatch) {
     PrepareClientWithPendingSubscribeRequest();
 
     Payload_SubscribeResult subscribe_result;
-    subscribe_result.topic_name_ = kTestTopicName;
-    subscribe_result.result_ = Payload_SubscribeResult::Result_Ok;
-    subscribe_result.message_size_ = kTestMessageSize + 2;
-    subscribe_result.message_count_ = kTestMessageCount;
+    subscribe_result.subscriber_pub_id = topic_id_;
+    subscribe_result.result = Payload_SubscribeResult::Result_Ok;
+    subscribe_result.message_size = kTestMessageSize + 2;
+    subscribe_result.message_count = kTestMessageCount;
     connection_->EnqueueParcelForReceive(242, subscribe_result);
 
     // Give ConnectionThread a chance to work.
@@ -589,17 +602,17 @@ TEST_F(RemoteAgentClientTest, SubscribeResult_UnregistersTopicOnMessageSizeMisma
 
     // Topic unregistered and no longer among imports.
     EXPECT_FALSE(topic_manager_.FindTopic(kTestTopicName, /*local_only=*/false));
-    EXPECT_FALSE(client_->Subscriptions().contains(kTestTopicName));
+    EXPECT_FALSE(client_->Subscriptions().contains(topic_id_));
 }
 
 TEST_F(RemoteAgentClientTest, SubscribeResult_UnregistersTopicOnMessageCountMismatch) {
     PrepareClientWithPendingSubscribeRequest();
 
     Payload_SubscribeResult subscribe_result;
-    subscribe_result.topic_name_ = kTestTopicName;
-    subscribe_result.result_ = Payload_SubscribeResult::Result_Ok;
-    subscribe_result.message_size_ = kTestMessageSize;
-    subscribe_result.message_count_ = kTestMessageCount * 2;
+    subscribe_result.subscriber_pub_id = topic_id_;
+    subscribe_result.result = Payload_SubscribeResult::Result_Ok;
+    subscribe_result.message_size = kTestMessageSize;
+    subscribe_result.message_count = kTestMessageCount * 2;
     connection_->EnqueueParcelForReceive(242, subscribe_result);
 
     // Give ConnectionThread a chance to work.
@@ -608,7 +621,7 @@ TEST_F(RemoteAgentClientTest, SubscribeResult_UnregistersTopicOnMessageCountMism
 
     // Topic unregistered and no longer among imports.
     EXPECT_FALSE(topic_manager_.FindTopic(kTestTopicName, /*local_only=*/false));
-    EXPECT_FALSE(client_->Subscriptions().contains(kTestTopicName));
+    EXPECT_FALSE(client_->Subscriptions().contains(topic_id_));
 }
 
 TEST_F(RemoteAgentClientTest, SubscribeResult_OkMakesSubscriptionActiveAndAcceptingData) {
@@ -624,24 +637,23 @@ TEST_F(RemoteAgentClientTest, SubscribeResult_OkMakesSubscriptionActiveAndAccept
     EXPECT_FALSE(on_ready_result);  // Not yet ready.
 
     Payload_SubscribeResult subscribe_result;
-    subscribe_result.topic_name_ = kTestTopicName;
-    subscribe_result.result_ = Payload_SubscribeResult::Result_Ok;
-    subscribe_result.message_size_ = kTestMessageSize;
-    subscribe_result.message_count_ = kTestMessageCount;
-    subscribe_result.has_last_message_ = 0;
+    subscribe_result.subscriber_pub_id = topic_id_;
+    subscribe_result.result = Payload_SubscribeResult::Result_Ok;
+    subscribe_result.message_size = kTestMessageSize;
+    subscribe_result.message_count = kTestMessageCount;
+    subscribe_result.has_last_message = 0;
     connection_->EnqueueParcelForReceive(242, subscribe_result);
 
     // Give ConnectionThread a chance to work.
-    WaitForConditionOrTimeout(
-            [&]() { return client_->Subscriptions().at(kTestTopicName).is_active; });
+    WaitForConditionOrTimeout([&]() { return client_->Subscriptions().at(topic_id_).is_active; });
 
-    EXPECT_TRUE(client_->Subscriptions().at(kTestTopicName).is_active);
+    EXPECT_TRUE(client_->Subscriptions().at(topic_id_).is_active);
 
     // Check that readiness callback fired.
     ASSERT_TRUE(on_ready_result);
     EXPECT_EQ(*on_ready_result, ::sdv::SdvStatusCode::kOk);
 
-    // No data available yet since has_last_message_ was false.
+    // No data available yet since has_last_message was false.
     ASSERT_EQ(topic_reader_->AvailableToRead(), 0);
 
     EnqueueTestTopicMessagesForReceive({123, 456});
@@ -665,20 +677,19 @@ TEST_F(RemoteAgentClientTest, SubscribeResult_OkWithLastMessageWritesMessageToTo
     TestMessageType sent_last_message = 912812;
 
     Payload_SubscribeResult subscribe_result;
-    subscribe_result.topic_name_ = kTestTopicName;
-    subscribe_result.result_ = Payload_SubscribeResult::Result_Ok;
-    subscribe_result.message_size_ = kTestMessageSize;
-    subscribe_result.message_count_ = kTestMessageCount;
-    subscribe_result.has_last_message_ = 1;
-    subscribe_result.last_message_content_.Resize(kTestMessageSize, false);
-    memcpy(subscribe_result.last_message_content_.Ptr(), &sent_last_message, kTestMessageSize);
+    subscribe_result.subscriber_pub_id = topic_id_;
+    subscribe_result.result = Payload_SubscribeResult::Result_Ok;
+    subscribe_result.message_size = kTestMessageSize;
+    subscribe_result.message_count = kTestMessageCount;
+    subscribe_result.has_last_message = 1;
+    subscribe_result.last_message_content.Resize(kTestMessageSize, false);
+    memcpy(subscribe_result.last_message_content.Ptr(), &sent_last_message, kTestMessageSize);
     connection_->EnqueueParcelForReceive(242, subscribe_result);
 
     // Give ConnectionThread a chance to work.
-    WaitForConditionOrTimeout(
-            [&]() { return client_->Subscriptions().at(kTestTopicName).is_active; });
+    WaitForConditionOrTimeout([&]() { return client_->Subscriptions().at(topic_id_).is_active; });
 
-    EXPECT_TRUE(client_->Subscriptions().at(kTestTopicName).is_active);
+    EXPECT_TRUE(client_->Subscriptions().at(topic_id_).is_active);
 
     // Last message available since provided in result.
     ASSERT_EQ(topic_reader_->AvailableToRead(), kTestMessageSize);
@@ -708,7 +719,7 @@ TEST_F(RemoteAgentClientTest, TopicRawData_IgnoredIfNoSubscription) {
 TEST_F(RemoteAgentClientTest, TopicRawData_IgnoredIfSubscriptionInactive) {
     PrepareClientWithPendingSubscribeRequest();
 
-    ASSERT_FALSE(client_->Subscriptions().at(kTestTopicName).is_active);
+    ASSERT_FALSE(client_->Subscriptions().at(topic_id_).is_active);
     ASSERT_EQ(topic_reader_->AvailableToRead(), 0);
 
     EnqueueTestTopicMessagesForReceive({123, 456});
@@ -724,7 +735,7 @@ TEST_F(RemoteAgentClientTest, Subscription_BecomesInactiveOnDisconnectAndReactiv
     PrepareClientWithActiveSubscription();
 
     // Ensure subscription is active to start out.
-    ASSERT_TRUE(client_->Subscriptions().at(kTestTopicName).is_active);
+    ASSERT_TRUE(client_->Subscriptions().at(topic_id_).is_active);
 
     // Simulate failure.
 
@@ -742,35 +753,35 @@ TEST_F(RemoteAgentClientTest, Subscription_BecomesInactiveOnDisconnectAndReactiv
               std::future_status::ready);
 
     // Subscription marked inactive by disconnect.
-    EXPECT_FALSE(client_->Subscriptions().at(kTestTopicName).is_active);
+    EXPECT_FALSE(client_->Subscriptions().at(topic_id_).is_active);
 
     // Receive a connect result and return to ACTIVE.
     CompleteConnection();
 
-    // Should have sent out a new suscribe request.
+    // Should have sent out a new subscribe request.
     auto resubscribe_payload = connection_->GetNextSentDataIfPayload<Payload_SubscribeRequest>();
     ASSERT_TRUE(resubscribe_payload);
-    ASSERT_EQ(resubscribe_payload->topic_name_, kTestTopicName);
+    ASSERT_EQ(resubscribe_payload->topic_name, kTestTopicName);
+    ASSERT_EQ(resubscribe_payload->subscriber_pub_id, topic_id_);
 
     // Simulate receiving subscribe result.
     EnqueueSubscribeResultOkForReceive();
 
     // Give ConnectionThread a chance to work.
-    WaitForConditionOrTimeout(
-            [&]() { return client_->Subscriptions().at(kTestTopicName).is_active; });
+    WaitForConditionOrTimeout([&]() { return client_->Subscriptions().at(topic_id_).is_active; });
 
     // Subscription has returned to active.
-    EXPECT_TRUE(client_->Subscriptions().at(kTestTopicName).is_active);
+    EXPECT_TRUE(client_->Subscriptions().at(topic_id_).is_active);
 }
 
 TEST_F(RemoteAgentClientTest, TopicDestroyed_IgnoredForUnsubscribedTopic) {
     PrepareClientWithActiveConnection();
     CreateTestTopic(/*is_remote=*/true);
 
-    ASSERT_FALSE(client_->Subscriptions().contains(kTestTopicName));
+    ASSERT_FALSE(client_->Subscriptions().contains(topic_id_));
 
     Payload_TopicDestroyed payload;
-    payload.topic_name_ = kTestTopicName;
+    payload.subscriber_pub_id = topic_id_;
     connection_->EnqueueParcelForReceive(894, payload);
 
     std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -782,17 +793,17 @@ TEST_F(RemoteAgentClientTest, TopicDestroyed_IgnoredForUnsubscribedTopic) {
 TEST_F(RemoteAgentClientTest, TopicDestroyed_ProcessedForInactiveSubscription) {
     PrepareClientWithPendingSubscribeRequest();
 
-    ASSERT_TRUE(client_->Subscriptions().contains(kTestTopicName));
-    ASSERT_FALSE(client_->Subscriptions().at(kTestTopicName).is_active);
+    ASSERT_TRUE(client_->Subscriptions().contains(topic_id_));
+    ASSERT_FALSE(client_->Subscriptions().at(topic_id_).is_active);
 
     Payload_TopicDestroyed payload;
-    payload.topic_name_ = kTestTopicName;
+    payload.subscriber_pub_id = topic_id_;
     connection_->EnqueueParcelForReceive(894, payload);
 
-    WaitForConditionOrTimeout([&]() { return !client_->Subscriptions().contains(kTestTopicName); });
+    WaitForConditionOrTimeout([&]() { return !client_->Subscriptions().contains(topic_id_); });
 
     // Subscription removed
-    EXPECT_FALSE(client_->Subscriptions().contains(kTestTopicName));
+    EXPECT_FALSE(client_->Subscriptions().contains(topic_id_));
 
     // Topic was destroyed
     EXPECT_FALSE(topic_manager_.FindTopic(kTestTopicName, /*local_only*/ false));
@@ -801,17 +812,17 @@ TEST_F(RemoteAgentClientTest, TopicDestroyed_ProcessedForInactiveSubscription) {
 TEST_F(RemoteAgentClientTest, TopicDestroyed_ProcessedForActiveSubscription) {
     PrepareClientWithActiveSubscription();
 
-    ASSERT_TRUE(client_->Subscriptions().contains(kTestTopicName));
-    ASSERT_TRUE(client_->Subscriptions().at(kTestTopicName).is_active);
+    ASSERT_TRUE(client_->Subscriptions().contains(topic_id_));
+    ASSERT_TRUE(client_->Subscriptions().at(topic_id_).is_active);
 
     Payload_TopicDestroyed payload;
-    payload.topic_name_ = kTestTopicName;
+    payload.subscriber_pub_id = topic_id_;
     connection_->EnqueueParcelForReceive(894, payload);
 
-    WaitForConditionOrTimeout([&]() { return !client_->Subscriptions().contains(kTestTopicName); });
+    WaitForConditionOrTimeout([&]() { return !client_->Subscriptions().contains(topic_id_); });
 
     // Subscription removed
-    EXPECT_FALSE(client_->Subscriptions().contains(kTestTopicName));
+    EXPECT_FALSE(client_->Subscriptions().contains(topic_id_));
 
     // Topic was destroyed
     EXPECT_FALSE(topic_manager_.FindTopic(kTestTopicName, /*local_only*/ false));

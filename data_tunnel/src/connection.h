@@ -86,19 +86,10 @@ class IConnection {
 public:
     virtual ~IConnection() = default;
 
-    // Disconnect terminates the connection.  It may block and will not return until the disconnect
-    // is complete.
-    //
-    // It is not required to call this function before destroying the connection, but doing so will
-    // guarantee that destruction does not block.
-    virtual void Disconnect() = 0;
-
     // Non-blocking request to initiate disconnection.
     //
     // Calling this will cause any in-progress (and subsequent) SendData and ReceiveData operations
     // to fail.
-    //
-    // Calling this does not guarantee that the destructor won't block.
     virtual void RequestDisconnect() = 0;
 
     virtual bool SendData(const void* buffer, size_t bytes_to_send) = 0;
@@ -109,6 +100,29 @@ public:
     virtual size_t BytesReceived() const = 0;
     virtual std::optional<std::string> AuthenticatedVmName() const = 0;
     virtual std::optional<std::string> AuthenticatedIdentity() const = 0;
+};
+
+// IConnectionHolder serves as a RAII holder for any IConnection returned from ConnectionManager to
+// that class's clients.
+//
+// It provides mostly the same interface as std::unique_ptr (minus release()), and by default
+// behaves the same, deleting the managed IConnection when the IConnectionHolder is destroyed, or on
+// a call to reset().
+//
+// But it allows an IConnection implementation to override this default behavior and instead
+// retake ownership of the connection once the client code is done with it, without the client
+// application needing to make any explicit calls to make that happen.
+//
+// This is useful when there are blocking operations needed to shut down a connection that have to
+// happen before the IConnection can be destroyed: Passing ownership back to the IConnection
+// implementation to handle those operations means the client application need not wait on them.
+class IConnectionHolder : public std::unique_ptr<IConnection, std::function<void(IConnection*)>> {
+public:
+    using Releaser = std::function<void(IConnection*)>;
+    IConnectionHolder(IConnection* conn = nullptr,
+                      Releaser releaser = std::default_delete<IConnection>()) :
+          std::unique_ptr<IConnection, Releaser>(conn, std::move(releaser)) {}
+    IConnection* release() = delete;
 };
 
 // Interface to access trusted root certificates to check peer certs.
@@ -123,8 +137,7 @@ public:
     // TODO: Replace EventHandler interface with std::function<> callback
     struct EventHandler {
         virtual ~EventHandler() = default;
-        virtual void OnConnectionManagerEvent(
-                ::sdv::SdvResult<std::unique_ptr<IConnection>> connection) = 0;
+        virtual void OnConnectionManagerEvent(::sdv::SdvResult<IConnectionHolder> connection) = 0;
     };
 
     // Ssl Configuration

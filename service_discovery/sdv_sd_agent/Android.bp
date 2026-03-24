@@ -63,7 +63,6 @@ rust_defaults {
         "liblog_rust",
         "libmio",
         "libmockall",
-        "libnative_services_names",
         "libonce_cell",
         "libopenssl",
         "libprotobuf",
@@ -117,6 +116,9 @@ rust_binary {
     defaults: [
         "sdv_sd_agent_binary_defaults",
     ],
+    rustlibs: [
+        "libnative_services_names",
+    ],
     features: [
         "vpm",
     ],
@@ -132,6 +134,7 @@ rust_binary {
     ],
     rustlibs: [
         "google.sdv.privileged.gatewaynetworking-V2-rust",
+        "libnative_services_names",
     ],
     features: [
         "ivi",
@@ -150,11 +153,12 @@ rust_binary {
     ],
     rustlibs: [
         "google.sdv.privileged.gatewaynetworking-V2-rust",
+        "libnative_services_names",
     ],
     vendor: true,
     stem: "sdv_sd_agent",
     apex_available: [
-        "com.google.sdv.comms",
+        "com.android.sdv.comms",
     ],
     visibility: ["//system/software_defined_vehicle/sdv_gateway/sdv_comms_for_ivi/apex:__pkg__"],
     shared_libs: [
@@ -181,6 +185,7 @@ rust_test {
         "libgoogletest_rust",
         "libkmr_common",
         "libkmr_wire",
+        "libnative_services_names_for_test",
         "libsample_dice_handover",
         "libsdv_dice",
         "libtempfile",
@@ -330,6 +335,35 @@ rust_test {
         unit_test: true,
     },
     // TODO(398771552): Remove authz disabling exception. This should not be used in the new code.
+    test_config_template: ":sdv_authz_enforcement_flag_disabled_config_template",
+    // We need root to access IIdentityAgent IPC
+    require_root: true,
+    auto_gen_config: true,
+    compile_multilib: "first",
+    rustlibs: [
+        "google.sdv.identity-V2-rust",
+        "libbinder_rs",
+        "liblog_rust",
+        "libtest_agents",
+    ],
+}
+
+rust_test {
+    name: "sdv_core_middleware_unit_sd_agent_ensure_publisher_has_topic_test",
+    srcs: ["tests/ensure_publisher_has_topic_test.rs"],
+    defaults: [
+        "sdv_sd@rust_defaults",
+        "sdv@rust_defaults",
+        "sdv_sd_agent@rust_defaults",
+    ],
+    test_suites: [
+        "automotive-sdv-tests",
+        "general-tests",
+    ],
+    test_options: {
+        unit_test: true,
+    },
+    // TODO: b/398771552 - Remove authz disabling exception. This should not be used in the new code.
     test_config_template: ":sdv_authz_enforcement_flag_disabled_config_template",
     // We need root to access IIdentityAgent IPC
     require_root: true,
