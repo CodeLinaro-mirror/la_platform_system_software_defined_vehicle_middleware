@@ -25,6 +25,8 @@ use google_sdv_identity::aidl::google::sdv::identity::ProcessIdentifier::Process
 use google_sdv_identity::aidl::google::sdv::identity::ServiceFqin::ServiceFqin as AidlServiceFqin;
 use google_sdv_privileged_service_discovery::aidl::google::sdv::privileged::service_discovery::IPrivilegedServiceDiscoveryAgent::IPrivilegedServiceDiscoveryAgentAsyncServer;
 use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::UnitType::UnitType;
+use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::metadata::ApplicationMetadata::
+{ApplicationMetadata, TypedMetadata::TypedMetadata};
 
 use sdv_authz::AuthzService;
 use sdv_comms_id::names::TopicName;
@@ -289,6 +291,21 @@ fn pretty_print_unit_type(unit_type: &UnitType, writer: &mut dyn Write) -> Resul
     Ok(())
 }
 
+fn pretty_print_application_metadata(
+    metadata: &ApplicationMetadata,
+    writer: &mut dyn Write,
+) -> Result<(), IoError> {
+    match &metadata.typedMetadata {
+        TypedMetadata::ServerUnit(_) => {
+            writeln!(writer, "Server")?;
+        }
+        TypedMetadata::PublisherUnit(pub_meta) => {
+            writeln!(writer, "Publisher: topic={}", pub_meta.topic_name)?;
+        }
+    }
+    Ok(())
+}
+
 fn pretty_print_vm_service_units(
     service_registry: &ServiceRegistry,
     vm_name: &str,
@@ -308,7 +325,10 @@ fn pretty_print_vm_service_units(
 
         write!(writer, "    Unit Type: ")?;
         pretty_print_unit_type(&sud.unitType, writer)?;
+        writeln!(writer)?;
 
+        write!(writer, "    ")?;
+        pretty_print_application_metadata(&sud.appMetadata, writer)?;
         writeln!(writer)?;
     }
 
@@ -676,7 +696,8 @@ mod test {
     };
     use protobuf::text_format;
     use sdv_authz::{
-        AclPolicyModel, AclPolicyProvider, AuthzEnforcementFlag, AuthzService, VmAuthzPolicyModel,
+        AclPolicyModel, AclPolicyProvider, AuthzEnforcementFlag, AuthzService, AuthzStrategy,
+        VmAuthzPolicyModel,
     };
     use sdv_authz_policy_proto_rust::authz_policy::AuthzPolicy as AclPolicyProto;
     use sdv_comms_id::names::{PackageName, ServiceName as ServiceBundleName, VmName};
@@ -704,8 +725,12 @@ mod test {
     struct TestAuthzEnforcementFlag(bool);
 
     impl AuthzEnforcementFlag for TestAuthzEnforcementFlag {
-        fn is_enabled(&self) -> bool {
-            self.0
+        fn get_enforcement_strategy(&self) -> AuthzStrategy {
+            if self.0 {
+                AuthzStrategy::default()
+            } else {
+                AuthzStrategy::Disabled
+            }
         }
     }
 
@@ -947,6 +972,7 @@ mod test {
         let authz_enforcement_flag: Arc<dyn AuthzEnforcementFlag> =
             Arc::new(TestAuthzEnforcementFlag(enable_authz));
         let authz_service = Arc::new(AuthzService::new(
+            VmName::from_str(VM_NAME).unwrap(),
             Arc::clone(&acl_policy_provider),
             Arc::clone(&authz_enforcement_flag),
             Arc::new(TestRegistry {}),
