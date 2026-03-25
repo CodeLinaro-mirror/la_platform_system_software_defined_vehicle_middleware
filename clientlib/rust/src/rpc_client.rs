@@ -16,19 +16,10 @@
 
 //! Clientlib methods related to RPC client
 
-use sdv_mw_rs_comms::{ClientOptions, Communicate, RpcClient, TypeName};
-use sdv_status_rs::SdvResult;
+use crate::rpc_descriptor::client;
+use sdv_mw_rs_comms::{ClientOptions, Communicate, RpcClient};
 
-/// A trait for types that can be converted into RPC client attributes.
-pub trait IntoRpcClientAttributes {
-    /// The RPC client stub type.
-    type Client: RpcClient;
-
-    /// Converts the type into RPC client attributes (Type name and Channel name).
-    fn to_attributes(&self) -> SdvResult<(TypeName, String)>;
-}
-
-/// Creates an RPC client for a specified RPC descriptor.
+/// Creates an RPC client for a specified client descriptor.
 ///
 /// This function attempts to connect to an RPC server identified by the descriptor.
 /// If the connection is successful, it returns a client stub that can be used to
@@ -36,21 +27,23 @@ pub trait IntoRpcClientAttributes {
 ///
 /// # Arguments
 /// * `comms` - A reference to the `Communicate` trait object for middleware communication.
-/// * `descriptor` - The RPC descriptor for the service.
-/// * `options` - Client options, which can specify details like the target VM or instance.
+/// * `descriptor` - The client descriptor.
+/// * `options` - `ClientOptions` to configure the client.
 ///
 /// # Returns
-/// An `SdvResult` containing the RPC client stub of type `Descriptor::Client` on success.
-pub async fn create_rpc_client<Descriptor>(
+/// An `SdvResult` containing the RPC client stub of type `Client` on success.
+pub async fn create_rpc_client<Descriptor: client::Descriptor>(
     comms: &dyn Communicate,
     descriptor: &Descriptor,
     options: ClientOptions,
-) -> SdvResult<Descriptor::Client>
-where
-    Descriptor: IntoRpcClientAttributes,
-{
-    let (type_name, channel) = descriptor.to_attributes()?;
-    let transport =
-        comms.create_client_transport_for_channel(&type_name, &channel, &options).await?;
-    Ok(Descriptor::Client::new(transport))
+) -> sdv_status_rs::SdvResult<Descriptor::ClientType> {
+    Ok(Descriptor::ClientType::new(
+        comms
+            .create_client_transport_for_channel(
+                &Descriptor::type_name()?,
+                descriptor.get_channel(),
+                &options,
+            )
+            .await?,
+    ))
 }

@@ -18,21 +18,21 @@
 use sdv_mw_rs_comms::TypeName;
 use sdv_status_rs::SdvResult;
 
+/// Channel
+pub mod channel;
+pub use channel::{publisher, subscriber};
+
 /// PubSub
 pub mod subscribe;
 pub use subscribe::*;
 pub mod publish;
 pub use publish::*;
-pub mod pubsub_descriptor;
-pub use pubsub_descriptor::{
-    PublisherDescriptor, PublisherDescriptorFull, SubscriberDescriptor, SubscriberDescriptorFull,
-};
 
 /// RPC
 pub mod rpc_client;
 pub use rpc_client::*;
 pub mod rpc_descriptor;
-pub use rpc_descriptor::ClientDescriptor;
+pub use rpc_descriptor::client;
 pub mod rpc_server;
 pub use rpc_server::*;
 
