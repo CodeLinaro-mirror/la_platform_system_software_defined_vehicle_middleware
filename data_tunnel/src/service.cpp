@@ -21,6 +21,7 @@
 #include <sys/socket.h>
 #include <linux/socket.h>
 #include <linux/vm_sockets.h>
+#include <net/if.h>
 #include <netinet/in.h>
 // clang-format on
 
@@ -53,6 +54,7 @@
 
 #include <inttypes.h>
 #include <libsdv_dt_core.h>
+#include <sys/system_properties.h>
 
 #include <chrono>
 #include <ctime>
@@ -990,6 +992,63 @@ private:
 
 static std::shared_ptr<CommsDataTunnelAgent> gcomms_dt_service = nullptr;
 
+namespace {
+std::string GetNetworkInterfaceNameToBind() {
+    const char* network_interface_property_name = "ro.boot.sdv.dt.interface";
+
+    // We are using the __system_property_find and __system_property_read_callback API (instead of
+    // the android::base::GetProperty C++ API wrapping this internal C APIs) because the C APIs
+    // allow us to differentiate between property does not exist and empty property value.
+    const prop_info* property = __system_property_find(network_interface_property_name);
+    if (property == nullptr) {
+        ALOGI("Unable to find system property %s", network_interface_property_name);
+        return "";
+    }
+
+    // The __system_property_read_callback is a blocking call executed in the calling thread.
+    std::string networkInterfaceName;
+    __system_property_read_callback(
+            property,
+            [](void* cookie, const char*, const char* value, unsigned) {
+                auto networkInterfaceName = reinterpret_cast<std::string*>(cookie);
+                *networkInterfaceName = value;
+            },
+            &networkInterfaceName);
+
+    if (networkInterfaceName.empty()) {
+        ALOGE("Unable to read system property %s", network_interface_property_name);
+    }
+    return networkInterfaceName;
+}
+
+bool GetAddressForInterface(const std::string& if_name, in_addr* outAddress) {
+    if (if_name.size() >= IFNAMSIZ) {
+        ALOGE("Invalid network interface name: %s", if_name.c_str());
+        return false;
+    }
+
+    // Retrieve the configured interface.
+    struct ifreq ifr = {
+            .ifr_addr.sa_family = AF_INET,
+    };
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    // IFNAMSIZ includes the null terminator. strncpy might not null-terminate if the source
+    // string is as long as the destination. We must ensure null termination to prevent reads
+    // past the end of the buffer by ioctl.
+    strncpy(ifr.ifr_name, if_name.c_str(), IFNAMSIZ);
+    ifr.ifr_name[IFNAMSIZ - 1] = '\0';
+    int result = ioctl(fd, SIOCGIFADDR, &ifr);
+    close(fd);
+
+    if (result == 0) {
+        *outAddress = ((struct sockaddr_in*)&ifr.ifr_addr)->sin_addr;
+        return true;
+    }
+    ALOGE("Failed to get IP address for: %s", if_name.c_str());
+    return false;
+}
+}  // namespace
+
 int StartService(IPAddressV4 listen_address) {
     if (!ABinderProcess_isThreadPoolStarted()) {
         ALOGE("Attempt to start Data Tunnel service with no binder thread pool started!");
@@ -1018,11 +1077,18 @@ int StartService(IPAddressV4 listen_address) {
     return 0;
 }
 
-int StartService(in_addr listen_address) {
-    return StartService(IPAddressV4(listen_address));
-}
-
 int StartService() {
+    std::string dt_netif = GetNetworkInterfaceNameToBind();
+    if (!dt_netif.empty()) {
+        in_addr listenAddress = {INADDR_ANY};
+        if (!GetAddressForInterface(dt_netif, &listenAddress) ||
+            listenAddress.s_addr == INADDR_ANY) {
+            ALOGE("Cannot get address to listen.");
+            return -1;
+        }
+        return StartService(IPAddressV4(listenAddress));
+    }
+
     auto local_ip = IPAddressV4::GetLocal();
     if (!local_ip) {
         ALOGE("Error getting local IP address: %s", local_ip.error().toString().c_str());
