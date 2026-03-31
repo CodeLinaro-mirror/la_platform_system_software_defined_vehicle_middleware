@@ -54,12 +54,13 @@ mod test {
 
         // GIVEN a publisher.
         let pub_decr = PubDesc::<Hello>::new(topic);
-        let publisher = clientlib::create_publisher(&comms, &pub_decr).await.unwrap();
+        let mut publisher = clientlib::create_publisher(&comms, &pub_decr).await.unwrap();
 
         // AND GIVEN a subscriber.
         let sub_decr = SubDesc::<Hello>::new(topic);
         let sub_opt = SubscribeOptions::default();
-        let subscriber = clientlib::create_subscriber(&comms, &sub_decr, &sub_opt).await.unwrap();
+        let mut subscriber =
+            clientlib::create_subscriber(&comms, &sub_decr, &sub_opt).await.unwrap();
         tokio::time::sleep(SUBSCRIBER_SETUP_DURATION).await;
 
         // WHEN publishing a message.
@@ -67,10 +68,10 @@ mod test {
             inner: vec![Inner { some_text: "Hello, world!".to_string(), ..Default::default() }],
             ..Default::default()
         };
-        publisher.publish(message).unwrap();
+        publisher.publish_buffered(message).unwrap();
 
         // THEN we can read the message.
-        let read = subscriber.read_next_messages(1).unwrap();
+        let read = subscriber.read_next_messages_buffered(1).unwrap();
         assert_eq!(read.len(), 1);
         assert_eq!(read[0].inner.len(), 1);
         assert_eq!(read[0].inner[0].some_text, "Hello, world!");
