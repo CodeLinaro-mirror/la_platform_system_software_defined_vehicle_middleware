@@ -26,7 +26,6 @@ mod test {
     use sdv::comms::id::ServiceFqin;
     use sdv::comms::ContextRef;
     use sdv::mw::{SdvComms, SubscribeOptions};
-    use sdv::status::SdvStatusCode;
     // test catalog
     use sdv_mw_rs_sdv_vsidl_multipub_test_cabin_sensor::CabinSensor;
     use sdv_mw_rs_sdv_vsidl_multipub_test_footwell_sensor::FootwellSensor;
@@ -56,7 +55,7 @@ mod test {
             .take_publisher(
                 sdv_mw_rs_sdv_vsidl_multipub_test_cabin_sensor::publisher::Channel::<
                     CabinTemperature,
-                >::UNIQUE,
+                >::MULTIPUB,
             )
             .expect("taking cabin pub failed.");
         // AND GIVEN a second 'mutlipub' publisher.
@@ -69,25 +68,33 @@ mod test {
             .take_publisher(
                 sdv_mw_rs_sdv_vsidl_multipub_test_footwell_sensor::publisher::Channel::<
                     CabinTemperature,
-                >::UNIQUE,
+                >::MULTIPUB,
             )
             .expect("taking footwell pub failed.");
 
-        // AND GIVEN a 'multipub' subscriber and observer (see VSIDL declaration).
+        // AND GIVEN a 'multipub' subscriber, observer
+        // and history reader (see VSIDL declaration).
         let subscriber = sdv::mw::clientlib::create_subscriber(
             sdv_comms.as_ref(),
-            hvac_subscriber::Channel::<CabinTemperature>::UNIQUE,
+            hvac_subscriber::Channel::<CabinTemperature>::MULTIPUB,
             &SubscribeOptions::default(),
         )
         .await
         .expect("Create CabinTemperature subscriber failed.");
         let mut observer = sdv::mw::clientlib::create_observer(
             sdv_comms.as_ref(),
-            hvac_subscriber::Channel::<CabinTemperature>::UNIQUE,
+            hvac_subscriber::Channel::<CabinTemperature>::MULTIPUB,
             &SubscribeOptions::default(),
         )
         .await
         .expect("Create CabinTemperature observer failed.");
+        let history_reader = sdv::mw::clientlib::create_history(
+            sdv_comms.as_ref(),
+            hvac_subscriber::Channel::<CabinTemperature>::MULTIPUB,
+            &SubscribeOptions::builder().message_count(10).build().unwrap(),
+        )
+        .await
+        .expect("Create CabinTemperature history reader failed.");
 
         // SLEEP to ensure the multiplexer is created on a separate process.
         thread::sleep(MULTIPUB_PROCESSING_DURATION);
@@ -130,29 +137,24 @@ mod test {
         assert!(read.contains(&cabin_temp));
         assert!(read.contains(&footwell_temp));
 
-        // WHEN trying to get history on a multipub message.
-        let result = sdv::mw::clientlib::create_history(
-            sdv_comms.as_ref(),
-            hvac_subscriber::Channel::<CabinTemperature>::UNIQUE,
-            &SubscribeOptions::default(),
-        )
-        .await;
-
-        // THEN an error code is returned, suggesting this is not supported.
-        assert!(result.is_err());
-        assert_eq!(result.err().unwrap().status_code(), SdvStatusCode::Unimplemented);
+        let history_buf: Vec<u32> = history_reader
+            .read_from_history(5)
+            .unwrap()
+            .iter()
+            .map(|message| message.temperature)
+            .collect();
+        assert_eq!(history_buf.len(), 2);
+        assert!(history_buf.contains(&cabin_temp));
+        assert!(history_buf.contains(&footwell_temp));
 
         // WHEN trying to instant read a multipub message.
-        let result = sdv::mw::clientlib::create_instant_reader(
+        let instant_reader = sdv::mw::clientlib::create_instant_reader(
             sdv_comms.as_ref(),
-            hvac_subscriber::Channel::<CabinTemperature>::UNIQUE,
+            hvac_subscriber::Channel::<CabinTemperature>::MULTIPUB,
             &SubscribeOptions::default(),
         )
-        .await;
-
-        // THEN an error code is returned, suggesting this is not supported.
-        assert!(result.is_err());
-        assert_eq!(result.err().unwrap().status_code(), SdvStatusCode::Unimplemented);
+        .await
+        .expect("Create InstantRead should succeed with valid parameter.");
 
         // WHEN dropping both publishers
         drop(cabin_pub);
@@ -184,7 +186,7 @@ mod test {
             .take_publisher(
                 sdv_mw_rs_sdv_vsidl_multipub_test_passenger_sensor::publisher::Channel::<
                     CabinTemperature,
-                >::UNIQUE,
+                >::MULTIPUB,
             )
             .expect("taking passenger pub failed.");
 
@@ -221,5 +223,20 @@ mod test {
             .collect();
         assert_eq!(read.len(), 1);
         assert!(read.contains(&passenger_temp));
+
+        // AND THEN history reader can reads new and old messages.
+        let history_buf: Vec<u32> = history_reader
+            .read_from_history(5)
+            .unwrap()
+            .iter()
+            .map(|message| message.temperature)
+            .collect();
+        assert_eq!(history_buf.len(), 3);
+        assert!(history_buf.contains(&cabin_temp));
+        assert!(history_buf.contains(&footwell_temp));
+        assert!(history_buf.contains(&passenger_temp));
+
+        let latest_message = instant_reader.read_latest_message().await.unwrap().unwrap();
+        assert_eq!(latest_message.temperature, passenger_temp);
     }
 }
