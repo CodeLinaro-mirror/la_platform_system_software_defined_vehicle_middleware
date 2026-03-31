@@ -122,6 +122,7 @@ pub struct TypeName {
     /// package name
     package: String,
     /// bundle name
+    #[deprecated(since = "2.0.0", note = "This field is no longer used.")]
     bundle: String,
     /// type name
     name: String,
@@ -157,6 +158,7 @@ impl TypeName {
         &self.package
     }
     /// bundle name
+    #[deprecated(since = "2.0.0", note = "This field is no longer used.")]
     pub fn get_bundle_name(&self) -> &str {
         &self.bundle
     }
@@ -180,6 +182,7 @@ impl TypeNameBuilder {
         self
     }
     /// set the bundle name
+    #[deprecated(since = "2.0.0", note = "This field is no longer used.")]
     pub fn bundle_name(mut self, bundle_name: impl Into<String>) -> Self {
         self.bundle_name = bundle_name.into();
         self
