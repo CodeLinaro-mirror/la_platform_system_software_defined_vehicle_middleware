@@ -38,7 +38,6 @@ use sdv_mw_rs_comms::{
     TypeName, UnitName, UnitQuery,
 };
 use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
-use std::time::Duration;
 use std::{collections::HashMap, pin::Pin, sync::Arc};
 
 static_assertions::assert_impl_all!(SdvComms: Send);
@@ -270,9 +269,8 @@ impl Communicate for SdvComms {
         let client_options = attributes.get_client_options();
         let mut comms_client_options = ClientOptions::default();
 
-        let timeout_in_sec = client_options.get_timeout_in_sec();
-        if timeout_in_sec > 0 {
-            comms_client_options.set_timeout(Duration::from_secs(timeout_in_sec.into()));
+        if let Some(timeout) = client_options.get_timeout() {
+            comms_client_options.set_timeout(timeout);
         }
 
         if let Some(max_response_size) = client_options.get_max_response_size() {
@@ -306,9 +304,8 @@ impl Communicate for SdvComms {
             .get_unit_identifier();
 
         let mut client_options = ClientOptions::default();
-        let timeout_in_sec = options.get_timeout_in_sec();
-        if timeout_in_sec > 0 {
-            client_options.set_timeout(Duration::from_secs(timeout_in_sec.into()));
+        if let Some(timeout) = options.get_timeout() {
+            client_options.set_timeout(timeout);
         }
 
         if let Some(max_response_size) = options.get_max_response_size() {
@@ -560,6 +557,7 @@ mod test {
     };
     use std::str::FromStr;
     use std::thread;
+    use std::time::Duration;
 
     fn assert_send<T: Send>(_t: &T) {}
     fn assert_sync<T: Sync>(_t: &T) {}

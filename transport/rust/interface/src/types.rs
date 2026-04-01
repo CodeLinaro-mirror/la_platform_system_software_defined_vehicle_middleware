@@ -597,8 +597,8 @@ impl ClientAttributesBuilder {
 /// ClientOptions
 #[derive(Debug, Default, Clone)]
 pub struct ClientOptions {
-    /// timeout in seconds
-    timeout_in_sec: u32,
+    /// timeout for a client call
+    timeout: Option<Duration>,
     /// maximum accepted response receiving size, in bytes
     max_response_size: Option<usize>,
 }
@@ -608,9 +608,16 @@ impl ClientOptions {
     pub fn builder() -> ClientOptionsBuilder {
         ClientOptionsBuilder::default()
     }
-    /// timeout in seconds
+
+    #[deprecated(since = "2.0.0", note = "Please use the `get_timeout` method instead.")]
+    /// timeout
     pub fn get_timeout_in_sec(&self) -> u32 {
-        self.timeout_in_sec
+        self.timeout.map_or(0, |duration| duration.as_secs() as u32)
+    }
+
+    /// timeout for a client call
+    pub fn get_timeout(&self) -> Option<Duration> {
+        self.timeout
     }
     /// maximum accepted response receiving size, in bytes
     pub fn get_max_response_size(&self) -> Option<usize> {
@@ -620,15 +627,23 @@ impl ClientOptions {
 
 #[derive(Clone, Default, Debug)]
 pub struct ClientOptionsBuilder {
-    timeout_in_sec: u32,
+    timeout: Option<Duration>,
     /// maximum accepted response receiving size, in bytes
     max_response_size: Option<usize>,
 }
 
 impl ClientOptionsBuilder {
     /// set the timeout in seconds
+
+    #[deprecated(since = "2.0.0", note = "Please use the `timeout` method instead.")]
     pub fn timeout_in_sec(mut self, timeout_in_sec: u32) -> Self {
-        self.timeout_in_sec = timeout_in_sec;
+        self.timeout = Some(Duration::from_secs(timeout_in_sec as u64));
+        self
+    }
+
+    /// set the timeout using Duration
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
         self
     }
 
@@ -641,10 +656,7 @@ impl ClientOptionsBuilder {
     /// Validates ClientOptions before returning an instance of it.
     pub fn build(self) -> SdvResult<ClientOptions> {
         //TODO(b/379139605): Validate builder arguments
-        Ok(ClientOptions {
-            timeout_in_sec: self.timeout_in_sec,
-            max_response_size: self.max_response_size,
-        })
+        Ok(ClientOptions { timeout: self.timeout, max_response_size: self.max_response_size })
     }
 }
 
@@ -1026,8 +1038,10 @@ mod test {
         let service_unit_name = "some-service-unit";
         let timeout_in_sec: u32 = 948;
         let server_name = UnitName::builder().service_unit_name(service_unit_name).build().unwrap();
-        let client_options =
-            ClientOptions::builder().timeout_in_sec(timeout_in_sec).build().unwrap();
+        let client_options = ClientOptions::builder()
+            .timeout(Duration::from_secs(timeout_in_sec as u64))
+            .build()
+            .unwrap();
 
         let result = ClientAttributes::builder()
             .server_name(server_name)
@@ -1036,14 +1050,16 @@ mod test {
         assert!(result.is_ok());
         let client_attributes = result.unwrap();
         assert_eq!(client_attributes.get_server_name().get_service_unit_name(), service_unit_name);
-        assert_eq!(client_attributes.get_client_options().get_timeout_in_sec(), timeout_in_sec);
+        assert_eq!(
+            client_attributes.get_client_options().get_timeout(),
+            Some(Duration::from_secs(timeout_in_sec as u64))
+        );
     }
 
     #[test]
     fn test_client_attributes_builder_error() {
-        let timeout_in_sec: u32 = 948;
         let client_options =
-            ClientOptions::builder().timeout_in_sec(timeout_in_sec).build().unwrap();
+            ClientOptions::builder().timeout(Duration::from_secs(948)).build().unwrap();
 
         let result = ClientAttributes::builder().client_options(client_options).build();
         assert!(result.is_err());
@@ -1052,15 +1068,13 @@ mod test {
 
     #[test]
     fn test_client_options_builder() {
-        let timeout_in_sec: u32 = 948;
-
         let result = ClientOptions::builder()
-            .timeout_in_sec(timeout_in_sec)
+            .timeout(Duration::from_secs(948))
             .max_response_size(Some(93901))
             .build();
         assert!(result.is_ok());
         let client_options = result.unwrap();
-        assert_eq!(client_options.get_timeout_in_sec(), timeout_in_sec);
+        assert_eq!(client_options.get_timeout(), Some(Duration::from_secs(948)));
         assert_eq!(client_options.get_max_response_size(), Some(93901));
     }
 
