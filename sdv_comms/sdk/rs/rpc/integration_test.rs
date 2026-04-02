@@ -22,6 +22,7 @@ use std::sync::Arc;
 
 use futures::stream::Stream;
 use futures::stream::StreamExt;
+use rand::Rng;
 use tokio::sync::watch;
 
 use crate::id::ServiceFqin;
@@ -41,6 +42,18 @@ use crate::sd::ServiceUnitDefinition;
 use crate::sd::UnitNameDiscoveryArgs;
 
 const UNIT_NAME: &str = "serviceunitname";
+
+// The randomization allows solve the problem where the given FQIN is already regisetered in
+// SD. This can happen due to several reasons. E.g. several tests are running in parallel. Or
+// the SD didn't have time to react on the killed process of the given FQIN and still has the
+// FQIN in its DB.
+fn get_randomized_fqin(service: &str) -> ServiceFqin {
+    let mut rng = rand::thread_rng();
+    let random_instance: String = (0..40).map(|_| rng.gen_range(b'a'..=b'z') as char).collect();
+
+    let fqin_str = format!("vm-cdc:{service}/{random_instance}");
+    ServiceFqin::from_str(&fqin_str).expect("Valid ServiceFqin is expected")
+}
 
 async fn start_server(context: ContextRef, methods_map: HashMap<String, RpcMethod>) -> Server {
     let server_options = ServerOptions::default();
@@ -135,8 +148,7 @@ static LARGE_MESSAGE_SIZE: usize = 25_000_000;
 
 #[tokio::test]
 async fn test_simple_echo_server() {
-    let fqin_str: &str = "vm-cdc:com.android.sdv.rpc.TestEcho/default";
-    let fqin = ServiceFqin::from_str(fqin_str).expect("Valid ServiceFqin is expected");
+    let fqin = get_randomized_fqin("com.android.sdv.rpc.TestEcho");
     let context = ContextRef::create(fqin);
 
     // The VM name in the FQIN from Context may be different from what
@@ -166,8 +178,7 @@ async fn test_simple_echo_server() {
 
 #[tokio::test]
 async fn test_unary_large_data() {
-    let fqin_str: &str = "vm-cdc:com.android.sdv.rpc.UnaryLarge/default";
-    let fqin = ServiceFqin::from_str(fqin_str).expect("Valid ServiceFqin is expected");
+    let fqin = get_randomized_fqin("com.android.sdv.rpc.UnaryLarge");
     let context = ContextRef::create(fqin);
 
     let fqin = context.get_self_fqin();
@@ -198,8 +209,7 @@ async fn test_unary_large_data() {
 
 #[tokio::test]
 async fn test_unary_timeout() {
-    let fqin_str: &str = "vm-cdc:com.android.sdv.rpc.UnaryTimeout/default";
-    let fqin = ServiceFqin::from_str(fqin_str).expect("Valid ServiceFqin is expected");
+    let fqin = get_randomized_fqin("com.android.sdv.rpc.UnaryTimeout");
     let context = ContextRef::create(fqin);
 
     let fqin = context.get_self_fqin();
@@ -232,8 +242,7 @@ async fn test_unary_timeout() {
 
 #[tokio::test]
 async fn test_streaming_echo_server() {
-    let fqin = ServiceFqin::from_str("fm-cdc:com.android.sdv.rpc.TestStreamingEchoServer/default")
-        .expect("Valid ServiceFqin is expected");
+    let fqin = get_randomized_fqin("com.android.sdv.rpc.TestStreamingEchoServer");
     let context = ContextRef::create(fqin);
     let fqin = context.get_self_fqin(); // VM name might have changed
 
@@ -294,8 +303,7 @@ impl Stream for LargeDataStreamServer {
 
 #[tokio::test]
 async fn test_server_streaming_large_data() {
-    let fqin = ServiceFqin::from_str("fm-cdc:com.android.sdv.rpc.TestServerStreamingLarge/default")
-        .expect("Valid ServiceFqin is expected");
+    let fqin = get_randomized_fqin("com.android.sdv.rpc.TestServerStreamingLarge");
     let context = ContextRef::create(fqin);
     let fqin = context.get_self_fqin(); // VM name might have changed
 
@@ -329,8 +337,7 @@ async fn test_server_streaming_large_data() {
 
 #[tokio::test]
 async fn test_client_streaming() {
-    let fqin = ServiceFqin::from_str("fm-cdc:com.android.sdv.rpc.TestClientStreaming/default")
-        .expect("Valid ServiceFqin is expected");
+    let fqin = get_randomized_fqin("com.android.sdv.rpc.TestClientStreaming");
     let context = ContextRef::create(fqin);
     let fqin = context.get_self_fqin(); // VM name might have changed
 
@@ -399,8 +406,7 @@ impl Stream for LargeDataStreamClient {
 
 #[tokio::test]
 async fn test_client_streaming_large_data() {
-    let fqin = ServiceFqin::from_str("fm-cdc:com.android.sdv.rpc.TestClinetStreamingLarge/default")
-        .expect("Valid ServiceFqin is expected");
+    let fqin = get_randomized_fqin("com.android.sdv.rpc.TestClientStreamingLarge");
     let context = ContextRef::create(fqin);
     let fqin = context.get_self_fqin(); // VM name might have changed
 
@@ -459,8 +465,7 @@ async fn test_client_streaming_large_data() {
 /// The test verifies that the server can still process a fast call from
 /// another client ("ImmediateRespond") while the first call is waiting.
 async fn test_concurrent_calls_and_waiting() {
-    let fqin_str: &str = "vm-cdc:com.android.sdv.rpc.TestConcurrent/default";
-    let fqin = ServiceFqin::from_str(fqin_str).expect("Valid ServiceFqin");
+    let fqin = get_randomized_fqin("com.android.sdv.rpc.TestConcurrent");
 
     let (tx, rx) = watch::channel(());
 
@@ -525,8 +530,7 @@ async fn test_concurrent_calls_and_waiting() {
 /// - New requests from existing clients are rejected.
 /// - In-progress requests are allowed to complete.
 async fn test_server_destruction() {
-    let fqin_str: &str = "vm-cdc:com.android.sdv.rpc.TestDestruction/default";
-    let fqin = ServiceFqin::from_str(fqin_str).expect("Valid ServiceFqin");
+    let fqin = get_randomized_fqin("com.android.sdv.rpc.TestDestruction");
 
     let simple_method: UnaryRpcMethod = Arc::new(move |_fqin: ServiceFqin, _data: &[u8]| {
         Box::pin(async move { Ok(b"Simple response!".to_vec()) })
@@ -591,8 +595,7 @@ async fn test_server_destruction() {
 // Tests that the client can connect as soon as the server is discoverable through SD.
 // Connections should not be rejected on server startup.
 async fn test_client_early_creation() {
-    let fqin_str: &str = "vm-cdc:com.android.sdv.rpc.TestEarlyClient/default";
-    let fqin = ServiceFqin::from_str(fqin_str).expect("Valid ServiceFqin is expected");
+    let fqin = get_randomized_fqin("com.android.sdv.rpc.TestEarlyClient");
     let context = Arc::new(ContextRef::create(fqin));
 
     let mut handles = Vec::new();
