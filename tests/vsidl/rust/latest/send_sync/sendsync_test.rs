@@ -141,7 +141,7 @@ mod test {
 
     /// Repeat-publish the pressure message with the given pressure.
     async fn publish_repeat(comms: Arc<dyn Communicate>, pressure: u32) {
-        let publisher = clientlib::create_publisher(
+        let mut publisher = clientlib::create_publisher(
             comms.as_ref(),
             PublisherDescriptorsOne::<TirePressure>::FRONT_LEFT,
         )
@@ -152,7 +152,7 @@ mod test {
         loop {
             interval.tick().await;
             publisher
-                .publish(&TirePressure { pressure, ..Default::default() })
+                .publish_buffered(&TirePressure { pressure, ..Default::default() })
                 .expect("publisher pulishing failed.");
         }
     }
@@ -163,14 +163,14 @@ mod test {
         comms: &dyn Communicate,
     ) -> Option<SdvResult<Vec<TirePressure>>> {
         // Create publisher, to ensure this API is used.
-        let publisher = clientlib::create_publisher(
+        let mut publisher = clientlib::create_publisher(
             comms,
             PublisherDescriptorsTwo::<TirePressure>::FRONT_RIGHT,
         )
         .await
         .expect("taking publisher_two::FRONT_RIGHT failed.");
         publisher
-            .publish(&TirePressure { pressure: 0, ..Default::default() })
+            .publish_buffered(&TirePressure { pressure: 0, ..Default::default() })
             .expect("publisher pulishing failed.");
 
         // Wait for client availability, to ensure create_client API is used.
