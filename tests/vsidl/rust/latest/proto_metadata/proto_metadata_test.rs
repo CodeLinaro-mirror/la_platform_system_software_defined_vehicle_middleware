@@ -34,8 +34,8 @@ mod test {
     use sdv::mw::{clientlib, Publisher, SdvComms};
     use sdv_proto_reflection_rs::message_metadata::MessageMetadata;
     // sample
-    use sdv_mw_rs_sdv_vsidl_tests_metadata_sample_bundle::publisher as publisher_foo;
-    use sdv_mw_rs_sdv_vsidl_tests_metadata_sample_bundle_without::publisher as publisher_bar;
+    use sdv_mw_rs_sdv_vsidl_tests_metadata_sample_bundle::PublisherDescriptors as PublisherDescriptorsFoo;
+    use sdv_mw_rs_sdv_vsidl_tests_metadata_sample_bundle_without::PublisherDescriptors as PublisherDescriptorsBar;
     use vsidl_tests_proto_metadata::childdir::Child;
     use vsidl_tests_proto_metadata::reference::Neighbor;
     use vsidl_tests_proto_metadata::sample_message::sample_message::Nested;
@@ -64,7 +64,7 @@ mod test {
         // GIVEN a publisher from a service bundle that does not register message metadata.
         let _publisher = clientlib::create_publisher(
             sdv_comms.as_ref(),
-            publisher_bar::Channel::<SampleMessage>::BAR,
+            PublisherDescriptorsBar::<SampleMessage>::BAR,
         )
         .await
         .expect("creating publisher::BAR failed.");
@@ -93,13 +93,13 @@ mod test {
         let sdv_comms = Arc::new(SdvComms { context });
 
         // GIVEN a publisher from a service bundle that registers message metadata.
-        let publisher = clientlib::create_publisher(
+        let mut publisher = clientlib::create_publisher(
             sdv_comms.as_ref(),
-            publisher_foo::Channel::<SampleMessage>::FOO,
+            PublisherDescriptorsFoo::<SampleMessage>::FOO,
         )
         .await
         .expect("taking xpublisher::FOO failed.");
-        publish_message(&publisher);
+        publish_message(&mut publisher);
 
         // WHEN discovering the service-unit.
         let service_unit = find_service_unit(&unit_name, context).await;
@@ -125,7 +125,7 @@ mod test {
         assert_eq!(read_nested_u32_value(&*message, "ref_to_diff_catalog"), 7u32);
     }
 
-    fn publish_message(publisher: &Publisher<SampleMessage>) {
+    fn publish_message(publisher: &mut Publisher<SampleMessage>) {
         let mut message = SampleMessage::new();
         message.direct = 1;
         message.nested = Some(Nested { value: 2, ..Default::default() }).into();
@@ -135,7 +135,7 @@ mod test {
         message.ref_to_diff_dir = Some(Child { value: 6, ..Default::default() }).into();
         message.ref_to_diff_catalog = Some(Another { value: 7, ..Default::default() }).into();
 
-        publisher.publish(&message).expect("pulishing failed.");
+        publisher.publish_buffered(&message).expect("pulishing failed.");
     }
 
     async fn find_service_unit(

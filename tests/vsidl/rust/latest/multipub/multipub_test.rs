@@ -18,6 +18,7 @@
 mod test {
     // rust
     use futures::StreamExt;
+    use rand::Rng;
     use std::str::FromStr;
     use std::sync::Arc;
     use std::thread;
@@ -27,7 +28,7 @@ mod test {
     use sdv::comms::ContextRef;
     use sdv::mw::{clientlib, SdvComms, SubscribeOptions};
     // test catalog
-    use sdv_mw_rs_sdv_vsidl_multipub_test_hvac_control::subscriber as hvac_subscriber;
+    use sdv_mw_rs_sdv_vsidl_multipub_test_hvac_control::SubscriberDescriptors as HvacSubscriberDescriptors;
     use vsidl_multipub_test::cabin::CabinTemperature;
 
     #[tokio::test]
@@ -37,55 +38,63 @@ mod test {
         const MULTIPUB_PROCESSING_DURATION: Duration = Duration::from_millis(200);
         const OBSERVER_TIMEOUT_DURATION: Duration = Duration::from_millis(500);
 
-        let context = ContextRef::create(
-            ServiceFqin::from_str("vm:sdv.vsidl.multipub.test.MultipubTest/sample").unwrap(),
-        );
+        let mut rng = rand::thread_rng();
+        let random_instance: String = (0..40).map(|_| rng.gen_range(b'a'..=b'z') as char).collect();
+        let randomized_fqin = format!("vm:sdv.vsidl.multipub.test.MultipubTest/{random_instance}");
+        let context = ContextRef::create(ServiceFqin::from_str(&randomized_fqin).unwrap());
+
         let sdv_comms = Arc::new(SdvComms { context });
 
         // GIVEN a 'multipub' publisher (see VSIDL declaration).
-        let cabin_pub =
+        let mut cabin_pub =
             clientlib::create_publisher(
                 sdv_comms.as_ref(),
-                sdv_mw_rs_sdv_vsidl_multipub_test_cabin_sensor::publisher::Channel::<
+                sdv_mw_rs_sdv_vsidl_multipub_test_cabin_sensor::PublisherDescriptors::<
                     CabinTemperature,
                 >::MULTIPUB,
             )
             .await
             .expect("taking cabin pub failed.");
         // AND GIVEN a second 'mutlipub' publisher.
-        let footwell_pub =
-            clientlib::create_publisher(
-                sdv_comms.as_ref(),
-                sdv_mw_rs_sdv_vsidl_multipub_test_footwell_sensor::publisher::Channel::<
-                    CabinTemperature,
-                >::MULTIPUB,
-            )
-            .await
-            .expect("taking footwell pub failed.");
-
-        // AND GIVEN a 'multipub' subscriber, observer
-        // and history reader (see VSIDL declaration).
-        let subscriber = sdv::mw::clientlib::create_subscriber(
+        let mut footwell_pub = clientlib::create_publisher(
             sdv_comms.as_ref(),
-            hvac_subscriber::Channel::<CabinTemperature>::MULTIPUB,
+            sdv_mw_rs_sdv_vsidl_multipub_test_footwell_sensor::PublisherDescriptors::<
+                CabinTemperature,
+            >::MULTIPUB,
+        )
+        .await
+        .expect("taking footwell pub failed.");
+
+        // AND GIVEN a 'multipub' subscriber, observer,
+        // history and instant reader (see VSIDL declaration).
+        let mut subscriber = sdv::mw::clientlib::create_subscriber(
+            sdv_comms.as_ref(),
+            HvacSubscriberDescriptors::<CabinTemperature>::MULTIPUB,
             &SubscribeOptions::default(),
         )
         .await
         .expect("Create CabinTemperature subscriber failed.");
         let mut observer = sdv::mw::clientlib::create_observer(
             sdv_comms.as_ref(),
-            hvac_subscriber::Channel::<CabinTemperature>::MULTIPUB,
+            HvacSubscriberDescriptors::<CabinTemperature>::MULTIPUB,
             &SubscribeOptions::default(),
         )
         .await
         .expect("Create CabinTemperature observer failed.");
         let history_reader = sdv::mw::clientlib::create_history(
             sdv_comms.as_ref(),
-            hvac_subscriber::Channel::<CabinTemperature>::MULTIPUB,
+            HvacSubscriberDescriptors::<CabinTemperature>::MULTIPUB,
             &SubscribeOptions::builder().message_count(10).build().unwrap(),
         )
         .await
         .expect("Create CabinTemperature history reader failed.");
+        let instant_reader = sdv::mw::clientlib::create_instant_reader(
+            sdv_comms.as_ref(),
+            HvacSubscriberDescriptors::<CabinTemperature>::MULTIPUB,
+            &SubscribeOptions::default(),
+        )
+        .await
+        .expect("Create InstantRead should succeed with valid parameter.");
 
         // SLEEP to ensure the multiplexer is created on a separate process.
         thread::sleep(MULTIPUB_PROCESSING_DURATION);
@@ -94,10 +103,13 @@ mod test {
         let cabin_temp = 123;
         let footwell_temp = 321;
         cabin_pub
-            .publish(&CabinTemperature { temperature: cabin_temp, ..Default::default() })
+            .publish_buffered(&CabinTemperature { temperature: cabin_temp, ..Default::default() })
             .expect("cabin_pub pulishing failed.");
         footwell_pub
-            .publish(&CabinTemperature { temperature: footwell_temp, ..Default::default() })
+            .publish_buffered(&CabinTemperature {
+                temperature: footwell_temp,
+                ..Default::default()
+            })
             .expect("footwell_pub pulishing failed.");
 
         // SLEEP to ensure ALL messages are propagated to the multiplexer queue.
@@ -119,7 +131,7 @@ mod test {
 
         // AND THEN we can read the all messages.
         let read: Vec<u32> = subscriber
-            .read_next_messages(5)
+            .read_next_messages_buffered(5)
             .unwrap()
             .iter()
             .map(|message| message.temperature)
@@ -138,15 +150,6 @@ mod test {
         assert!(history_buf.contains(&cabin_temp));
         assert!(history_buf.contains(&footwell_temp));
 
-        // WHEN trying to instant read a multipub message.
-        let instant_reader = sdv::mw::clientlib::create_instant_reader(
-            sdv_comms.as_ref(),
-            hvac_subscriber::Channel::<CabinTemperature>::MULTIPUB,
-            &SubscribeOptions::default(),
-        )
-        .await
-        .expect("Create InstantRead should succeed with valid parameter.");
-
         // WHEN dropping both publishers
         drop(cabin_pub);
         drop(footwell_pub);
@@ -160,7 +163,7 @@ mod test {
 
         // AND THEN subscriber reads no new messages.
         let read: Vec<u32> = subscriber
-            .read_next_messages(5)
+            .read_next_messages_buffered(5)
             .unwrap()
             .iter()
             .map(|message| message.temperature)
@@ -168,9 +171,9 @@ mod test {
         assert_eq!(read.len(), 0);
 
         // GIVEN a NEW 'multipub' publisher (see VSIDL declaration).
-        let passenger_pub = clientlib::create_publisher(
+        let mut passenger_pub = clientlib::create_publisher(
             sdv_comms.as_ref(),
-            sdv_mw_rs_sdv_vsidl_multipub_test_passenger_sensor::publisher::Channel::<
+            sdv_mw_rs_sdv_vsidl_multipub_test_passenger_sensor::PublisherDescriptors::<
                 CabinTemperature,
             >::MULTIPUB,
         )
@@ -183,7 +186,10 @@ mod test {
         // WHEN publishing a message from the new publisher
         let passenger_temp = 234;
         passenger_pub
-            .publish(&CabinTemperature { temperature: passenger_temp, ..Default::default() })
+            .publish_buffered(&CabinTemperature {
+                temperature: passenger_temp,
+                ..Default::default()
+            })
             .expect("passenger_pub pulishing failed.");
 
         // SLEEP to ensure ALL messages are propagated to the multiplexer queue.
@@ -203,7 +209,7 @@ mod test {
 
         // AND THEN subscriber can reads new messages.
         let read: Vec<u32> = subscriber
-            .read_next_messages(5)
+            .read_next_messages_buffered(5)
             .unwrap()
             .iter()
             .map(|message| message.temperature)
