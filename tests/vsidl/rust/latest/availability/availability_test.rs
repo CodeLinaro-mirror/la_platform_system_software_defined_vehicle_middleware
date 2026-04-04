@@ -79,7 +79,7 @@ mod test {
         // --------------------- Publisher Initially Available -----------------------
 
         // WHEN creating the publisher.
-        let mut pressure_pub = clientlib::create_publisher(
+        let pressure_pub = clientlib::create_publisher(
             sdv_comms.as_ref(),
             PublisherDescriptors::<TirePressure>::TOPIC_ZERO,
         )
@@ -107,7 +107,7 @@ mod test {
         thread::sleep(TOPIC_PROCESSING_DURATION);
 
         pressure_pub
-            .publish_buffered(&TirePressure { pressure, ..Default::default() })
+            .publish(&TirePressure { pressure, ..Default::default() })
             .expect("pressure_pub pulishing failed.");
 
         let received = observer.next().await.unwrap().unwrap();
@@ -131,7 +131,7 @@ mod test {
         // --------------------- Publisher Available Again after Drop -----------------------
 
         // AND WHEN the publisher becomes available again
-        let mut pressure_pub = clientlib::create_publisher(
+        let pressure_pub = clientlib::create_publisher(
             sdv_comms.as_ref(),
             PublisherDescriptors::<TirePressure>::TOPIC_ZERO,
         )
@@ -150,7 +150,7 @@ mod test {
         thread::sleep(TOPIC_PROCESSING_DURATION);
 
         pressure_pub
-            .publish_buffered(&TirePressure { pressure: pressure_two, ..Default::default() })
+            .publish(&TirePressure { pressure: pressure_two, ..Default::default() })
             .expect("pressure_pub publishing failed.");
 
         let received = observer.next().await.unwrap().unwrap();
@@ -192,7 +192,7 @@ mod test {
         assert_eq!(result.err().unwrap().status_code(), SdvStatusCode::NotFound);
 
         // WHEN creating the publisher.
-        let mut cabin_pub = clientlib::create_publisher(
+        let cabin_pub = clientlib::create_publisher(
             sdv_comms.as_ref(),
             CabinPublisherDescriptors::<CabinTemperature>::MULTIPUB,
         )
@@ -218,7 +218,7 @@ mod test {
         // SLEEP to ensure the topic multiplexer is created on a separate process.
         thread::sleep(TOPIC_PROCESSING_DURATION);
         cabin_pub
-            .publish_buffered(&CabinTemperature { temperature: cabin_temp, ..Default::default() })
+            .publish(&CabinTemperature { temperature: cabin_temp, ..Default::default() })
             .expect("cabin_pub pulishing failed.");
 
         let received = observer.next().await.unwrap().unwrap();

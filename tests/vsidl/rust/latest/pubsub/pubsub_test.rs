@@ -215,11 +215,11 @@ mod test {
     async fn test_pub_sub_subscriber_before_publishing_data() {
         let instance_name = "pubsub-subscriber-before-data";
         // GIVEN Publisher and all the different subscription option
-        let (_, publisher, _, mut subscriber, _, _) = setup(instance_name, "topic-one").await;
+        let (_, publisher, _, subscriber, _, _) = setup(instance_name, "topic-one").await;
 
         // WHEN we don't publish any data.
         // THEN subscriber can't retrieve any message
-        let read = subscriber.read_next_messages_buffered(1).unwrap();
+        let read = subscriber.read_next_messages(1).unwrap();
         assert_eq!(read.len(), 0);
 
         // prevent Rust to drop the unused publisher before time.
@@ -260,11 +260,11 @@ mod test {
         let instance_name = "pubsub";
 
         // GIVEN Publisher and all the different subscription option
-        let (_, mut pressure_pub, mut observer, mut subscriber, history, instant_reader) =
+        let (_, pressure_pub, mut observer, subscriber, history, instant_reader) =
             setup(instance_name, "topic-four").await;
 
         // THEN subscriber cannot retrieve any message.
-        let read = subscriber.read_next_messages_buffered(1).unwrap();
+        let read = subscriber.read_next_messages(1).unwrap();
         assert_eq!(read.len(), 0);
 
         // AND THEN history cannot retrieve any message.
@@ -274,7 +274,7 @@ mod test {
         // WHEN publishing a message.
         let pressure = 43678;
         pressure_pub
-            .publish_buffered(&TirePressure { pressure, ..Default::default() })
+            .publish(&TirePressure { pressure, ..Default::default() })
             .expect("pressure_pub publishing failed.");
 
         // THEN we can observe the message.
@@ -283,7 +283,7 @@ mod test {
         assert_eq!(received[0].pressure, pressure);
 
         // AND THEN we can read the message.
-        let read = subscriber.read_next_messages_buffered(1).unwrap();
+        let read = subscriber.read_next_messages(1).unwrap();
         assert_eq!(read.len(), 1);
         assert_eq!(read[0].pressure, pressure);
 
@@ -385,13 +385,13 @@ mod test {
         let instance_name = "pubsub-overflow";
 
         // GIVEN Publisher and all the different subscription option
-        let (_, mut pressure_pub, mut observer, mut subscriber, history, instant_reader) =
+        let (_, pressure_pub, mut observer, subscriber, history, instant_reader) =
             setup(instance_name, "topic-nine").await;
 
         // WHEN publisher writes more message than buffer size ( buffer size is 8 )
         for n in 1..=10 {
             pressure_pub
-                .publish_buffered(&TirePressure { pressure: 50000 + n, ..Default::default() })
+                .publish(&TirePressure { pressure: 50000 + n, ..Default::default() })
                 .expect("pressure_pub publishing failed.");
         }
 
@@ -411,7 +411,7 @@ mod test {
         assert_eq!(received[3].pressure, 50010);
 
         // AND THEN subscriber receives a buffer overflow error
-        let read_error = subscriber.read_next_messages_buffered(1);
+        let read_error = subscriber.read_next_messages(1);
         match read_error {
             Ok(_) => panic!("expected a buffer overflow error"),
             Err(e) => {
@@ -421,7 +421,7 @@ mod test {
 
         // AND THEN subscriber receives half of the buffer size
         // Read will return the last 4 messages in this case (43685, 43686, 43687, 43688)
-        let read = subscriber.read_next_messages_buffered(8).unwrap();
+        let read = subscriber.read_next_messages(8).unwrap();
         assert_eq!(read.len(), 4);
         assert_eq!(read[0].pressure, 50007);
         assert_eq!(read[1].pressure, 50008);
@@ -472,13 +472,13 @@ mod test {
     async fn test_pub_sub_observer_after_publisher_drop() {
         let instance_name = "pubsub-observer-after-publisher-drop";
         // GIVEN Publisher and all the different subscription option
-        let (sdv_comms, mut pressure_pub, mut observer, _, _, _) =
+        let (sdv_comms, pressure_pub, mut observer, _, _, _) =
             setup(instance_name, "topic-ten").await;
 
         // WHEN publishing a message.
         let pressure = 43678;
         pressure_pub
-            .publish_buffered(&TirePressure { pressure, ..Default::default() })
+            .publish(&TirePressure { pressure, ..Default::default() })
             .expect("pressure_pub publishing failed.");
 
         // THEN we can observe the message.
@@ -494,7 +494,7 @@ mod test {
         assert!(result.is_err()); // Timeout
 
         // WHEN the publisher is re-created
-        let mut publisher = clientlib::create_publisher(
+        let publisher = clientlib::create_publisher(
             sdv_comms.as_ref(),
             PublisherDescriptors::<TirePressure>::TOPIC_TEN,
         )
@@ -507,10 +507,7 @@ mod test {
         // WHEN publishing a new message.
         let pressure_after_recreation = 43679;
         publisher
-            .publish_buffered(&TirePressure {
-                pressure: pressure_after_recreation,
-                ..Default::default()
-            })
+            .publish(&TirePressure { pressure: pressure_after_recreation, ..Default::default() })
             .expect("pressure_pub publishing failed.");
 
         // THEN the observer's stream returns the new message
@@ -524,17 +521,17 @@ mod test {
         let instance_name = "pubsub-subscriber-after-publisher-drop";
 
         // GIVEN Publisher and all the different subscription option
-        let (sdv_comms, mut pressure_pub, _, mut subscriber, _, _) =
+        let (sdv_comms, pressure_pub, _, subscriber, _, _) =
             setup(instance_name, "topic-eleven").await;
 
         // WHEN publishing a message.
         let pressure = 43678;
         pressure_pub
-            .publish_buffered(&TirePressure { pressure, ..Default::default() })
+            .publish(&TirePressure { pressure, ..Default::default() })
             .expect("pressure_pub publishing failed.");
 
         // THEN we can read the message.
-        let read = subscriber.read_next_messages_buffered(1).unwrap();
+        let read = subscriber.read_next_messages(1).unwrap();
         assert_eq!(read.len(), 1);
         assert_eq!(read[0].pressure, pressure);
 
@@ -544,16 +541,16 @@ mod test {
         // TODO(b/409710102): Will allow the subscriber to receive an error
         // when publisher drop, but for now nothing new is retrieved.
         // THEN the subscriber receives no other messages
-        let read = subscriber.read_next_messages_buffered(1).unwrap();
+        let read = subscriber.read_next_messages(1).unwrap();
         assert_eq!(read.len(), 0);
 
         // AND THEN after all signal are propagated, subscriber reads no new messages.
         thread::sleep(PUBLISHER_DROP_SIGNAL_PROPAGATION);
-        let read = subscriber.read_next_messages_buffered(1).unwrap();
+        let read = subscriber.read_next_messages(1).unwrap();
         assert_eq!(read.len(), 0);
 
         // WHEN the publisher is re-created
-        let mut publisher = clientlib::create_publisher(
+        let publisher = clientlib::create_publisher(
             sdv_comms.as_ref(),
             PublisherDescriptors::<TirePressure>::TOPIC_ELEVEN,
         )
@@ -566,14 +563,11 @@ mod test {
         // WHEN publishing a new message.
         let pressure_after_recreation = 43679;
         publisher
-            .publish_buffered(&TirePressure {
-                pressure: pressure_after_recreation,
-                ..Default::default()
-            })
+            .publish(&TirePressure { pressure: pressure_after_recreation, ..Default::default() })
             .expect("pressure_pub publishing failed.");
 
         // THEN subscriber does receive messages from the new publisher
-        let read = subscriber.read_next_messages_buffered(1).unwrap();
+        let read = subscriber.read_next_messages(1).unwrap();
         assert_eq!(read.len(), 1);
         assert_eq!(read[0].pressure, pressure_after_recreation);
     }
@@ -582,13 +576,13 @@ mod test {
     async fn test_pub_sub_instant_read_after_publisher_drop() {
         let instance_name = "pubsub-instant-after-publisher-drop";
         // GIVEN Publisher and all the different subscription option
-        let (sdv_comms, mut pressure_pub, _, _, _, instant_reader) =
+        let (sdv_comms, pressure_pub, _, _, _, instant_reader) =
             setup(instance_name, "topic-twelve").await;
 
         // WHEN publishing a message.
         let pressure = 43678;
         pressure_pub
-            .publish_buffered(&TirePressure { pressure, ..Default::default() })
+            .publish(&TirePressure { pressure, ..Default::default() })
             .expect("pressure_pub publishing failed.");
 
         // THEN instant_read reads Internal error.
@@ -617,7 +611,7 @@ mod test {
         assert_eq!(instant_read.unwrap().pressure, pressure);
 
         // WHEN the publisher is re-created
-        let mut publisher = clientlib::create_publisher(
+        let publisher = clientlib::create_publisher(
             sdv_comms.as_ref(),
             PublisherDescriptors::<TirePressure>::TOPIC_TWELVE,
         )
@@ -627,10 +621,7 @@ mod test {
         // WHEN publishing a new message.
         let pressure_after_recreation = 43679;
         publisher
-            .publish_buffered(&TirePressure {
-                pressure: pressure_after_recreation,
-                ..Default::default()
-            })
+            .publish(&TirePressure { pressure: pressure_after_recreation, ..Default::default() })
             .expect("pressure_pub publishing failed.");
 
         // THEN instant_read CAN read messages from the new publisher without being recreated.
@@ -644,13 +635,13 @@ mod test {
     async fn test_pub_sub_history_read_after_publisher_drop() {
         let instance_name = "pubsub-history-after-publisher-drop";
         // GIVEN Publisher and all the different subscription option
-        let (sdv_comms, mut pressure_pub, _, _, history, _) =
+        let (sdv_comms, pressure_pub, _, _, history, _) =
             setup(instance_name, "topic-thirteen").await;
 
         // WHEN publishing a message.
         let pressure = 43678;
         pressure_pub
-            .publish_buffered(&TirePressure { pressure, ..Default::default() })
+            .publish(&TirePressure { pressure, ..Default::default() })
             .expect("pressure_pub publishing failed.");
 
         // AND THEN we can read from history.
@@ -676,7 +667,7 @@ mod test {
         assert_eq!(read_history[0].pressure, pressure);
 
         // WHEN the publisher is re-created
-        let mut publisher = clientlib::create_publisher(
+        let publisher = clientlib::create_publisher(
             sdv_comms.as_ref(),
             PublisherDescriptors::<TirePressure>::TOPIC_THIRTEEN,
         )
@@ -689,10 +680,7 @@ mod test {
         // WHEN publishing a new message.
         let pressure_after_recreation = 43679;
         publisher
-            .publish_buffered(&TirePressure {
-                pressure: pressure_after_recreation,
-                ..Default::default()
-            })
+            .publish(&TirePressure { pressure: pressure_after_recreation, ..Default::default() })
             .expect("pressure_pub publishing failed.");
 
         // THEN history does receive the message from this new publisher
@@ -737,7 +725,7 @@ mod test {
         let sdv_comms = create_sdv_comms(instance_name);
 
         // GIVEN a publisher, publishing two messages
-        let mut publisher = clientlib::create_publisher(
+        let publisher = clientlib::create_publisher(
             sdv_comms.as_ref(),
             PublisherDescriptors::<TirePressure>::TOPIC_FIFTEEN,
         )
@@ -763,11 +751,11 @@ mod test {
         // WHEN publishing two messages
         let pressure_1 = 43678;
         publisher
-            .publish_buffered(&TirePressure { pressure: pressure_1, ..Default::default() })
+            .publish(&TirePressure { pressure: pressure_1, ..Default::default() })
             .expect("publisher publishing failed.");
         let pressure_2 = 43679;
         publisher
-            .publish_buffered(&TirePressure { pressure: pressure_2, ..Default::default() })
+            .publish(&TirePressure { pressure: pressure_2, ..Default::default() })
             .expect("publisher publishing failed.");
 
         // observer wakes up and read two messages

@@ -93,13 +93,13 @@ mod test {
         let sdv_comms = Arc::new(SdvComms { context });
 
         // GIVEN a publisher from a service bundle that registers message metadata.
-        let mut publisher = clientlib::create_publisher(
+        let publisher = clientlib::create_publisher(
             sdv_comms.as_ref(),
             PublisherDescriptorsFoo::<SampleMessage>::FOO,
         )
         .await
         .expect("taking xpublisher::FOO failed.");
-        publish_message(&mut publisher);
+        publish_message(&publisher);
 
         // WHEN discovering the service-unit.
         let service_unit = find_service_unit(&unit_name, context).await;
@@ -125,7 +125,7 @@ mod test {
         assert_eq!(read_nested_u32_value(&*message, "ref_to_diff_catalog"), 7u32);
     }
 
-    fn publish_message(publisher: &mut Publisher<SampleMessage>) {
+    fn publish_message(publisher: &Publisher<SampleMessage>) {
         let mut message = SampleMessage::new();
         message.direct = 1;
         message.nested = Some(Nested { value: 2, ..Default::default() }).into();
@@ -135,7 +135,7 @@ mod test {
         message.ref_to_diff_dir = Some(Child { value: 6, ..Default::default() }).into();
         message.ref_to_diff_catalog = Some(Another { value: 7, ..Default::default() }).into();
 
-        publisher.publish_buffered(&message).expect("pulishing failed.");
+        publisher.publish(&message).expect("pulishing failed.");
     }
 
     async fn find_service_unit(
