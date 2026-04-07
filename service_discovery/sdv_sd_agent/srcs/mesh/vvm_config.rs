@@ -195,7 +195,7 @@ impl VvmConfig {
     }
 
     /// Returns the Android SDV DICE policy and secure world DICE policy of a specific remote VM.
-    pub fn get_dice_policies(&self, vm_name: &VmName) -> anyhow::Result<VmDicePolicies> {
+    pub fn get_dice_policies(&self, vm_name: &VmName) -> anyhow::Result<VmDicePolicies<'_>> {
         let vm_config = self
             .find_remote_config(vm_name)
             .ok_or(anyhow!("Unknown VM name: {:?}", vm_name.name()))?;

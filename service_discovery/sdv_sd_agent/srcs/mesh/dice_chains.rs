@@ -200,7 +200,7 @@ fn is_key_type_supported(private_key: &PKey<Private>) -> anyhow::Result<()> {
     }
 }
 
-fn construct_attestation_app_id(subject: &str) -> anyhow::Result<AttestationApplicationId> {
+fn construct_attestation_app_id(subject: &str) -> anyhow::Result<AttestationApplicationId<'_>> {
     let package_info = PackageInfoRecord {
         package_name: OctetStringRef::new(subject.as_bytes()).map_err(|e| {
             anyhow!("Failed to create ASN.1 OCTET STRING from subject bytes: {e:?}")
