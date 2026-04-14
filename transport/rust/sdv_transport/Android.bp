@@ -76,6 +76,7 @@ rust_test {
         "libsdv_mw_commstests_protos",
         "libsdv_proto_reflection_rs",
         "libtokio",
+        "libtracing_subscriber",
     ],
     ld_flags: ["-Wl,--no-as-needed"],
     require_root: true,
