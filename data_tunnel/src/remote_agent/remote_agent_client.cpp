@@ -104,9 +104,6 @@ RemoteAgentClient::LastMessageResultFuture RemoteAgentClient::FetchLastMessage(
         return result_future;
     }
 
-    // Release lock before sending.
-    guard.unlock();
-
     RawBuffer data_buffer(kDefaultBufferSize);
     if (!SendPayload(*connection_, Payload_LastMessageRequest(topic_name), data_buffer)) {
         ALOGE("RemoteAgentClient(%s): Error sending last message request for %s",
@@ -117,7 +114,6 @@ RemoteAgentClient::LastMessageResultFuture RemoteAgentClient::FetchLastMessage(
                 base::unexpected(::sdv::SdvStatus(::sdv::SdvStatusCode::kInternal,
                                                   "Error sending request to peer")));
 
-        guard.lock();
         if (last_message_requests_.erase(topic_name) == 0) {
             ALOGE("RemoteAgentClient(%s): LastMessageRequest for %s unexpectedly missing!",
                   peer_vm_name_.c_str(), topic_name.c_str());
@@ -502,9 +498,18 @@ void RemoteAgentClient::ConnectionThread(ConnectionManager& connection_manager,
             connect_promise->set_value(status);
         };
 
-        auto connection =
-                connection_manager.Connect(peer_address_, MakeFqinString(peer_identity_.name),
-                                           std::move(connect_cb));
+        IConnectionHolder connection;
+        {
+            // Hold lock and verify state is not TERMINATING before accessing connection_manager,
+            // which may have been destroyed once state enters TERMINATING.
+            std::lock_guard guard(lock_);
+            if (client_state_ == ClientState::TERMINATING) {
+                break;
+            }
+            connection =
+                    connection_manager.Connect(peer_address_, MakeFqinString(peer_identity_.name),
+                                               std::move(connect_cb));
+        }
 
         // Wait for connect result, waking periodically to check for termination.
         while (connect_future.wait_for(std::chrono::milliseconds(100)) ==
