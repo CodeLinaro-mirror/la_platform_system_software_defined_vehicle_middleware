@@ -32,7 +32,7 @@
 namespace android::sdv::dt::agent {
 
 // Represents the client side of a single DT Agent peer-peer connection.
-class RemoteAgentClient final : public ConnectionManager::EventHandler {
+class RemoteAgentClient final {
 public:
     RemoteAgentClient(const ::aidl::google::sdv::identity::ServiceIdentity& peer_identity,
                       const SocketAddressV4& peer_address, ConnectionManager& connection_manager,
@@ -70,7 +70,7 @@ private:
 
     // Moves the connection from CONNECT_WAIT to ACTIVE, executing any pending operations that were
     // waiting for this transition.
-    void ActivateConnection();
+    void ActivateConnection(IConnectionHolder connection);
 
     void HandleLastMessageResult(const proto::Payload_LastMessageResult& last_message_result);
     void HandleSubscribeResult(const proto::Payload_SubscribeResult& subscribe_result);
@@ -81,8 +81,6 @@ private:
     // Handles transition out of ACTIVE, cleaning up data that is tied to a particular connection
     // and updating client_state_ if needed.
     void DeactivateConnection();
-
-    void OnConnectionManagerEvent(::sdv::SdvResult<IConnectionHolder>);
 
     void ConnectionThread(ConnectionManager&, const RemoteAgentHandshaker&);
 
@@ -124,11 +122,6 @@ private:
         TERMINATED,
     };
     std::atomic<ClientState> client_state_ = ClientState::CONNECT_WAIT;
-
-    // Used to pass new connection to ConnectionThread; can't just assign
-    // connection_ because it may be occupied in a receive wait.
-    std::condition_variable pending_connection_ready_;
-    std::optional<::sdv::SdvResult<IConnectionHolder>> pending_connection_result_;
 
     // Outbound connection to "Server" DT Agent.
     // Only modified by connection_thread; can only be used by code outside of connection_thread_

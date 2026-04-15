@@ -16,6 +16,7 @@
 
 #include "connection.h"
 #include "connection_grpc/connection_manager.h"
+#include "connection_test_utils.h"
 
 #include <gtest/gtest.h>
 
@@ -23,24 +24,7 @@
 #include <memory>
 #include <vector>
 
-namespace android::sdv::dt::agent {
-
-class TestEventHandler : public ConnectionManager::EventHandler {
-public:
-    void OnConnectionManagerEvent(::sdv::SdvResult<IConnectionHolder> result) override {
-        if (result.ok()) {
-            connection_promise_.set_value(std::move(result.value()));
-        } else {
-            // For this test, we'll just set a null pointer to signal failure.
-            connection_promise_.set_value(nullptr);
-        }
-    }
-
-    std::future<IConnectionHolder> GetFuture() { return connection_promise_.get_future(); }
-
-private:
-    std::promise<IConnectionHolder> connection_promise_;
-};
+namespace android::sdv::dt::agent::test {
 
 class GrpcConnectionBaseTest : public ::testing::Test {
 protected:
@@ -50,8 +34,7 @@ protected:
         client_manager_ =
                 CreateGrpcConnectionManager(IPAddressV4::GetLocal().value(), std::nullopt);
 
-        server_event_handler_ = std::make_unique<TestEventHandler>();
-        server_manager_->Listen(*server_event_handler_);
+        server_manager_->Listen(std::ref(accept_callback_));
     }
 
     void TearDown() override {
@@ -62,29 +45,26 @@ protected:
     }
 
     void EstablishConnection() {
-        client_event_handler_ = std::make_unique<TestEventHandler>();
-
         const auto& server_ip = server_manager_->GetLocalIp();
         auto server_port = server_manager_->GetListenPort();
         ASSERT_TRUE(server_port != 0);
         SocketAddressV4 server_addr(server_ip, server_port);
 
-        client_manager_->Connect(server_addr, "localhost", *client_event_handler_);
-
-        auto client_future = client_event_handler_->GetFuture();
-        auto server_future = server_event_handler_->GetFuture();
-
-        client_connection_ = client_future.get();
-        server_connection_ = server_future.get();
-
+        // Get and validate client connection.
+        client_connection_ =
+                client_manager_->Connect(server_addr, "localhost", std::ref(connect_callback_));
         ASSERT_NE(client_connection_.get(), nullptr);
+        ASSERT_TRUE(connect_callback_.GetConnectResult().isOk());
+
+        // Get and validate server connection.
+        server_connection_ = accept_callback_.GetNextConnection();
         ASSERT_NE(server_connection_.get(), nullptr);
     }
 
     std::unique_ptr<ConnectionManager> server_manager_;
     std::unique_ptr<ConnectionManager> client_manager_;
-    std::unique_ptr<TestEventHandler> server_event_handler_;
-    std::unique_ptr<TestEventHandler> client_event_handler_;
+    TestAcceptCallback accept_callback_;
+    TestConnectCallback connect_callback_;
     IConnectionHolder server_connection_;
     IConnectionHolder client_connection_;
 };
@@ -142,4 +122,4 @@ TEST_F(GrpcConnectionBaseTest, AuthenticatedIdentityWithoutSsl) {
     EXPECT_FALSE(server_connection_->AuthenticatedVmName().has_value());
 }
 
-}  // namespace android::sdv::dt::agent
+}  // namespace android::sdv::dt::agent::test

@@ -70,7 +70,7 @@ bool RemoteAgentServer::Startup(
     }
 
     // Start listening so that we have the port needed to register transport metadata.
-    if (!connection_manager.Listen(*this)) {
+    if (!connection_manager.Listen([this](auto conn) { OnConnectionAccepted(std::move(conn)); })) {
         ALOGE("Listen failed!  Aborting RemoteAgentServer startup.");
         Shutdown();  // Call shutdown to unregister service unit.
         return false;
@@ -145,10 +145,9 @@ bool RemoteAgentServer::DumpStats(std::ostream& out_stream) const {
     return true;
 }
 
-void RemoteAgentServer::OnConnectionManagerEvent(::sdv::SdvResult<IConnectionHolder> connection) {
-    if (!connection.has_value()) {
-        ALOGW("RemoteAgentServer: Got inbound connection error: %s",
-              connection.error().toString().c_str());
+void RemoteAgentServer::OnConnectionAccepted(IConnectionHolder connection) {
+    if (!connection) {
+        ALOGE("RemoteAgentServer: Got empty inbound connection!");
         return;
     }
     std::unique_lock guard(lock_);
@@ -159,7 +158,7 @@ void RemoteAgentServer::OnConnectionManagerEvent(::sdv::SdvResult<IConnectionHol
         return;
     }
     auto session = std::make_unique<RemoteAgentServerSession>(
-            std::move(connection.value()), handshaker_,
+            std::move(connection), handshaker_,
             [this](RemoteAgentServerSession* session, const std::string& vm_name) {
                 OnHandshakeSuccess(session, vm_name);
             },

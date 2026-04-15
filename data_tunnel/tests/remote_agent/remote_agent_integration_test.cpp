@@ -17,6 +17,7 @@
 #include "config.h"
 #include "connection.h"
 #include "connection_grpc/connection_manager.h"
+#include "connection_test_utils.h"
 #include "proto/dt_proto.h"
 #include "remote_agent/remote_agent_client.h"
 #include "remote_agent/remote_agent_handshaker.h"
@@ -69,37 +70,12 @@ static const ServiceIdentity kDtAgentServiceIdentity_1 = ServiceIdentity{
         .name = kDtAgentFqin_1,
 };
 
-using ConnectionResult = ::sdv::SdvResult<IConnectionHolder>;
-struct TestEventHandler : ConnectionManager::EventHandler {
-    virtual void OnConnectionManagerEvent(::sdv::SdvResult<IConnectionHolder> result) override {
-        std::unique_lock guard(lock_);
-        result_queue_.emplace(std::move(result));
-        cv_.notify_one();
-    }
-
-    ConnectionResult GetNextConnectionResult() {
-        std::unique_lock guard(lock_);
-        if (!cv_.wait_for(guard, std::chrono::seconds(5),
-                          [this]() { return !result_queue_.empty(); })) {
-            return base::unexpected(::sdv::SdvStatus(::sdv::SdvStatusCode::kDeadlineExceeded));
-        }
-        auto result = std::move(result_queue_.front());
-        result_queue_.pop();
-        return result;
-    }
-
-private:
-    std::mutex lock_;
-    std::condition_variable cv_;
-    std::queue<::sdv::SdvResult<IConnectionHolder>> result_queue_;
-};
-
 struct IntegrationTestFixture {
     TopicManager server_topic_manager;
 
     Topic* server_topic = nullptr;
     std::unique_ptr<ConnectionManager> server_connection_manager;
-    TestEventHandler server_event_handler;
+    TestAcceptCallback server_accept_cb;
 
     TopicManager client_topic_manager;
     Topic* client_topic = nullptr;
@@ -111,7 +87,7 @@ struct IntegrationTestFixture {
     }
 
     SocketAddressV4 StartServerListen() {
-        server_connection_manager->Listen(server_event_handler);
+        server_connection_manager->Listen(std::ref(server_accept_cb));
         return SocketAddressV4(server_connection_manager->GetLocalIp(),
                                server_connection_manager->GetListenPort());
     }
@@ -119,17 +95,15 @@ struct IntegrationTestFixture {
     std::pair<IConnectionHolder, IConnectionHolder> MakeConnectionPair() {
         auto listen_address = StartServerListen();
 
-        TestEventHandler client_event_handler;
-        client_connection_manager->Connect(listen_address, "", client_event_handler);
+        TestConnectCallback client_connect_cb;
+        auto client_conn =
+                client_connection_manager->Connect(listen_address, "", std::ref(client_connect_cb));
+        CHECK(client_connect_cb.GetConnectResult().isOk());
 
-        auto server_conn_result = server_event_handler.GetNextConnectionResult();
-        CHECK(server_conn_result.has_value());
+        auto server_conn = server_accept_cb.GetNextConnection();
+        CHECK(server_conn.get() != nullptr);
 
-        auto client_conn_result = client_event_handler.GetNextConnectionResult();
-        CHECK(client_conn_result.has_value());
-
-        return std::make_pair(std::move(server_conn_result.value()),
-                              std::move(client_conn_result.value()));
+        return std::make_pair(std::move(client_conn), std::move(server_conn));
     }
 
     void RegisterTestTopicInClient() {
@@ -207,15 +181,15 @@ protected:
                         *(fixture_.client_connection_manager), client_handshaker_,
                         fixture_.client_topic_manager);
 
-        auto server_conn_result = fixture_.server_event_handler.GetNextConnectionResult();
-        ASSERT_TRUE(server_conn_result.has_value());
+        auto server_conn = fixture_.server_accept_cb.GetNextConnection();
+        ASSERT_NE(server_conn.get(), nullptr);
 
         std::promise<void> handshake_promise;
         auto handshake_callback = [&](RemoteAgentServerSession*, const std::string&) {
             handshake_promise.set_value();
         };
-        server_session_.emplace(std::move(server_conn_result.value()), server_handshaker_,
-                                handshake_callback, fixture_.server_topic_manager);
+        server_session_.emplace(std::move(server_conn), server_handshaker_, handshake_callback,
+                                fixture_.server_topic_manager);
 
         ASSERT_EQ(handshake_promise.get_future().wait_for(std::chrono::seconds(1)),
                   std::future_status::ready);
@@ -241,8 +215,8 @@ TEST_F(RemoteAgentClientToServerSessionTest, Connect_And_Disconnect) {
                              fixture_.client_topic_manager);
 
     // Wait for server connection to arrive.
-    auto server_conn_result = fixture_.server_event_handler.GetNextConnectionResult();
-    ASSERT_TRUE(server_conn_result.has_value());
+    auto server_conn = fixture_.server_accept_cb.GetNextConnection();
+    ASSERT_NE(server_conn.get(), nullptr);
 
     // Promise-resolving callback to let test wait for handshake success from server session.
     std::promise<std::string> handshake_vm_name_promise;
@@ -252,9 +226,8 @@ TEST_F(RemoteAgentClientToServerSessionTest, Connect_And_Disconnect) {
     };
 
     // Construct server session with inbound connection.
-    RemoteAgentServerSession server_session(std::move(server_conn_result.value()),
-                                            server_handshaker_, handshake_callback,
-                                            fixture_.server_topic_manager);
+    RemoteAgentServerSession server_session(std::move(server_conn), server_handshaker_,
+                                            handshake_callback, fixture_.server_topic_manager);
 
     // Wait for and validate handshake result from server session.
     ASSERT_EQ(handshake_vm_name_future.wait_for(std::chrono::seconds(1)),

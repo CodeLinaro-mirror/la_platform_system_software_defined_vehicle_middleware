@@ -73,17 +73,7 @@ static const char* kTestServerFqinString = "testvm2:com.legoog.sdv.DtAgent/defau
 
 class RemoteAgentClientTest : public ::testing::Test {
 public:
-    ~RemoteAgentClientTest() {
-        if (!client_) {
-            return;
-        }
-        CHECK(connect_event_handler_ != nullptr);
-        client_->RequestTerminate();
-        // Fake a failed connect in case the client is waiting for a Connect() result.
-        connect_event_handler_->OnConnectionManagerEvent(
-                base::unexpected(::sdv::SdvStatus(::sdv::SdvStatusCode::kInternal, "")));
-        client_.reset();
-    }
+    ~RemoteAgentClientTest() { client_.reset(); }
 
     void CreateTestTopic(bool is_remote, size_t message_size = kTestMessageSize) {
         Topic::Metadata metadata(kTestTopicName, message_size, kTestMessageCount);
@@ -115,11 +105,16 @@ public:
 
     void PrepareClientAwaitingConnectResult() {
         std::promise<void> connect_promise;
+
         EXPECT_CALL(connection_manager_,
                     Connect(Eq(kTestServerAddress), Eq(kTestServerFqinString), _))
-                .WillOnce([&](const auto&, const auto&, auto& event_handler) {
-                    connect_event_handler_ = &event_handler;
+                .WillOnce([&](const auto&, const auto&, auto connect_cb) {
+                    auto [connection, releaser] = MakeFakeConnection();
+                    connection_ = static_cast<FakeConnection*>(connection.get());
+                    releaser_ = std::move(releaser);
+                    connect_cb_ = std::move(connect_cb);
                     connect_promise.set_value();
+                    return std::move(connection);
                 });
 
         client_.emplace(kTestServiceIdentity, kTestServerAddress, connection_manager_, handshaker_,
@@ -132,10 +127,6 @@ public:
     }
 
     void CompleteConnection() {
-        auto [owned_connection, releaser] = MakeFakeConnection();
-        connection_ = static_cast<FakeConnection*>(owned_connection.get());
-        releaser_ = std::move(releaser);
-
         std::promise<void> handshake_promise;
         EXPECT_CALL(handshaker_,
                     PerformHandshake(Address(static_cast<IConnection*>(connection_)),
@@ -145,7 +136,7 @@ public:
                     return kTestVmName;
                 });
 
-        connect_event_handler_->OnConnectionManagerEvent(std::move(owned_connection));
+        connect_cb_(::sdv::SdvStatus(::sdv::SdvStatusCode::kOk));
 
         ASSERT_EQ(handshake_promise.get_future().wait_for(std::chrono::seconds(2)),
                   std::future_status::ready);
@@ -214,7 +205,7 @@ protected:
     MockConnectionManager connection_manager_;
     FakeConnection* connection_;
     FakeConnectionReleaser releaser_;
-    ConnectionManager::EventHandler* connect_event_handler_ = nullptr;
+    ConnectionManager::ConnectCallback connect_cb_;
     StrictMock<MockHandshaker> handshaker_;
     TopicManager topic_manager_;
     Topic* topic_ = nullptr;
@@ -227,9 +218,11 @@ protected:
 TEST_F(RemoteAgentClientTest, Construction_InitiatesConnect) {
     std::promise<void> connect_promise;
     EXPECT_CALL(connection_manager_, Connect(Eq(kTestServerAddress), Eq(kTestServerFqinString), _))
-            .WillOnce([&](const auto&, const auto&, auto& event_handler) {
-                connect_event_handler_ = &event_handler;
+            .WillOnce([&](const auto&, const auto&, auto connect_cb) {
+                connect_cb_ = std::move(connect_cb);  // Delay cb destruct until test teardown
+                auto [connection, releaser] = MakeFakeConnection();
                 connect_promise.set_value();
+                return std::move(connection);
             });
 
     client_.emplace(kTestServiceIdentity, kTestServerAddress, connection_manager_, handshaker_,
@@ -243,13 +236,15 @@ TEST_F(RemoteAgentClientTest, ConnectionThread_RetriesOnConnectFailure) {
     PrepareClientAwaitingConnectResult();
 
     std::promise<void> connect_promise;
-    EXPECT_CALL(connection_manager_,
-                Connect(Eq(kTestServerAddress), Eq(kTestServerFqinString),
-                        Address(connect_event_handler_)))
-            .WillOnce([&](const auto&, const auto&, auto&) { connect_promise.set_value(); });
+    EXPECT_CALL(connection_manager_, Connect(Eq(kTestServerAddress), Eq(kTestServerFqinString), _))
+            .WillOnce([&](const auto&, const auto&, auto connect_cb) {
+                auto [new_connection, releaser] = MakeFakeConnection();
+                connect_cb_ = std::move(connect_cb);
+                connect_promise.set_value();
+                return std::move(new_connection);
+            });
 
-    connect_event_handler_->OnConnectionManagerEvent(
-            base::unexpected(::sdv::SdvStatus(::sdv::SdvStatusCode::kInternal, "failure")));
+    connect_cb_(::sdv::SdvStatus(::sdv::SdvStatusCode::kInternal, "failure"));
 
     ASSERT_EQ(connect_promise.get_future().wait_for(std::chrono::seconds(4)),
               std::future_status::ready);
@@ -257,9 +252,6 @@ TEST_F(RemoteAgentClientTest, ConnectionThread_RetriesOnConnectFailure) {
 
 TEST_F(RemoteAgentClientTest, ConnectionThread_RetriesOnHandshakeFailure) {
     PrepareClientAwaitingConnectResult();
-
-    auto [owned_connection, releaser] = MakeFakeConnection();
-    connection_ = static_cast<FakeConnection*>(owned_connection.get());
 
     std::promise<void> second_connect_promise;
     {
@@ -271,31 +263,37 @@ TEST_F(RemoteAgentClientTest, ConnectionThread_RetriesOnHandshakeFailure) {
                 .WillOnce(Return(std::nullopt));
 
         // Connection whose handshake fails will be dropped.
-        EXPECT_CALL(*releaser, Call(Eq(static_cast<IConnection*>(owned_connection.get()))));
+        EXPECT_CALL(*releaser_, Call(Eq(static_cast<IConnection*>(connection_))));
 
         EXPECT_CALL(connection_manager_,
-                    Connect(Eq(kTestServerAddress), Eq(kTestServerFqinString),
-                            Address(connect_event_handler_)))
-                .WillOnce([&](const auto&, const auto&, auto&) {
+                    Connect(Eq(kTestServerAddress), Eq(kTestServerFqinString), _))
+                .WillOnce([&](const auto&, const auto&, auto connect_cb) {
+                    auto [new_connection, new_releaser] = MakeFakeConnection();
+                    connect_cb_ = connect_cb;
                     second_connect_promise.set_value();
+                    return std::move(new_connection);
                 });
     }
 
-    connect_event_handler_->OnConnectionManagerEvent(std::move(owned_connection));
+    // Report success of first connect to trigger handshake attempt.
+    connect_cb_(::sdv::SdvStatus(::sdv::SdvStatusCode::kOk));
 
     ASSERT_EQ(second_connect_promise.get_future().wait_for(std::chrono::seconds(4)),
               std::future_status::ready);
 }
 
-TEST_F(RemoteAgentClientTest, ConnectionThread_DropsConnectionThatSucceedsWhileTerminating) {
+TEST_F(RemoteAgentClientTest, ConnectionThread_ImmediatelyDropsPendingConnectionOnTermination) {
     PrepareClientAwaitingConnectResult();
 
-    auto [owned_connection, releaser] = MakeFakeConnection();
+    std::promise<void> release_promise;
+    EXPECT_CALL(*releaser_, Call(Eq(connection_))).WillOnce([&](auto*) {
+        release_promise.set_value();
+    });
 
     client_->RequestTerminate();
 
-    EXPECT_CALL(*releaser, Call(Eq(owned_connection.get())));
-    connect_event_handler_->OnConnectionManagerEvent(std::move(owned_connection));
+    ASSERT_EQ(release_promise.get_future().wait_for(std::chrono::seconds(4)),
+              std::future_status::ready);
 }
 
 TEST_F(RemoteAgentClientTest, ConnectionThread_ReconnectsAfterFailure) {
@@ -309,13 +307,17 @@ TEST_F(RemoteAgentClientTest, ConnectionThread_ReconnectsAfterFailure) {
         EXPECT_CALL(*releaser_, Call(Eq(connection_)));
 
         EXPECT_CALL(connection_manager_,
-                    Connect(Eq(kTestServerAddress), Eq(kTestServerFqinString),
-                            Address(connect_event_handler_)))
-                .WillOnce([&](const auto&, const auto&, auto&) { reconnect_promise.set_value(); });
+                    Connect(Eq(kTestServerAddress), Eq(kTestServerFqinString), _))
+                .WillOnce([&](const auto&, const auto&, auto connect_cb) {
+                    connect_cb_ = std::move(connect_cb);  // Delay cb destruct until test teardown
+                    auto [new_connection, releaser] = MakeFakeConnection();
+                    reconnect_promise.set_value();
+                    return std::move(new_connection);
+                });
     }
 
     // Simulate connection failure.
-    connection_->RequestDisconnect();
+    connection_->EnqueueReceiveFailure();
 
     ASSERT_EQ(reconnect_promise.get_future().wait_for(std::chrono::seconds(4)),
               std::future_status::ready);
@@ -757,16 +759,19 @@ TEST_F(RemoteAgentClientTest, Subscription_BecomesInactiveOnDisconnectAndReactiv
     // Ensure subscription is active to start out.
     ASSERT_TRUE(client_->Subscriptions().at(topic_id_).is_active);
 
-    // Simulate failure.
-
     // Should see reconnect attempt after failure.
     std::promise<void> connect_promise;
     EXPECT_CALL(connection_manager_, Connect(Eq(kTestServerAddress), Eq(kTestServerFqinString), _))
-            .WillOnce([&](const auto&, const auto&, auto& event_handler) {
-                connect_event_handler_ = &event_handler;
+            .WillOnce([&](const auto&, const auto&, auto connect_cb) {
+                connect_cb_ = std::move(connect_cb);
+                auto [connection, releaser] = MakeFakeConnection();
+                connection_ = static_cast<FakeConnection*>(connection.get());
+                releaser_ = std::move(releaser);
                 connect_promise.set_value();
+                return std::move(connection);
             });
 
+    // Simulate failure.
     connection_->EnqueueReceiveFailure();
 
     ASSERT_EQ(connect_promise.get_future().wait_for(std::chrono::seconds(2)),

@@ -36,9 +36,10 @@
 
 namespace android::sdv::dt::agent {
 
-void GrpcClientConnection::Start(ConnectionManager::EventHandler& event_handler,
-                                 const SocketAddressV4& addr, const std::string& target,
-                                 std::shared_ptr<grpc::ChannelCredentials> credentials) {
+IConnectionHolder GrpcClientConnection::Start(const SocketAddressV4& addr,
+                                              const std::string& target,
+                                              std::shared_ptr<grpc::ChannelCredentials> credentials,
+                                              ConnectionManager::ConnectCallback connect_cb) {
     grpc::ChannelArguments channel_args;
     channel_args.SetSslTargetNameOverride(EncodeNameForCert(target));
     // Allow for unlimited message size.
@@ -47,7 +48,7 @@ void GrpcClientConnection::Start(ConnectionManager::EventHandler& event_handler,
     auto channel = grpc::CreateCustomChannel(addr.ToString(), std::move(credentials), channel_args);
 
     auto conn = std::unique_ptr<GrpcClientConnection>(
-            new GrpcClientConnection(event_handler, addr, target, std::move(channel)));
+            new GrpcClientConnection(addr, target, std::move(channel), std::move(connect_cb)));
 
     conn->stub_->PrepareBidiStreamingCall(conn->context_.get(), kMethodName, grpc::StubOptions(),
                                           conn.get());
@@ -64,20 +65,38 @@ void GrpcClientConnection::Start(ConnectionManager::EventHandler& event_handler,
 
     conn->StartCall();
 
-    // Not a leak: After StartCall GRPC has ownership of the GrpcClientConnection object and
-    // guarantees that OnDone will be called on it.
-    conn.release();
+    return IConnectionHolder(conn.release(), [](IConnection* iconn) {
+        // This releaser function must not block, and we need to keep the connection around until
+        // GRPC is finished with it.  So instead of deleting it right away we tell GRPC that we're
+        // done with it, so that GRPC will finalize it and call OnDone, which can then delete.
+
+        // Get typed connection and verify that all read/write operations are terminated.
+        auto* gconn = static_cast<GrpcClientConnection*>(iconn);
+        CHECK(gconn->TryTerminateAllOperations());
+
+        gconn->RequestDisconnect();
+
+        // Release hold to allow GRPC to finish connection; this wll lead to OnDone.
+        gconn->RemoveHold();
+    });
 }
 
-GrpcClientConnection::GrpcClientConnection(ConnectionManager::EventHandler& event_handler,
-                                           const SocketAddressV4& addr, const std::string& target,
-                                           std::shared_ptr<grpc::Channel> channel) :
+GrpcClientConnection::GrpcClientConnection(const SocketAddressV4& addr, const std::string& target,
+                                           std::shared_ptr<grpc::Channel> channel,
+                                           ConnectionManager::ConnectCallback connect_cb) :
       GrpcConnectionBase(),
-      event_handler_(event_handler),
       peer_(addr),
       target_(target),
       stub_(std::make_unique<grpc::GenericStub>(std::move(channel))),
-      context_(std::make_unique<grpc::ClientContext>()) {}
+      context_(std::make_unique<grpc::ClientContext>()),
+      connect_cb_(std::move(connect_cb)) {}
+
+GrpcClientConnection::~GrpcClientConnection() {
+    if (connect_cb_) {
+        ALOGW("%s destroyed with unfired connect callback.  Firing now.", ToString().c_str());
+        connect_cb_(::sdv::SdvStatus(::sdv::SdvStatusCode::kUnknown));
+    }
+}
 
 std::string GrpcClientConnection::ToString() const {
     return std::format("GrpcClientConnection({})", peer_.ToString());
@@ -92,29 +111,15 @@ std::shared_ptr<const grpc::AuthContext> GrpcClientConnection::GetAuthContext() 
 }
 
 void GrpcClientConnection::OnReadInitialMetadataDone(bool success) {
-    if (!success) {
+    if (success) {
+        ALOGI("%s: Connection established", ToString().c_str());
+        connect_cb_(::sdv::SdvStatus(::sdv::SdvStatusCode::kOk));
+    } else {
         ALOGW("%s: Failure establishing connection", ToString().c_str());
-        event_handler_.OnConnectionManagerEvent(
-                base::unexpected(::sdv::SdvStatus(::sdv::SdvStatusCode::kUnavailable)));
-        RemoveHold();  // Release hold to allow finish.
-        return;
+        connect_cb_(::sdv::SdvStatus(::sdv::SdvStatusCode::kUnavailable));
     }
-
-    ALOGI("%s: Connection established", ToString().c_str());
-
-    // Since connect succeeded, send the connection to the client application.
-    event_handler_.OnConnectionManagerEvent(IConnectionHolder(this, [](IConnection* iconn) {
-        // This releaser function must not block, and we need to keep the connection around until
-        // GRPC is finished with it.  So instead of deleting it right away we tell GRPC that we're
-        // done with it, so that GRPC will finalize it and call OnDone, which can then delete.
-
-        // Get typed connection and verify that all read/write operations are terminated.
-        auto* gconn = static_cast<GrpcClientConnection*>(iconn);
-        CHECK(gconn->TryTerminateAllOperations());
-
-        // Release hold to allow GRPC to finish connection; this wll lead to OnDone.
-        gconn->RemoveHold();
-    }));
+    // Clear connect callback now that we're done with it.
+    connect_cb_ = ConnectionManager::ConnectCallback();
 }
 
 void GrpcClientConnection::OnDone(const grpc::Status& /*status*/) {

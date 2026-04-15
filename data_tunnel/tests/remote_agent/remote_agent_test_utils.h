@@ -22,6 +22,7 @@
 #include "remote_agent/remote_agent_common.h"
 #include "remote_agent/remote_agent_handshaker.h"
 
+#include <android-base/logging.h>
 #include <android-base/scopeguard.h>
 #include <gmock/gmock.h>
 
@@ -152,10 +153,10 @@ class MockConnectionManager : public ConnectionManager {
 public:
     virtual void Shutdown() override {}
 
-    MOCK_METHOD(bool, Listen, (ConnectionManager::EventHandler&), (override));
-    MOCK_METHOD(void, Connect,
+    MOCK_METHOD(bool, Listen, (ConnectionManager::AcceptCallback), (override));
+    MOCK_METHOD(IConnectionHolder, Connect,
                 (const SocketAddressV4&, const std::string& target_name,
-                 ConnectionManager::EventHandler&),
+                 ConnectionManager::ConnectCallback),
                 (override));
 
     MockConnectionManager(
@@ -163,6 +164,14 @@ public:
             uint16_t listen_port = 31337) :
           ConnectionManager(local_ip) {
         listen_port_ = listen_port;
+        // We want to mock Connect so we can check for it being called, but we also want
+        // a default behavior that will ensure any every connect_cb gets fired in tests
+        // where we don't have explicit Connect expectations.
+        ON_CALL((*this), Connect(testing::_, testing::_, testing::_))
+                .WillByDefault([this](const auto&, const auto&, auto connect_cb) {
+                    connect_cb(::sdv::SdvStatus(::sdv::SdvStatusCode::kUnknown));
+                    return IConnectionHolder();
+                });
     }
 };
 

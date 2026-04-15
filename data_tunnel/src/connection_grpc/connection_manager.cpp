@@ -59,14 +59,14 @@ void GrpcConnectionManager::Shutdown() {
     }
 }
 
-bool GrpcConnectionManager::Listen(EventHandler& event_handler) {
+bool GrpcConnectionManager::Listen(AcceptCallback accept_cb) {
     if (server_) {
         ALOGE("Unsupported second call to Listen() on GrpcConnectionManager!");
         return false;
     }
 
     // Setup server.
-    listen_event_handler_ = &event_handler;
+    accept_cb_ = std::move(accept_cb);
     grpc::ServerBuilder builder;
 
     builder.RegisterCallbackGenericService(this);
@@ -96,19 +96,21 @@ bool GrpcConnectionManager::Listen(EventHandler& event_handler) {
     return true;
 }
 
-void GrpcConnectionManager::Connect(const SocketAddressV4& addr, const std::string& target,
-                                    EventHandler& event_handler) {
+IConnectionHolder GrpcConnectionManager::Connect(const SocketAddressV4& addr,
+                                                 const std::string& target,
+                                                 ConnectCallback connect_cb) {
     ALOGI("GrpcConnectionManager starting connection to %s at %s", target.c_str(),
           addr.ToString().c_str());
 
     // Connection result will be passed to event_handler.
-    GrpcClientConnection::Start(event_handler, addr, target, MakeClientCredentials(ssl_config_));
+    return GrpcClientConnection::Start(addr, target, MakeClientCredentials(ssl_config_),
+                                       std::move(connect_cb));
 }
 
 grpc::ServerGenericBidiReactor* GrpcConnectionManager::CreateReactor(
         grpc::GenericCallbackServerContext* context) {
-    CHECK(listen_event_handler_) << "Got request for reactor with no event handler present!";
-    return GrpcServerConnection::Start(*listen_event_handler_, context);
+    CHECK(accept_cb_) << "Got request for reactor with no event handler present!";
+    return GrpcServerConnection::Start(context, accept_cb_);
 }
 
 std::shared_ptr<grpc::ServerCredentials> GrpcConnectionManager::MakeServerCredentials(

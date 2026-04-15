@@ -22,6 +22,7 @@
 #include "connection_grpc/connection_manager.h"
 #include "connection_grpc/operation_state_machine.h"
 #include "connection_grpc/server_connection.h"
+#include "connection_test_utils.h"
 
 #include <android-base/file.h>
 #include <android-base/logging.h>
@@ -43,38 +44,8 @@ SocketAddressV4 GetListenAddress(const ConnectionManager& cm) {
     return SocketAddressV4(cm.GetLocalIp(), cm.GetListenPort());
 }
 
-using ConnectResult = ::sdv::SdvResult<IConnectionHolder>;
-
-struct TestEventHandler : ConnectionManager::EventHandler {
-    TestEventHandler() : result_future_(result_promise_.get_future()) {}
-
-    virtual void OnConnectionManagerEvent(ConnectResult result) override {
-        result_promise_.set_value(std::move(result));
-    }
-
-    bool HasConnectResult() {
-        return result_future_.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
-    }
-
-    ConnectResult GetConnectResult() {
-        CHECK(result_future_.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
-        auto result = result_future_.get();
-        result_promise_ = std::promise<ConnectResult>();
-        result_future_ = result_promise_.get_future();
-        return result;
-    }
-
-    // Barfs if there was an error.
-    IConnectionHolder GetConnection() { return GetConnectResult().value(); }
-
-private:
-    std::promise<ConnectResult> result_promise_;
-    std::future<ConnectResult> result_future_;
-};
-
 using CmInstance = std::unique_ptr<ConnectionManager>;
-using CmFactory =
-        std::function<std::unique_ptr<ConnectionManager>(ConnectionManager::EventHandler&)>;
+using CmFactory = std::function<CmInstance()>;
 
 // Represents a configuration to test; really just a pair of functions to create connection
 // managers that can talk to each other.
@@ -83,17 +54,21 @@ using CmFactoryPair = std::pair<CmFactory, CmFactory>;
 class DtConnectionManagerTestBase {
 protected:
     auto SetupConnectedPair(const CmFactory& factory_0, const CmFactory& factory_1) {
-        managers_[0] = factory_0(event_handlers_[0]);
-        managers_[1] = factory_1(event_handlers_[1]);
+        managers_[0] = factory_0();
+        managers_[1] = factory_1();
 
-        managers_[1]->Connect(GetListenAddress(*managers_[0]), kTestFqins[0], event_handlers_[1]);
+        managers_[0]->Listen(std::ref(accept_cb_));
+        auto client_connection = managers_[1]->Connect(GetListenAddress(*managers_[0]),
+                                                       kTestFqins[0], std::ref(connect_cb_));
+        CHECK(client_connection.get() != nullptr);
+        CHECK(connect_cb_.GetConnectResult().isOk());
 
-        return std::make_pair(event_handlers_[0].GetConnection(),
-                              event_handlers_[1].GetConnection());
+        return std::make_pair(accept_cb_.GetNextConnection(), std::move(client_connection));
     }
 
 private:
-    TestEventHandler event_handlers_[2];
+    TestAcceptCallback accept_cb_;
+    TestConnectCallback connect_cb_;
     std::unique_ptr<ConnectionManager> managers_[2];
 };
 
@@ -135,8 +110,9 @@ TEST_P(DtConnectionManagerTest, BasicFlow) {
 }
 
 TEST_P(DtConnectionManagerTest, GetLocalIpAddress) {
-    TestEventHandler eh;
-    auto cm = GetParam().first(eh);
+    TestAcceptCallback accept_cb;
+    auto cm = GetParam().first();
+    cm->Listen(std::ref(accept_cb));
 
     IPAddressV4 local_ip = cm->GetLocalIp();
     IPAddressV4 expected_ip = IPAddressV4::GetLocal().value();
@@ -212,36 +188,36 @@ TEST_P(DtConnectionManagerTest, ConcurrentSenders) {
 }
 
 TEST_P(DtConnectionManagerTest, OutboundConnectFails) {
-    TestEventHandler eh;
-    auto cm = GetParam().first(eh);
+    TestConnectCallback connect_cb;
+    auto conn_mgr = GetParam().first();
 
-    SocketAddressV4 addr(cm->GetLocalIp(), 42);
+    SocketAddressV4 bad_addr(conn_mgr->GetLocalIp(), 42);
 
-    cm->Connect(addr, kTestFqins[1], eh);
-    auto conn_result = eh.GetConnectResult();
-    ASSERT_FALSE(conn_result.has_value());
+    auto conn = conn_mgr->Connect(bad_addr, kTestFqins[1], std::ref(connect_cb));
+    ASSERT_NE(conn.get(), nullptr);
+    auto conn_result = connect_cb.GetConnectResult();
+    ASSERT_FALSE(conn_result.isOk());
 }
 
 TEST_P(DtConnectionManagerTest, MultipleClients) {
-    TestEventHandler listen_eh[4];
-    std::unique_ptr<ConnectionManager> cm[4];
+    // Create server connection manager and start listen.
+    std::unique_ptr<ConnectionManager> server_cm = GetParam().first();
+    TestAcceptCallback accept_cb;
+    server_cm->Listen(std::ref(accept_cb));
+
+    // Create 3 client CMs and initiate a connection from each to the server.
+    std::unique_ptr<ConnectionManager> client_cm[3];
     IConnectionHolder s_conn[3];
     IConnectionHolder c_conn[3];
-
-    for (int i = 0; i < 4; i++) {
-        cm[i] = GetParam().first(listen_eh[i]);
-    }
-
-    TestEventHandler connect_eh[3];
     for (int i = 0; i < 3; i++) {
-        cm[i]->Connect(GetListenAddress(*cm[3]), kTestFqins[0], connect_eh[i]);
-        c_conn[i] = connect_eh[i].GetConnection();
-        s_conn[i] = listen_eh[3].GetConnection();
+        client_cm[i] = GetParam().first();
+        TestConnectCallback connect_cb;
+        c_conn[i] = client_cm[i]->Connect(GetListenAddress(*server_cm), kTestFqins[0],
+                                          std::ref(connect_cb));
+        ASSERT_TRUE(connect_cb.GetConnectResult().isOk());
+        s_conn[i] = accept_cb.GetNextConnection();
+        ASSERT_NE(s_conn[i].get(), nullptr);
     }
-
-    ASSERT_FALSE(listen_eh[0].HasConnectResult());
-    ASSERT_FALSE(listen_eh[1].HasConnectResult());
-    ASSERT_FALSE(listen_eh[2].HasConnectResult());
 
     for (uint8_t i = 0; i < 3; i++) {
         // Send client -> server
@@ -261,24 +237,25 @@ TEST_P(DtConnectionManagerTest, MultipleClients) {
 }
 
 TEST_P(DtConnectionManagerTest, MultipleServers) {
-    TestEventHandler listen_eh[4];
-    std::unique_ptr<ConnectionManager> cm[4];
+    std::unique_ptr<ConnectionManager> client_cm = GetParam().first();
+
+    std::unique_ptr<ConnectionManager> server_cm[3];
+    TestAcceptCallback accept_cb[3];
     IConnectionHolder s_conn[3];
     IConnectionHolder c_conn[3];
-
-    for (int i = 0; i < 4; i++) {
-        cm[i] = GetParam().first(listen_eh[i]);
-    }
-
-    TestEventHandler connect_eh;
     for (int i = 0; i < 3; i++) {
-        cm[3]->Connect(GetListenAddress(*cm[i]), kTestFqins[0], connect_eh);
-        c_conn[i] = connect_eh.GetConnection();
-        s_conn[i] = listen_eh[i].GetConnection();
-    }
+        // Create server CM and start listen.
+        server_cm[i] = GetParam().first();
+        server_cm[i]->Listen(std::ref(accept_cb[i]));
 
-    // Client's listen hander would have gotten no event
-    ASSERT_FALSE(listen_eh[3].HasConnectResult());
+        // Initiate connection from client
+        TestConnectCallback connect_cb;
+        c_conn[i] = client_cm->Connect(GetListenAddress(*server_cm[i]), kTestFqins[0],
+                                       std::ref(connect_cb));
+        ASSERT_TRUE(connect_cb.GetConnectResult().isOk());
+        s_conn[i] = accept_cb[i].GetNextConnection();
+        ASSERT_NE(s_conn[i].get(), nullptr);
+    }
 
     for (uint8_t i = 0; i < 3; i++) {
         // Send client -> server
@@ -297,10 +274,9 @@ TEST_P(DtConnectionManagerTest, MultipleServers) {
     }
 }
 
-CmInstance InsecureGrpcCmFactory(ConnectionManager::EventHandler& eh) {
+CmInstance InsecureGrpcCmFactory() {
     auto result = CreateGrpcConnectionManager(IPAddressV4::GetLocal().value(),
                                               /* std_config= */ std::nullopt);
-    result->Listen(eh);
     return result;
 }
 
@@ -366,9 +342,8 @@ CmFactory MakeSslGrpcCmFactory(int idx) {
             .pem_private_key = ReadSslTestDataFile(test_ssl_configs[idx].pem_pkey_file),
     };
 
-    return [ssl_cfg](ConnectionManager::EventHandler& eh) -> CmInstance {
+    return [ssl_cfg]() -> CmInstance {
         auto result = CreateGrpcConnectionManager(IPAddressV4::GetLocal().value(), ssl_cfg);
-        result->Listen(eh);
         return result;
     };
 }
