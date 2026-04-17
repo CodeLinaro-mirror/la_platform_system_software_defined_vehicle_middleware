@@ -114,9 +114,11 @@ mod test {
 
     use anyhow::anyhow;
     use protobuf::text_format;
-    use sdv_authz::{AclPolicyModel, AclPolicyProvider, AuthzEnforcementFlag};
-    use sdv_authz_policy_proto_rust::acl_policy::AclPolicy as AclPolicyProto;
+    use sdv_authz::{AclPolicyModel, AclPolicyProvider, AuthzEnforcementFlag, VmAuthzPolicyModel};
+    use sdv_authz_policy_proto_rust::authz_policy::AuthzPolicy as AclPolicyProto;
     use sdv_comms_id::names::{PackageName, ServiceName as ServiceBundleName, VmName};
+
+    use google_sdv_service_discovery_discovery::aidl::google::sdv::service_discovery::discovery::ServiceUnitDefinition::ServiceUnitDefinition;
 
     struct TestAuthzEnforcementFlag {
         enabled: bool,
@@ -184,6 +186,25 @@ mod test {
             vm_names.sort_by_key(|vm_name| vm_name.name().to_string());
             vm_names
         }
+
+        fn get_vm_authz_policy(
+            &self,
+            _vm_name: &VmName,
+        ) -> Result<Arc<VmAuthzPolicyModel>, anyhow::Error> {
+            unimplemented!("get_vm_authz_policy is not implemented for test")
+        }
+    }
+
+    struct TestRegistry {}
+
+    impl sdv_authz::ServiceUnitRegistry for TestRegistry {
+        fn get_service_unit(
+            &self,
+            _fqin: &ServiceFqinAidl,
+            _unit_name: &str,
+        ) -> Option<ServiceUnitDefinition> {
+            None
+        }
     }
 
     fn create_test_authz_service(
@@ -204,7 +225,11 @@ mod test {
             acl_policy_model,
         );
 
-        AuthzService::new(Arc::new(test_provider), authz_enforcement_flag)
+        AuthzService::new(
+            Arc::new(test_provider),
+            authz_enforcement_flag,
+            Arc::new(TestRegistry {}),
+        )
     }
 
     fn setup_authz_binder_service(is_enforcement_flag_enabled: bool) -> AuthzBinderService {

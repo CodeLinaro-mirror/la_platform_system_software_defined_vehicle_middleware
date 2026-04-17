@@ -1,0 +1,49 @@
+# Copyright (C) 2026 The Android Open Source Project
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# proto-file:
+# //system/software_defined_vehicle/middleware/service_authz/proto/sdv/authz/policy/vm_authz_policy.proto
+# proto-message: VmAuthzPolicy
+
+allow_publisher { message: "test.package.MessageType" topic: "test_topic" }
+allow_publisher { message: "test.package.MessageType2" topic: "*" }
+allow_publisher { message: "test.package.Allowed" topic: "*" }
+
+allow_subscriber { message: "test.package.MessageType" topic: "test_another_topic" }
+allow_subscriber { message: "test.package.MessageType2" topic: "*" }
+allow_subscriber { message: "test.package.Allowed" topic: "*" }
+
+allow_server { service: "test.package.Server" channel: "test-channel" }
+allow_server { service: "test.package.Server2" channel: "*" }
+allow_server { service: "test.package.Allowed" channel: "*" }
+
+allow_client { service: "test.package.Server" channel: "test-another-channel" }
+allow_client { service: "test.package.Server2" channel: "*" }
+allow_client { service: "test.package.Allowed" channel: "*" }
+
+deny_publisher { message: "test.package.DeniedMessageType" topic: "denied_topic" }
+deny_publisher { message: "test.package.DeniedMessageType2" topic: "*" }
+deny_publisher { message: "test.package.Denied" topic: "*" }
+
+deny_subscriber { message: "test.package.DeniedMessageType" topic: "denied_topic" }
+deny_subscriber { message: "test.package.DeniedMessageType2" topic: "*" }
+deny_subscriber { message: "test.package.Denied" topic: "*" }
+
+deny_server { service: "test.package.DeniedServer" channel: "denied-channel" }
+deny_server { service: "test.package.DeniedServer2" channel: "*" }
+deny_server { service: "test.package.Denied" channel: "*" }
+
+deny_client { service: "test.package.DeniedServer" channel: "denied-channel" }
+deny_client { service: "test.package.DeniedServer2" channel: "*" }
+deny_client { service: "test.package.Denied" channel: "*" }

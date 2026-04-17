@@ -192,6 +192,8 @@ pub enum UnitQuery {
     Type(TypeName),
     /// query by Topic
     Topic((TypeName, String)),
+    /// query by Channel
+    Channel((TypeName, String)),
 }
 
 /// PublisherAttributes
@@ -225,7 +227,7 @@ impl PublisherAttributes {
         &self.metadata
     }
     /// publisher topic name
-    pub fn get_topic_name(&self) -> &String {
+    pub fn get_topic_name(&self) -> &str {
         &self.topic_name
     }
 }
@@ -268,10 +270,27 @@ impl PublisherAttributesBuilder {
                 "type_name must be set",
             ));
         };
+
+        // LINT.IfChange(set_multipub_topic)
+        let topic_name = if self.metadata.is_multipub() && self.topic_name.is_empty() {
+            // Multipub is a PDK29 Middleware-only feature, where the subscriber-side multiplexes by-type.
+            // Ensure all PDK29 Multipub Publishers of the same Message register the same topic string, to
+            // ensure forward-compatibility with SOA.
+            crate::format_to_kebab_case(
+                type_name.get_package_name(),
+                type_name.get_type_name(),
+                "unique",
+            )
+        } else {
+            // If topic_name is not set, it will be set in SD.
+            self.topic_name
+        };
+        // LINT.ThenChange(software_defined_vehicle/vsidl/language/src/visitors/convert_channel_to_topic.rs:set_multipub_topic)
+
         Ok(PublisherAttributes {
             publication_name: self.publication_name,
             type_name,
-            topic_name: self.topic_name,
+            topic_name,
             metadata: self.metadata,
         })
     }
@@ -576,6 +595,8 @@ impl ClientOptionsBuilder {
 pub struct ServerAttributes {
     /// server service_unit_name
     server_name: String,
+    /// server channel name
+    channel: String,
     /// TypeName
     type_name: TypeName,
     /// server options
@@ -591,6 +612,10 @@ impl ServerAttributes {
     pub fn get_server_name(&self) -> &str {
         &self.server_name
     }
+    /// server channel name
+    pub fn get_channel(&self) -> &str {
+        &self.channel
+    }
     /// TypeName of the service interface
     pub fn get_type_name(&self) -> &TypeName {
         &self.type_name
@@ -604,6 +629,7 @@ impl ServerAttributes {
 #[derive(Clone, Default, Debug)]
 pub struct ServerAttributesBuilder {
     server_name: String,
+    channel: String,
     type_name: Option<TypeName>,
     server_options: ServerOptions,
 }
@@ -612,6 +638,11 @@ impl ServerAttributesBuilder {
     /// set the server service_unit_name
     pub fn server_name(mut self, server_name: impl Into<String>) -> Self {
         self.server_name = server_name.into();
+        self
+    }
+    /// set the server channel name
+    pub fn channel(mut self, channel: impl Into<String>) -> Self {
+        self.channel = channel.into();
         self
     }
     /// set the TypeName of the service interface
@@ -636,6 +667,7 @@ impl ServerAttributesBuilder {
         };
         Ok(ServerAttributes {
             server_name: self.server_name,
+            channel: self.channel,
             type_name,
             options: self.server_options,
         })
@@ -798,6 +830,32 @@ mod test {
     }
 
     #[test]
+    fn test_publisher_attributes_builder_multipub_topic() {
+        let publication_name = "some-publication";
+        let package_name = "com.android.test";
+        let type_name_str = "TestMessage";
+        let type_name = TypeName::builder()
+            .package_name(package_name)
+            .type_name(type_name_str)
+            .build()
+            .unwrap();
+        let metadata = PublisherMetadata::builder().is_multipub(true).build().unwrap();
+
+        // Topic name is empty, so it should be generated
+        let result = PublisherAttributes::builder()
+            .publication_name(publication_name)
+            .type_name(type_name)
+            .metadata(metadata)
+            .build();
+
+        assert!(result.is_ok());
+        let publisher_attributes = result.unwrap();
+        // com.android.test -> com-android-test, TestMessage -> test-message, suffix -> unique
+        // combined: com-android-test-test-message-unique
+        assert_eq!(publisher_attributes.get_topic_name(), "com-android-test-test-message-unique");
+    }
+
+    #[test]
     fn test_publisher_metadata_builder() {
         let message_size: u32 = 321;
         let message_count: u32 = 923;
@@ -932,5 +990,31 @@ mod test {
         let server_options = result.unwrap();
         assert_eq!(server_options.get_timeout_in_sec(), 487236);
         assert_eq!(server_options.get_max_request_size(), Some(93947));
+    }
+
+    #[test]
+    fn test_server_attributes_builder_with_channel() {
+        let server_name = "test-server-unit";
+        let channel_name = "test-channel-name";
+        let package_name = "test.pkg.name";
+        let type_name = TypeName::builder().package_name(package_name).build().unwrap();
+        let timeout_in_sec: u32 = 123;
+        let server_options =
+            ServerOptions::builder().timeout_in_sec(timeout_in_sec).build().unwrap();
+
+        let result = ServerAttributes::builder()
+            .server_name(server_name)
+            .channel(channel_name)
+            .type_name(type_name.clone())
+            .server_options(server_options)
+            .build();
+
+        assert!(result.is_ok());
+        let server_attributes = result.unwrap();
+
+        assert_eq!(server_attributes.get_server_name(), server_name);
+        assert_eq!(server_attributes.get_channel(), channel_name);
+        assert_eq!(server_attributes.get_type_name(), &type_name);
+        assert_eq!(server_attributes.get_server_options().get_timeout_in_sec(), timeout_in_sec);
     }
 }

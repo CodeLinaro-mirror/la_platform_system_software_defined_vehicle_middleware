@@ -16,20 +16,15 @@
 
 //! Clientlib methods related to subscribing to publications.
 
-use crate::{subscriber, to_unit_name};
+use crate::subscriber;
 use futures::stream::Stream;
-use sdv_mw_rs_comms::{
-    observe, Communicate, History, InstantReader, SubscribeOptions, Subscriber, UnitQuery,
-};
-use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
+use sdv_mw_rs_comms::{observe, Communicate, History, InstantReader, SubscribeOptions, Subscriber};
+use sdv_status_rs::SdvResult;
 use std::pin::Pin;
 
 /// Creates a new polling-based subscriber for a specific subscription channel.
 ///
 /// A [`Subscriber`] allows for manually polling for new messages.
-/// For single-publication channels, it subscribes to a specific publisher instance.
-/// For multi-publication (`IS_MULTIPUB = true`) channels, it subscribes to all publishers of a
-/// given message type.
 ///
 /// # Arguments
 /// * `comms` - A reference to the `Communicate` trait object for middleware communication.
@@ -51,9 +46,6 @@ pub async fn create_subscriber<Channel: subscriber::Channel>(
 /// Creates a new event-driven observer for a specific subscription channel.
 ///
 /// An observer returns a `Stream` that asynchronously yields new messages as they arrive.
-/// For single-publication channels, it observes a specific publisher instance.
-/// For multi-publication (`IS_MULTIPUB = true`) channels, it observes all publishers of a given
-/// message type.
 ///
 /// # Arguments
 /// * `comms` - A reference to the `Communicate` trait object for middleware communication.
@@ -67,23 +59,14 @@ pub async fn create_observer<Channel: subscriber::Channel>(
     channel: &Channel,
     options: &SubscribeOptions,
 ) -> SdvResult<Pin<Box<dyn Stream<Item = SdvResult<Vec<Channel::ProtoMessage>>> + Send>>> {
-    let byte_buffer_stream = if Channel::IS_MULTIPUB {
-        // For multi-pub, observe a message type.
-        comms.observe_by_type(&Channel::type_name()?, options).await?
-    } else {
-        // For single-pub, observe a specific publication.
-        let publication =
-            comms.find_publication(&UnitQuery::Name(to_unit_name(channel, options)?)).await?;
-        publication.observe(options).await?
-    };
+    let byte_buffer_stream =
+        comms.create_message_stream(&Channel::type_name()?, channel.get_name(), options).await?;
     Ok(observe::<Channel::ProtoMessage>(byte_buffer_stream))
 }
 
 /// Creates a new history reader for a specific subscription channel.
 ///
 /// A [`History`] reader allows for retrieving historical messages from a publication's buffer.
-/// This is only supported for single-publication channels and will return an `Unimplemented` error
-/// for multi-publication channels.
 ///
 /// # Arguments
 /// * `comms` - A reference to the `Communicate` trait object for middleware communication.
@@ -97,23 +80,14 @@ pub async fn create_history<Channel: subscriber::Channel>(
     channel: &Channel,
     options: &SubscribeOptions,
 ) -> SdvResult<History<Channel::ProtoMessage>> {
-    if Channel::IS_MULTIPUB {
-        Err(SdvStatus::with_message(
-            SdvStatusCode::Unimplemented,
-            "History is not supported for Multipub channels.",
-        ))
-    } else {
-        let publication =
-            comms.find_publication(&UnitQuery::Name(to_unit_name(channel, options)?)).await?;
-        Ok(History::<Channel::ProtoMessage>::new(publication.create_history(options).await?))
-    }
+    let history_handle =
+        comms.create_history_handle(&Channel::type_name()?, channel.get_name(), options).await?;
+    Ok(History::<Channel::ProtoMessage>::new(history_handle))
 }
 
 /// Creates a new instant reader for a specific subscription channel.
 ///
 /// An [`InstantReader`] allows for retrieving the most recently published message on a channel.
-/// This is only supported for single-publication channels and will return an `Unimplemented` error
-/// for multi-publication channels.
 ///
 /// # Arguments
 /// * `comms` - A reference to the `Communicate` trait object for middleware communication.
@@ -125,16 +99,9 @@ pub async fn create_history<Channel: subscriber::Channel>(
 pub async fn create_instant_reader<Channel: subscriber::Channel>(
     comms: &dyn Communicate,
     channel: &Channel,
-    options: &SubscribeOptions,
+    _options: &SubscribeOptions,
 ) -> SdvResult<InstantReader<Channel::ProtoMessage>> {
-    if Channel::IS_MULTIPUB {
-        Err(SdvStatus::with_message(
-            SdvStatusCode::Unimplemented,
-            "Instant Read is not supported for Multipub channels.",
-        ))
-    } else {
-        let publication =
-            comms.find_publication(&UnitQuery::Name(to_unit_name(channel, options)?)).await?;
-        Ok(InstantReader::<Channel::ProtoMessage>::new(publication.create_instant_read()))
-    }
+    let instant_reader_handle =
+        comms.create_instant_reader_handle(&Channel::type_name()?, channel.get_name()).await?;
+    Ok(InstantReader::<Channel::ProtoMessage>::new(instant_reader_handle))
 }

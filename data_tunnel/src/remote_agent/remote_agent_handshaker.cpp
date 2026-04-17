@@ -90,9 +90,6 @@ RemoteAgentHandshaker::~RemoteAgentHandshaker() {}
 std::optional<std::string> RemoteAgentHandshaker::PerformHandshake(
         IConnection& connection, std::optional<std::string> expected_peer_vm_name) const {
     RawBuffer send_buffer(kDefaultBufferSize);
-    RawBuffer receive_buffer(kDefaultBufferSize);
-    BufferWriter receive_writer(receive_buffer);
-    uint32_t received_parcel_id = 0;
 
     // Send our Ping message
     if (!SendPayload(connection, proto::Payload_Ping(self_vm_name_), 0, send_buffer)) {
@@ -101,8 +98,7 @@ std::optional<std::string> RemoteAgentHandshaker::PerformHandshake(
     }
 
     // Receive what should be the counterpart's Ping message and validate it.
-    auto [ping_recv_result, maybe_ping_payload] =
-            ReceivePayload(connection, &received_parcel_id, receive_writer);
+    auto [ping_recv_result, maybe_ping_payload] = ReceivePayload(connection);
     if (!maybe_ping_payload) {
         ALOGE("PerformHandshake(%s): Receive failure %d while awaiting Ping.",
               connection.ToString().c_str(), ping_recv_result);
@@ -112,11 +108,19 @@ std::optional<std::string> RemoteAgentHandshaker::PerformHandshake(
     auto* ping_payload = maybe_ping_payload->As<proto::Payload_Ping>();
     if (!ping_payload) {
         ALOGE("PerformHandshake(%s): Unexpected payload %d instead of Ping.",
-              connection.ToString().c_str(), maybe_ping_payload->type_);
+              connection.ToString().c_str(), maybe_ping_payload->type);
         return std::nullopt;
     }
 
-    const auto& ping_peer_vm_name = ping_payload->vm_name_;
+    // We don't auto-reject peers with a *higher* version number; it's up to such a peer
+    // to decide if they're compatible with us.
+    if (ping_payload->version_number > proto::kVersionNumber) {
+        ALOGE("PerformHandshake(%s): Peer has higher version # (%u vs %u).  Peer will determine "
+              "compatibility.",
+              connection.ToString().c_str(), ping_payload->version_number, proto::kVersionNumber);
+    }
+
+    const auto& ping_peer_vm_name = ping_payload->vm_name;
 
     // Check that ping VM name matches expected vm name, if any (only for outbound connections)
     if (expected_peer_vm_name && *expected_peer_vm_name != ping_peer_vm_name) {
@@ -140,17 +144,16 @@ std::optional<std::string> RemoteAgentHandshaker::PerformHandshake(
     }
 
     // Look for peer's pong signalling that they're ready.
-    auto [pong_recv_result, maybe_pong_payload] =
-            ReceivePayload(connection, nullptr, receive_writer);
+    auto [pong_recv_result, maybe_pong_payload] = ReceivePayload(connection);
     if (!maybe_pong_payload) {
         ALOGE("PerformHandshake(%s, %s): Receive failure %d for Pong.",
               connection.ToString().c_str(), ping_peer_vm_name.c_str(), pong_recv_result);
         return std::nullopt;
     }
 
-    if (maybe_pong_payload->type_ != proto::Payload::Pong) {
+    if (maybe_pong_payload->type != proto::Payload::Pong) {
         ALOGE("PerformHandshake(%s, %s): Unexpected payload %d instead of Pong.",
-              connection.ToString().c_str(), ping_peer_vm_name.c_str(), maybe_pong_payload->type_);
+              connection.ToString().c_str(), ping_peer_vm_name.c_str(), maybe_pong_payload->type);
         return std::nullopt;
     }
 

@@ -675,8 +675,10 @@ mod test {
         UnitNameParameters::UnitNameParameters,
     };
     use protobuf::text_format;
-    use sdv_authz::{AclPolicyModel, AclPolicyProvider, AuthzEnforcementFlag, AuthzService};
-    use sdv_authz_policy_proto_rust::acl_policy::AclPolicy as AclPolicyProto;
+    use sdv_authz::{
+        AclPolicyModel, AclPolicyProvider, AuthzEnforcementFlag, AuthzService, VmAuthzPolicyModel,
+    };
+    use sdv_authz_policy_proto_rust::authz_policy::AuthzPolicy as AclPolicyProto;
     use sdv_comms_id::names::{PackageName, ServiceName as ServiceBundleName, VmName};
     use std::{
         collections::{HashMap, HashSet},
@@ -756,6 +758,25 @@ mod test {
             let mut vm_names: Vec<VmName> = self.mapping.keys().map(|k| k.0.clone()).collect();
             vm_names.sort_by_key(|vm_name| vm_name.name().to_string());
             vm_names
+        }
+
+        fn get_vm_authz_policy(
+            &self,
+            _vm_name: &VmName,
+        ) -> anyhow::Result<Arc<VmAuthzPolicyModel>> {
+            unimplemented!("get_vm_authz_policy is not implemented for test")
+        }
+    }
+
+    struct TestRegistry {}
+
+    impl sdv_authz::ServiceUnitRegistry for TestRegistry {
+        fn get_service_unit(
+            &self,
+            _fqin: &ServiceFqinV2,
+            _unit_name: &str,
+        ) -> Option<ServiceUnitDefinition> {
+            None
         }
     }
 
@@ -928,6 +949,7 @@ mod test {
         let authz_service = Arc::new(AuthzService::new(
             Arc::clone(&acl_policy_provider),
             Arc::clone(&authz_enforcement_flag),
+            Arc::new(TestRegistry {}),
         ));
         Ok(ServiceDiscoveryAgentService::new(
             Arc::clone(&service_registry),

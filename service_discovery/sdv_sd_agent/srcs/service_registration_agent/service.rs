@@ -18,7 +18,8 @@ use binder::{ExceptionCode, Interface, Status};
 use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::{
     AccessControl::AccessControl, RegistrationToken::RegistrationToken as RegistrationTokenV2, UnitType::UnitType as UnitTypeAidl,
 };
-use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::metadata::ApplicationMetadata::ApplicationMetadata;
+use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::metadata::ApplicationMetadata::{
+    ApplicationMetadata, TypedMetadata::TypedMetadata};
 use google_sdv_service_discovery_discovery::aidl::google::sdv::service_discovery::discovery::IServiceRegistrationAgent::IServiceRegistrationAgentAsyncServer;
 use google_sdv_identity::aidl::google::sdv::identity::ProcessIdentifier::ProcessIdentifier;
 use google_sdv_privileged_service_discovery::aidl::google::sdv::privileged::service_discovery::IPrivilegedServiceRegistrationAgent::IPrivilegedServiceRegistrationAgentAsyncServer as IPrivilegedServiceRegistrationAgentAsyncServer;
@@ -31,11 +32,32 @@ use std::sync::Arc;
 
 use anyhow::{anyhow, Context};
 use async_trait::async_trait;
-use log::error;
+use log::{debug, error};
 use tracing::instrument;
 
 use sdv_authz::AuthzService;
 use sdv_comms_id::{names::PackageName, names::ServiceUnitName, names::UnitTypeName, ServiceFqin};
+
+/// Populates the topic name if it is currently empty.
+///
+/// Legacy publishers may not have a defined topic field. This function ensures
+/// these publishers remain discoverable by SOA-based subscribers by defaulting
+/// the topic to the publisher's `service_unit_name`.
+fn ensure_publisher_has_topic(
+    app_metadata: &ApplicationMetadata,
+    service_unit_name: &str,
+) -> ApplicationMetadata {
+    let mut modified_app_metadata = app_metadata.clone();
+    if let TypedMetadata::PublisherUnit(ref mut publisher_metadata) =
+        modified_app_metadata.typedMetadata
+    {
+        if publisher_metadata.topic_name.is_empty() {
+            debug!("Publisher topic empty; defaulting to service_unit_name: {}", service_unit_name);
+            publisher_metadata.topic_name = service_unit_name.to_string();
+        }
+    }
+    modified_app_metadata
+}
 
 /// Service responsible for (de) registration of service units.
 pub(crate) struct ServiceRegistrationAgent {
@@ -59,9 +81,16 @@ impl ServiceRegistrationAgent {
         app_metadata: &ApplicationMetadata,
         process_identifier: &ProcessIdentifier,
     ) -> binder::Result<RegistrationTokenV2> {
-        self.validate_service_unit_name(service_unit_name)?;
+        let service_unit_name_obj = self.validate_service_unit_name(service_unit_name)?;
 
-        match self.is_process_authorized_for_unit_type(process_identifier, unit_type) {
+        let updated_metadata = ensure_publisher_has_topic(app_metadata, service_unit_name);
+
+        match self.is_process_authorized_for_unit_type(
+            process_identifier,
+            unit_type,
+            &updated_metadata,
+            &service_unit_name_obj,
+        ) {
             Ok(true) => {
                 // Process is authorized, so do nothing.
             }
@@ -87,7 +116,7 @@ impl ServiceRegistrationAgent {
             service_unit_name,
             unit_type,
             acls,
-            app_metadata,
+            &updated_metadata,
             process_identifier,
         );
         token.ok_or(Status::new_exception(ExceptionCode::ILLEGAL_ARGUMENT, None))
@@ -98,7 +127,7 @@ impl ServiceRegistrationAgent {
         service_unit_name: &str,
         process_identifier: &ProcessIdentifier,
     ) -> binder::Result<()> {
-        self.validate_service_unit_name(service_unit_name)?;
+        let _ = self.validate_service_unit_name(service_unit_name)?;
 
         let Some(_) =
             self.service_registry.remove_local_service_unit(service_unit_name, process_identifier)
@@ -138,6 +167,8 @@ impl ServiceRegistrationAgent {
         &self,
         process_identifier: &ProcessIdentifier,
         unit_type: &UnitTypeAidl,
+        app_metadata: &ApplicationMetadata,
+        service_unit_name: &ServiceUnitName,
     ) -> Result<bool, anyhow::Error> {
         let subject_fqin = self
             .get_process_fqin(process_identifier)
@@ -153,17 +184,20 @@ impl ServiceRegistrationAgent {
             &subject_fqin,
             &object_package_name,
             &object_unit_type_name,
+            app_metadata,
+            service_unit_name,
         ))
     }
 
-    fn validate_service_unit_name(&self, service_unit_name: &str) -> binder::Result<()> {
-        if let Err(err) = ServiceUnitName::from_str(service_unit_name) {
+    fn validate_service_unit_name(
+        &self,
+        service_unit_name: &str,
+    ) -> binder::Result<ServiceUnitName> {
+        ServiceUnitName::from_str(service_unit_name).map_err(|err| {
             let msg = format!("Invalid service unit name {service_unit_name} ({err:?}).");
             error!("{msg}");
-            return Err(Status::new_exception_str(ExceptionCode::ILLEGAL_ARGUMENT, Some(msg)));
-        }
-
-        Ok(())
+            Status::new_exception_str(ExceptionCode::ILLEGAL_ARGUMENT, Some(msg))
+        })
     }
 }
 
@@ -240,15 +274,18 @@ mod test {
     use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::{
         metadata::{
             ApplicationMetadata::ApplicationMetadata,
+            ApplicationMetadata::TypedMetadata::TypedMetadata::PublisherUnit,
             ApplicationMetadata::TypedMetadata::TypedMetadata::ServerUnit,
+            PublisherUnitMetadata::PublisherUnitMetadata,
             ServerUnitMetadata::ServerUnitMetadata,
         },
         AccessControl::AccessControl,
         UnitType::UnitType as UnitTypeAidl,
     };
+    use google_sdv_service_discovery_discovery::aidl::google::sdv::service_discovery::discovery::ServiceUnitDefinition::ServiceUnitDefinition;
     use protobuf::text_format;
-    use sdv_authz::{AclPolicyModel, AclPolicyProvider, AuthzEnforcementFlag};
-    use sdv_authz_policy_proto_rust::acl_policy::AclPolicy as AclPolicyProto;
+    use sdv_authz::{AclPolicyModel, AclPolicyProvider, AuthzEnforcementFlag, VmAuthzPolicyModel};
+    use sdv_authz_policy_proto_rust::authz_policy::AuthzPolicy as AclPolicyProto;
     use sdv_comms_id::names::{PackageName, ServiceName as ServiceBundleName, VmName};
     use std::collections::HashMap;
 
@@ -318,6 +355,25 @@ mod test {
             vm_names.sort_by_key(|vm_name| vm_name.name().to_string());
             vm_names
         }
+
+        fn get_vm_authz_policy(
+            &self,
+            _vm_name: &VmName,
+        ) -> Result<Arc<VmAuthzPolicyModel>, anyhow::Error> {
+            unimplemented!("get_vm_authz_policy is not implemented for test")
+        }
+    }
+
+    struct TestRegistry {}
+
+    impl sdv_authz::ServiceUnitRegistry for TestRegistry {
+        fn get_service_unit(
+            &self,
+            _fqin: &ServiceFqinV2,
+            _unit_name: &str,
+        ) -> Option<ServiceUnitDefinition> {
+            None
+        }
     }
 
     fn create_test_authz_service(
@@ -338,7 +394,11 @@ mod test {
             acl_policy_model,
         );
 
-        AuthzService::new(Arc::new(test_provider), authz_enforcement_flag)
+        AuthzService::new(
+            Arc::new(test_provider),
+            authz_enforcement_flag,
+            Arc::new(TestRegistry {}),
+        )
     }
 
     fn setup_authz_service(authz_enforcement_flag: Arc<dyn AuthzEnforcementFlag>) -> AuthzService {
@@ -776,6 +836,59 @@ mod test {
         // THEN registration failed
         assert!(result.is_err());
         assert_eq!(result.err().unwrap().exception_code(), ExceptionCode::ILLEGAL_ARGUMENT);
+    }
+
+    #[test]
+    fn test_ensure_publisher_has_topic_empty_topic() {
+        let service_unit_name = "test-service-unit";
+
+        // Publisher metadata with empty topic name
+        let app_metadata_empty_topic = ApplicationMetadata {
+            typedMetadata: PublisherUnit(PublisherUnitMetadata {
+                topic_name: "".to_string(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let updated_metadata =
+            ensure_publisher_has_topic(&app_metadata_empty_topic, service_unit_name);
+        if let PublisherUnit(publisher_metadata) = updated_metadata.typedMetadata {
+            assert_eq!(publisher_metadata.topic_name, service_unit_name);
+        } else {
+            panic!("Expected PublisherUnit metadata");
+        }
+    }
+
+    #[test]
+    fn test_ensure_publisher_has_topic_existing_topic() {
+        let service_unit_name = "test-service-unit";
+        // Publisher metadata with non-empty topic name
+        let app_metadata_with_topic = ApplicationMetadata {
+            typedMetadata: PublisherUnit(PublisherUnitMetadata {
+                topic_name: "existing-topic".to_string(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let updated_metadata =
+            ensure_publisher_has_topic(&app_metadata_with_topic, service_unit_name);
+        if let PublisherUnit(publisher_metadata) = updated_metadata.typedMetadata {
+            assert_eq!(publisher_metadata.topic_name, "existing-topic");
+        } else {
+            panic!("Expected PublisherUnit metadata");
+        }
+    }
+
+    #[test]
+    fn test_ensure_publisher_has_topic_non_publisher() {
+        let service_unit_name = "test-service-unit";
+        // Non-publisher metadata
+        let app_metadata_server = ApplicationMetadata {
+            typedMetadata: ServerUnit(ServerUnitMetadata { version: 1 }),
+            ..Default::default()
+        };
+        let updated_metadata = ensure_publisher_has_topic(&app_metadata_server, service_unit_name);
+        assert_eq!(updated_metadata, app_metadata_server);
     }
 
     // TODO(b/384016427): Write test for the case that register_service_unit_for_process fails to create a token and returns ExceptionCode::ILLEGAL_ARGUMENT.

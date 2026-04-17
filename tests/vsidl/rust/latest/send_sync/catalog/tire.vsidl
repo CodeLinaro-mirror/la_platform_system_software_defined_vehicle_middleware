@@ -21,20 +21,23 @@ service_bundle {
 
   publisher {
     message: "TirePressure"
-    channel: "FRONT_LEFT"
+    topic: "front-left"
+    capacity: 8
   }
 
   subscriber {
     message: "TirePressure"
-    channel: "FRONT_RIGHT"
+    topic: "front-right"
   }
 
   server {
     service: "OtherTireStatus"
+    channel: "other-tire-status"
   }
 
   client {
     service: "TireStatus"
+    channel: "tire-status"
   }
 }
 
@@ -43,19 +46,22 @@ service_bundle {
 
   publisher {
     message: "sdv.vsidl.sendsync.test.TirePressure"
-    channel: "FRONT_RIGHT"
+    topic: "front-right"
+    capacity: 8
   }
 
   subscriber {
     message: "sdv.vsidl.sendsync.test.TirePressure"
-    channel: "FRONT_LEFT"
+    topic: "front-left"
   }
 
   server {
     service: "TireStatus"
+    channel: "tire-status"
   }
 
   client {
     service: "OtherTireStatus"
+    channel: "other-tire-status"
   }
 }

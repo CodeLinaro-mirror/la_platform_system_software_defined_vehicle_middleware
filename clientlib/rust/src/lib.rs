@@ -31,16 +31,14 @@ pub use publish::*;
 /// RPC
 pub mod rpc_client;
 pub use rpc_client::*;
+pub mod rpc_descriptor;
+pub use rpc_descriptor::client;
 pub mod rpc_server;
 pub use rpc_server::*;
 
 /// Availability
 pub mod availability;
 pub use availability::*;
-
-/// Utils
-pub(crate) mod utility;
-pub(crate) use utility::to_unit_name;
 
 /// A trait for vsidlc-generated types (channels and services) to provide their logical type
 /// identifier.

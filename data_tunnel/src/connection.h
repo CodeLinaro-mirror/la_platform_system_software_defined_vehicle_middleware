@@ -21,6 +21,7 @@
 #include <netinet/in.h>
 
 #include <functional>
+#include <span>
 
 #include <sdv/status.hpp>
 
@@ -82,33 +83,96 @@ private:
     sockaddr_in sock_addr_;
 };
 
+/* ReceivedData
+ *
+ * Provides a view of a memory region containing the raw bytes for a received message, which is
+ * owned by IConnection implementation but loaned to the application following a ReceiveData() call.
+ *
+ * Primarily intended to eliminate a copy required when receiving data from a peer VM:
+ *
+ * The IConnection::ReceiveData() implementation returns a ReceivedData referencing the received
+ * content in a buffer that was allocated by the transport layer, so that it does not need to
+ * be copied into one owned by the buffer.
+ *
+ * The caller can parse the message directly from that span and then release the memory by
+ * destroying or reset()ing this object.
+ */
+class ReceivedData {
+public:
+    using Releaser = std::function<void(std::span<const uint8_t>)>;
+
+    ReceivedData(std::span<const uint8_t> span = std::span<const uint8_t>(),
+                 Releaser releaser = Releaser()) :
+          span_(span), releaser_(std::move(releaser)) {}
+    ReceivedData(const ReceivedData&) = delete;
+    ReceivedData(ReceivedData&& other) :
+          span_(std::exchange(other.span_, std::span<const uint8_t>())),
+          releaser_(std::exchange(other.releaser_, Releaser())) {}
+    ~ReceivedData() { reset(); }
+
+    const std::span<const uint8_t>& span() const { return span_; }
+    const uint8_t* data() const { return span_.data(); }
+    size_t size() const { return span_.size(); }
+    operator bool() const { return !span_.empty(); }
+
+    void reset() {
+        if (releaser_) {
+            releaser_(span_);
+            releaser_ = Releaser();
+        }
+        span_ = std::span<const uint8_t>();
+    }
+
+private:
+    std::span<const uint8_t> span_;
+    Releaser releaser_;
+};
+
 class IConnection {
 public:
     virtual ~IConnection() = default;
-
-    // Disconnect terminates the connection.  It may block and will not return until the disconnect
-    // is complete.
-    //
-    // It is not required to call this function before destroying the connection, but doing so will
-    // guarantee that destruction does not block.
-    virtual void Disconnect() = 0;
 
     // Non-blocking request to initiate disconnection.
     //
     // Calling this will cause any in-progress (and subsequent) SendData and ReceiveData operations
     // to fail.
-    //
-    // Calling this does not guarantee that the destructor won't block.
     virtual void RequestDisconnect() = 0;
 
+    // Sends buffer as a single message that will be read by the counterpart as a single
+    // ReceivedData from ReceiveData().
     virtual bool SendData(const void* buffer, size_t bytes_to_send) = 0;
-    virtual size_t ReceiveData(void* buffer, size_t buffer_size) = 0;
+
+    // Receives the content from exactly one corresponding SendData() call.
+    virtual ReceivedData ReceiveData() = 0;
     virtual std::string ToString() const = 0;
     // For dumpsys stats
     virtual size_t BytesSent() const = 0;
     virtual size_t BytesReceived() const = 0;
     virtual std::optional<std::string> AuthenticatedVmName() const = 0;
     virtual std::optional<std::string> AuthenticatedIdentity() const = 0;
+};
+
+// IConnectionHolder serves as a RAII holder for any IConnection returned from ConnectionManager to
+// that class's clients.
+//
+// It provides mostly the same interface as std::unique_ptr (minus release()), and by default
+// behaves the same, deleting the managed IConnection when the IConnectionHolder is destroyed, or on
+// a call to reset().
+//
+// But it allows an IConnection implementation to override this default behavior and instead
+// retake ownership of the connection once the client code is done with it, without the client
+// application needing to make any explicit calls to make that happen.
+//
+// This is useful when there are blocking operations needed to shut down a connection that have to
+// happen before the IConnection can be destroyed: Passing ownership back to the IConnection
+// implementation to handle those operations means the client application need not wait on them.
+class IConnectionHolder : public std::unique_ptr<IConnection, std::function<void(IConnection*)>> {
+public:
+    using Releaser = std::function<void(IConnection*)>;
+    IConnectionHolder(IConnection* conn = nullptr,
+                      Releaser releaser = std::default_delete<IConnection>()) :
+          std::unique_ptr<IConnection, Releaser>(conn, std::move(releaser)) {}
+    IConnection* release() = delete;
 };
 
 // Interface to access trusted root certificates to check peer certs.
@@ -123,8 +187,7 @@ public:
     // TODO: Replace EventHandler interface with std::function<> callback
     struct EventHandler {
         virtual ~EventHandler() = default;
-        virtual void OnConnectionManagerEvent(
-                ::sdv::SdvResult<std::unique_ptr<IConnection>> connection) = 0;
+        virtual void OnConnectionManagerEvent(::sdv::SdvResult<IConnectionHolder> connection) = 0;
     };
 
     // Ssl Configuration
