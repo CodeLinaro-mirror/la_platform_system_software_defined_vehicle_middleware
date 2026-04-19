@@ -28,7 +28,9 @@ namespace android::sdv::dt::agent {
 
 template <typename InterfaceType>
 static std::shared_ptr<InterfaceType> getCachedService() {
-    static std::shared_ptr<InterfaceType> cachedService = []() {
+    // Intentional "leak" so that static destruction of the shared pointer does
+    // not race with a call to getCachedService from another thread.
+    static auto& cachedService = *new std::shared_ptr<InterfaceType>([]() {
         std::string name = std::string(InterfaceType::descriptor) + "/default";
         auto delay = config::kServiceWaitRetryDelay;
         for (size_t i = 0; i < config::kMaxServiceRetries; ++i) {
@@ -44,7 +46,7 @@ static std::shared_ptr<InterfaceType> getCachedService() {
         ALOGE("Failed to bind to %s service in %zu attempts. Crashing!", name.c_str(),
               config::kMaxServiceRetries);
         abort();
-    }();
+    }());
     return cachedService;
 }
 
