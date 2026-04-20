@@ -48,7 +48,7 @@ pub struct ASDV_UnitRegistrationArgs(UnitRegistrationArgs);
 /// SAFETY: The caller takes ownership of the returned object and is responsible for freeing the
 /// memory pointed to by the returned pointer using ASDV_UnitRegistrationArgs_destroy().
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_create() -> Box<ASDV_UnitRegistrationArgs> {
     Box::<ASDV_UnitRegistrationArgs>::default()
 }
@@ -61,7 +61,7 @@ pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_create() -> Box<ASDV_UnitRegi
 /// SAFETY: The caller guarantees that `ptr` is a valid pointer created with
 /// ASDV_UnitRegistrationArgs_create().
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_destroy(
     ptr: Option<Box<ASDV_UnitRegistrationArgs>>,
 ) {
@@ -91,7 +91,7 @@ pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_destroy(
 ///  - `args` must be a valid pointer for the duration of the function call.
 ///  - `str` must abide by the same safety requirements as parameter for CStr::from_ptr.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_setUnitName(
     args: &mut ASDV_UnitRegistrationArgs,
     #[allow_ptr] str: *const c_uchar,
@@ -127,7 +127,7 @@ pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_setUnitName(
 ///  - `buf` must be non-null, even if the `buf_size` is zero.
 ///  - `buf` must abide by the same safety requirements as parameters for slice::from_raw_parts_mut.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_getUnitName(
     args: &ASDV_UnitRegistrationArgs,
     #[allow_ptr] buf: *mut c_uchar,
@@ -172,7 +172,7 @@ pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_getUnitName(
 /// SAFETY: The caller guarantees that `args`, `unit_type` are all valid pointers that live for at
 /// least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_setUnitType(
     args: &mut ASDV_UnitRegistrationArgs,
     unit_type: &ASDV_UnitType,
@@ -196,7 +196,7 @@ pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_setUnitType(
 /// SAFETY: The caller guarantees that `args`, and `unit_type` are all valid pointers that live for
 /// at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_getUnitType(
     args: &ASDV_UnitRegistrationArgs,
     unit_type: &mut ASDV_UnitType,
@@ -226,7 +226,7 @@ pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_getUnitType(
 /// SAFETY: The caller guarantees that `args`, `server` are all valid pointers that live for at
 /// least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_setServerUnitMetadata(
     args: &mut ASDV_UnitRegistrationArgs,
     server_metadata: &ASDV_ServerUnitMetadata,
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_setServerUnitMetadata(
 /// SAFETY: The caller guarantees that `args`, `publisher` are all valid pointers that live for at
 /// least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_setPublisherUnitMetadata(
     args: &mut ASDV_UnitRegistrationArgs,
     publisher_metadata: &ASDV_PublisherUnitMetadata,
@@ -285,7 +285,7 @@ pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_setPublisherUnitMetadata(
 /// SAFETY: The caller guarantees that `args` and `application_metadata` are valid pointers that
 /// live for at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_getApplicationMetadata(
     args: &mut ASDV_UnitRegistrationArgs,
     #[allow_ptr] application_metadata: *mut u8,
@@ -317,7 +317,7 @@ pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_getApplicationMetadata(
 /// SAFETY: The caller guarantees that `args` and `buffer_size` are valid pointers that
 /// live for at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_getApplicationMetadataSize(
     args: &mut ASDV_UnitRegistrationArgs,
     buffer_size: &mut libc::size_t,
@@ -351,7 +351,7 @@ pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_getApplicationMetadataSize(
 /// SAFETY: The caller guarantees that `args`, `application_metadata` are all valid pointers that
 /// live for at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_setApplicationMetadata(
     args: &mut ASDV_UnitRegistrationArgs,
     #[allow_ptr] application_metadata: *const u8,
@@ -387,7 +387,7 @@ pub enum ASDV_UnitMetadataType {
 /// SAFETY: The caller guarantees that `args` are all valid pointers that live for at least the
 /// duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_getUnitMetadataType(
     args: &ASDV_UnitRegistrationArgs,
     metadata_type: &mut ASDV_UnitMetadataType,
@@ -415,7 +415,7 @@ pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_getUnitMetadataType(
 /// SAFETY: The caller guarantees that `args`, and `server` are all valid pointers that live for
 /// at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_getServerUnitMetadata(
     args: &ASDV_UnitRegistrationArgs,
     server_metadata: &mut ASDV_ServerUnitMetadata,
@@ -449,7 +449,7 @@ pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_getServerUnitMetadata(
 /// SAFETY: The caller guarantees that `args`, and `publisher` are all valid pointers that live for
 /// at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_getPublisherUnitMetadata(
     args: &ASDV_UnitRegistrationArgs,
     publisher_metadata: &mut ASDV_PublisherUnitMetadata,

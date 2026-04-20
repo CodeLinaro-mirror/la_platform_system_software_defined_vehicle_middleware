@@ -91,7 +91,7 @@ impl IdentityRegistry {
         death_watcher: Option<Box<dyn DeathWatcher>>,
     ) -> Result<(), ServiceRegistryError> {
         let sid = Sid::from(identity.sid);
-        if let Some((ref existing_identity, ..)) = self.identities_map.get(&sid) {
+        if let Some((existing_identity, ..)) = self.identities_map.get(&sid) {
             return Err(ServiceRegistryError::SidAlreadyExists {
                 sid,
                 existing_fqin: existing_identity.name.clone(),
@@ -161,7 +161,7 @@ impl IdentityRegistry {
     }
 
     fn get_identity_internal(&self, sid: &Sid) -> Option<&ServiceIdentity> {
-        self.identities_map.get(sid).map(|(ref identity, _, _)| identity)
+        self.identities_map.get(sid).map(|(identity, _, _)| identity)
     }
 
     /// Fetches a reference to the ServiceIdentity registered with the provided ProcessIdentity.

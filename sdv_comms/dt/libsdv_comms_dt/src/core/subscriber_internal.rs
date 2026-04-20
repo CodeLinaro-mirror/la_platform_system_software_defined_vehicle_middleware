@@ -303,10 +303,8 @@ impl SubscriberInternal {
         let message_size = self.get_message_size();
         assert!(messages.len() >= (num_messages * message_size as usize));
         match &mut self.delegate {
-            SubscriberKind::Regular(ref mut regular) => regular.read(messages, num_messages),
-            SubscriberKind::Multiplexer(ref mut multiplexer) => {
-                multiplexer.read(messages, num_messages)
-            }
+            SubscriberKind::Regular(regular) => regular.read(messages, num_messages),
+            SubscriberKind::Multiplexer(multiplexer) => multiplexer.read(messages, num_messages),
         }
     }
 

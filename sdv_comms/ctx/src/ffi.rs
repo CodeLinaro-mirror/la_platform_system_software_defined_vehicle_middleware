@@ -33,7 +33,7 @@ use crate::{agents, ContextImpl};
 /// # Safety
 /// None. This function needs to be marked unsafe because it is called from a C context.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_Context_waitForAgents() -> sdv_status_t {
     try_status! {
         agents::wait_for_agents()
@@ -51,7 +51,7 @@ pub struct ASDV_Context(ContextImpl);
 /// The caller must NOT dealloc or destroy the returned variable.
 #[comms_stack_ffi_fn]
 #[allow_reference]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_Context_temporaryCreate(
     #[allow_ptr] fqin: *const ASDV_ServiceFqin,
 ) -> &'static ASDV_Context {
@@ -72,7 +72,7 @@ pub unsafe extern "C" fn ASDV_Context_temporaryCreate(
 /// object. The caller is additionally responsible for ensuring that ctx is a valid pointer to an
 /// ASDV_Context instance.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_Context_getSelfIdentity(
     ctx: &'static ASDV_Context,
     asdv_identity: &mut ASDV_ServiceIdentity,
@@ -93,7 +93,7 @@ pub unsafe extern "C" fn ASDV_Context_getSelfIdentity(
 /// object. The caller is additionally responsible for ensuring that ctx is a valid pointer to an
 /// ASDV_Context instance.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_Context_getSelfFqin(
     ctx: &'static ASDV_Context,
     asdv_fqin: &mut ASDV_ServiceFqin,

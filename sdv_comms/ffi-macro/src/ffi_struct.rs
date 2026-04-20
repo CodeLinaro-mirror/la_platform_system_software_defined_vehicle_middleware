@@ -74,7 +74,7 @@ pub(crate) fn ffi_struct_internal(
 
 fn create_ffi_struct(kind: &FfiStructParsedData, input_struct: &ItemStruct) -> impl ToTokens {
     match kind {
-        FfiStructParsedData::Opaque { ref inner_type } => {
+        FfiStructParsedData::Opaque { inner_type } => {
             let struct_name = input_struct.ident.clone();
 
             quote! {

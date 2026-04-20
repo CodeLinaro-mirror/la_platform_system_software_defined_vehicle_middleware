@@ -102,7 +102,7 @@ pub struct ASDV_ServiceUnitChangeEvent(
 /// SAFETY: The caller takes ownership of the returned object and is responsible for freeing the
 /// memory pointed to by the returned pointer using ASDV_ServiceUnitDefinition_destroy().
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_clone(
     sud: Option<&ASDV_ServiceUnitDefinition>,
 ) -> Option<Box<ASDV_ServiceUnitDefinition>> {
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_clone(
 /// # SAFETY: The caller guarantees that `ptr` is a valid pointer created with
 /// ASDV_ServiceUnitDefinition_create().
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_destroy(
     ptr: Option<Box<ASDV_ServiceUnitDefinition>>,
 ) {
@@ -139,7 +139,7 @@ pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_destroy(
 /// SAFETY: The caller guarantees that `service_unit_definition` and `unit_identifier` are all valid pointers that
 ///        live for at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_getUnitIdentifier(
     service_unit_definition: &ASDV_ServiceUnitDefinition,
     unit_identifier: &mut ASDV_UnitIdentifier,
@@ -162,7 +162,7 @@ pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_getUnitIdentifier(
 /// SAFETY: The caller guarantees that `service_unit_definition` and `unit_type` are all valid pointers that
 ///        live for at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_getUnitType(
     service_unit_definition: &ASDV_ServiceUnitDefinition,
     unit_type: &mut ASDV_UnitType,
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_getUnitType(
 /// SAFETY: The caller guarantees that `service_unit_definition` and `metadata_type` are valid
 /// pointers that live for at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_getUnitMetadataType(
     service_unit_definition: &ASDV_ServiceUnitDefinition,
     metadata_type: &mut ASDV_UnitMetadataType,
@@ -205,7 +205,7 @@ pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_getUnitMetadataType(
 /// SAFETY: The caller guarantees that `service_unit_definition` and `buffer_size` are valid
 ///         pointers that live for at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_getApplicationMetadataSize(
     service_unit_definition: &ASDV_ServiceUnitDefinition,
     buffer_size: &mut libc::size_t,
@@ -228,7 +228,7 @@ pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_getApplicationMetadataSize(
 ///         valid pointers that live for at least the duration of the function call.
 ///         `application_metadata` is at least buffer_size long.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_getApplicationMetadata(
     service_unit_definition: &ASDV_ServiceUnitDefinition,
     #[allow_ptr] application_metadata: *mut u8,
@@ -262,7 +262,7 @@ pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_getApplicationMetadata(
 /// SAFETY: The caller guarantees that `service_unit_definition` and `unit_identifier` are valid
 ///         pointers that live for at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_getPublisherUnitMetadata(
     service_unit_definition: &ASDV_ServiceUnitDefinition,
     metadata: &mut ASDV_PublisherUnitMetadata,
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_getPublisherUnitMetadata(
 /// SAFETY: The caller guarantees that `service_unit_definition` and `unit_identifier` are valid
 ///         pointers that live for at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_getServerUnitMetadata(
     service_unit_definition: &ASDV_ServiceUnitDefinition,
     metadata: &mut ASDV_ServerUnitMetadata,
@@ -318,7 +318,7 @@ pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_getServerUnitMetadata(
 /// SAFETY: The caller guarantees that `service_unit_definition` and `metadata` are valid pointers
 ///         that live for at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_getInferredMetadata(
     service_unit_definition: &ASDV_ServiceUnitDefinition,
     metadata: &mut ASDV_InferredMetadata,
@@ -346,7 +346,7 @@ pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_getInferredMetadata(
 /// SAFETY: The caller guarantees that `service_unit_definition` and `service_identity` are all
 ///    valid references that live for at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceUnitDefinition_getServiceIdentity(
     service_unit_definition: &ASDV_ServiceUnitDefinition,
     service_identity: &mut ASDV_ServiceIdentity,
@@ -379,7 +379,7 @@ define_callback_ffi_struct!(
 ///   3. cb_vtable transfers ownership of any provided ASDV_ServiceUnitDefinition pointers. These
 ///      must be cleared appropriately by calling ASDV_ServiceUnitDefinition_destroy after use.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceDiscoveryManager_listUnitsByType(
     ctx: &'static ASDV_Context,
     unit_type: &ASDV_UnitType,
@@ -437,7 +437,7 @@ define_callback_ffi_struct!(
 ///   3. cb_vtable transfers ownership of any provided ASDV_ServiceUnitDefinition pointers. These
 ///      must be cleared appropriately by calling ASDV_ServiceUnitDefinition_destroy after use.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceDiscoveryManager_listUnitsByName(
     ctx: &'static ASDV_Context,
     name_args: &ASDV_UnitNameDiscoveryArgs,
@@ -495,7 +495,7 @@ define_once_callback_ffi_struct!(ServiceDiscoveryManager_GetUnit, Box<ASDV_Servi
 ///   4. cb_vtable transfers ownership of the provided ASDV_ServiceUnitDefinition pointer. This
 ///      must be cleared appropriately by calling ASDV_ServiceUnitDefinition_destroy after use.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceDiscoveryManager_getUnit(
     ctx: &'static ASDV_Context,
     fqin: &ASDV_ServiceFqin,
@@ -558,7 +558,7 @@ define_callback_ffi_struct!(
 ///      pointer. This must be cleared appropriately by calling ASDV_ServiceDiscoveryManager_unregisterServiceUnitChangeListener
 ///      after use.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceDiscoveryManager_registerServiceUnitChangeListenerByType(
     ctx: &'static ASDV_Context,
     unit_type: &ASDV_UnitType,
@@ -602,7 +602,7 @@ pub unsafe extern "C" fn ASDV_ServiceDiscoveryManager_registerServiceUnitChangeL
 ///      pointer. This must be cleared appropriately by calling ASDV_ServiceDiscoveryManager_unregisterServiceUnitChangeListener
 ///      after use.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceDiscoveryManager_registerServiceUnitChangeListenerByName(
     ctx: &'static ASDV_Context,
     name_args: &ASDV_UnitNameDiscoveryArgs,
@@ -648,7 +648,7 @@ pub unsafe extern "C" fn ASDV_ServiceDiscoveryManager_registerServiceUnitChangeL
 ///      pointer. This must be cleared appropriately by calling ASDV_ServiceDiscoveryManager_unregisterServiceUnitChangeListener
 ///      after use.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceDiscoveryManager_registerServiceUnitChangeListenerByTopic(
     ctx: &'static ASDV_Context,
     unit_type: &ASDV_UnitType,
@@ -687,7 +687,7 @@ pub unsafe extern "C" fn ASDV_ServiceDiscoveryManager_registerServiceUnitChangeL
 ///   1. `ctx` is a valid Context object pointer,
 ///   2. `subscription_handle` is a pointer to a valid [ASDV_ServiceUnitChangeListenerHandle] created by the registration function.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceDiscoveryManager_unregisterServiceUnitChangeListener(
     ctx: &'static ASDV_Context,
     subscription_handle: Box<ASDV_ServiceUnitChangeListenerHandle>,
@@ -727,7 +727,7 @@ impl ASDV_ServiceUnitChangeEvent {
 /// SAFETY: The caller guarantees that `change_event` and `event_type` are valid
 /// pointers that live for at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceUnitChangeEvent_getEventType(
     change_event: &ASDV_ServiceUnitChangeEvent,
     event_type: &mut ASDV_ServiceUnitChangeEventType,
@@ -745,7 +745,7 @@ pub unsafe extern "C" fn ASDV_ServiceUnitChangeEvent_getEventType(
 ///
 /// SAFETY: The caller guarantees that `ptr` is a valid pointer.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceUnitChangeEvent_extractDefinition(
     ptr: Option<Box<ASDV_ServiceUnitChangeEvent>>,
 ) -> Option<Box<ASDV_ServiceUnitDefinition>> {

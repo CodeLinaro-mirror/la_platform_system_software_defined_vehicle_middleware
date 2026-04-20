@@ -54,7 +54,7 @@ impl UnitMetadata {
     // Method to retrieve a reference to the PublisherUnitMetadata if the variant is `Publisher`
     pub fn get_publisher_metadata(&self) -> Option<PublisherUnitMetadata> {
         match &self.aidl.typedMetadata {
-            TypedMetadataAidl::PublisherUnit(ref publisher_metadata_aidl) => {
+            TypedMetadataAidl::PublisherUnit(publisher_metadata_aidl) => {
                 Some(publisher_metadata_aidl.clone().try_into().ok()?)
             }
             _ => None,

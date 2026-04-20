@@ -30,7 +30,7 @@ pub(crate) mod ffi_types;
  *  Publisher API   *
  ********************/
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_CreatePublication(
     context: &'static ASDV_Context,
     unit_reg_args: Box<ASDV_UnitRegistrationArgs>,
@@ -40,7 +40,7 @@ pub unsafe extern "C" fn ASDV_CreatePublication(
 }
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_GetPublisherUnitMetadata(
     publication_handle: &ffi_types::ASDV_PublicationHandle,
     publisher_metadata: &mut ASDV_PublisherUnitMetadata,
@@ -49,7 +49,7 @@ pub unsafe extern "C" fn ASDV_GetPublisherUnitMetadata(
 }
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_GetPublisherUnitMetadataFromSubscriber(
     subscription_handle: &ffi_types::ASDV_SubscriptionHandle,
     publisher_metadata: &mut ASDV_PublisherUnitMetadata,
@@ -58,7 +58,7 @@ pub unsafe extern "C" fn ASDV_GetPublisherUnitMetadataFromSubscriber(
 }
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_GetPublisherUnitMetadataFromHistory(
     history_handle: &ffi_types::ASDV_HistoryHandle,
     publisher_metadata: &mut ASDV_PublisherUnitMetadata,
@@ -67,7 +67,7 @@ pub unsafe extern "C" fn ASDV_GetPublisherUnitMetadataFromHistory(
 }
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_WriteMessages(
     publication_handle: &mut ffi_types::ASDV_PublicationHandle,
     #[allow_ptr] messages: *const std::ffi::c_void,
@@ -82,7 +82,7 @@ pub unsafe extern "C" fn ASDV_WriteMessages(
 }
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_DestroyPublication(
     publication_handle: Box<ffi_types::ASDV_PublicationHandle>,
 ) -> sdv_status_t {
@@ -95,7 +95,7 @@ pub unsafe extern "C" fn ASDV_DestroyPublication(
  ********************/
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_SubscribeToPublication(
     context: &'static ASDV_Context,
     unit_identifier: &ASDV_UnitIdentifier,
@@ -111,7 +111,7 @@ pub unsafe extern "C" fn ASDV_SubscribeToPublication(
 }
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_SubscribeToUnitType(
     context: &'static ASDV_Context,
     unit_type: &ASDV_UnitType,
@@ -122,7 +122,7 @@ pub unsafe extern "C" fn ASDV_SubscribeToUnitType(
 }
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_SubscribeToTopic(
     context: &'static ASDV_Context,
     unit_type: &ASDV_UnitType,
@@ -144,7 +144,7 @@ pub unsafe extern "C" fn ASDV_SubscribeToTopic(
 }
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_AvailableToRead(
     subscription_handle: &ffi_types::ASDV_SubscriptionHandle,
     message_count: &mut u32,
@@ -156,7 +156,7 @@ pub unsafe extern "C" fn ASDV_AvailableToRead(
 }
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ReadMessages(
     subscription_handle: &mut ffi_types::ASDV_SubscriptionHandle,
     #[allow_ptr] messages: *mut std::ffi::c_void,
@@ -170,7 +170,7 @@ pub unsafe extern "C" fn ASDV_ReadMessages(
 }
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_SetNotificationHandler(
     subscription_handle: &mut ffi_types::ASDV_SubscriptionHandle,
     #[allow_value] cb_vtable: ffi_types::ASDV_CallbackVTable_SetNotificationHandler,
@@ -180,7 +180,7 @@ pub unsafe extern "C" fn ASDV_SetNotificationHandler(
 }
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ClearNotificationHandler(
     subscription_handle: &mut ffi_types::ASDV_SubscriptionHandle,
 ) -> sdv_status_t {
@@ -188,7 +188,7 @@ pub unsafe extern "C" fn ASDV_ClearNotificationHandler(
 }
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnsubscribeFromPublication(
     subscription_handle: Box<ffi_types::ASDV_SubscriptionHandle>,
 ) -> sdv_status_t {
@@ -201,7 +201,7 @@ pub unsafe extern "C" fn ASDV_UnsubscribeFromPublication(
  ************************/
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_SubscribeToHistory(
     context: &'static ASDV_Context,
     unit_identifier: &ASDV_UnitIdentifier,
@@ -212,7 +212,7 @@ pub unsafe extern "C" fn ASDV_SubscribeToHistory(
 }
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_SubscribeToHistoryByTopic(
     context: &'static ASDV_Context,
     unit_type: &ASDV_UnitType,
@@ -237,7 +237,7 @@ pub unsafe extern "C" fn ASDV_SubscribeToHistoryByTopic(
 }
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_AvailableInHistory(
     history_handle: &ffi_types::ASDV_HistoryHandle,
     message_count: &mut u32,
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn ASDV_AvailableInHistory(
 }
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ReadHistoryMessages(
     history_handle: &mut ffi_types::ASDV_HistoryHandle,
     #[allow_ptr] messages: *mut std::ffi::c_void,
@@ -264,7 +264,7 @@ pub unsafe extern "C" fn ASDV_ReadHistoryMessages(
 }
 
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnsubscribeFromHistory(
     history_handle: Box<ffi_types::ASDV_HistoryHandle>,
 ) -> sdv_status_t {
@@ -276,7 +276,7 @@ pub unsafe extern "C" fn ASDV_UnsubscribeFromHistory(
  *  Instant Read API  *
  **********************/
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_GetLastPublicationMessage(
     context: &'static ASDV_Context,
     unit_identifier: &ASDV_UnitIdentifier,

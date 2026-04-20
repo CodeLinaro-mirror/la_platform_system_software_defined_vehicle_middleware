@@ -106,7 +106,7 @@ impl Default for ASDV_ServiceFqin {
 /// * `fqin` is a valid, mutable pointer to a `ASDV_ServiceFqin` structure.
 /// * Both pointers remain valid for the duration of this function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceFqin_fromString(
     #[allow_ptr] str: *const c_uchar,
     fqin: &mut ASDV_ServiceFqin,
@@ -150,7 +150,7 @@ pub unsafe extern "C" fn ASDV_ServiceFqin_fromString(
 /// * `fqin` is a valid, non-null pointer to a `ASDV_ServiceFqin` structure.
 /// * The pointed-to `ASDV_ServiceFqin` remains valid for the duration of this function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceFqin_validate(fqin: &ASDV_ServiceFqin) -> sdv_status_t {
     try_status! {
         let _ = ServiceFqin::try_from(fqin)?;
@@ -185,7 +185,7 @@ pub unsafe extern "C" fn ASDV_ServiceFqin_validate(fqin: &ASDV_ServiceFqin) -> s
 /// * `buf_size` is a valid, non-null pointer to a size of a `buf`.
 /// * `fqin`, `buf` and `buf_size` remain valid for the duration of this function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceFqin_toString(
     fqin: &ASDV_ServiceFqin,
     #[allow_ptr] buf: *mut c_uchar,
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn ASDV_ServiceFqin_toString(
 /// instance remains valid for the duration of this function call.
 /// * `result` is a valid, non-null pointer to a boolean.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceFqin_equals(
     fqin_lhs: &ASDV_ServiceFqin,
     fqin_rhs: &ASDV_ServiceFqin,

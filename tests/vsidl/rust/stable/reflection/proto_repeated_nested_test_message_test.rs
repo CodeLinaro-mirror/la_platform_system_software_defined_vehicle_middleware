@@ -156,7 +156,7 @@ mod test {
     }
 
     macro_rules! validate {
-        ($test_message:ident, $field_name:expr, $reflect_value_ref:path, $expected_value:expr) => {
+        ($test_message:ident, $field_name:expr_2021, $reflect_value_ref:path, $expected_value:expr_2021) => {
             let field =
                 $test_message.descriptor_dyn().field_by_name($field_name).unwrap_or_else(|| {
                     panic!("failed reading field_by_name: '{}'", stringify!($field_name))

@@ -80,7 +80,7 @@ impl Default for ASDV_UnitType {
 /// * `unit_type` is a valid, mutable pointer to a `ASDV_UnitType` structure.
 /// * Both pointers remain valid for the duration of this function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnitType_fromString(
     #[allow_ptr] str: *const c_uchar,
     unit_type: &mut ASDV_UnitType,
@@ -124,7 +124,7 @@ pub unsafe extern "C" fn ASDV_UnitType_fromString(
 /// * `unit_type` is a valid, non-null pointer to a `ASDV_UnitType` structure.
 /// * The pointed-to `ASDV_UnitType` remains valid for the duration of this function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnitType_validate(unit_type: &ASDV_UnitType) -> sdv_status_t {
     try_status! {
         let _ = UnitType::try_from(unit_type)?;
@@ -159,7 +159,7 @@ pub unsafe extern "C" fn ASDV_UnitType_validate(unit_type: &ASDV_UnitType) -> sd
 /// * `buf_size` is a valid, non-null pointer to a size of a `buf`.
 /// * `unit_type`, `buf` and `buf_size` remain valid for the duration of this function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_UnitType_toString(
     unit_type: &ASDV_UnitType,
     #[allow_ptr] buf: *mut c_uchar,

@@ -34,7 +34,7 @@ pub struct ASDV_ServerUnitMetadata(ServerUnitMetadata);
 /// SAFETY: The caller takes ownership of the returned object and is responsible for freeing the
 /// memory pointed to by the returned pointer using ASDV_ServerUnitMetadata_destroy().
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServerUnitMetadata_create() -> Box<ASDV_ServerUnitMetadata> {
     Box::new(ASDV_ServerUnitMetadata(ServerUnitMetadata::default()))
 }
@@ -48,7 +48,7 @@ pub unsafe extern "C" fn ASDV_ServerUnitMetadata_create() -> Box<ASDV_ServerUnit
 /// SAFETY: The caller takes ownership of the returned object and is responsible for freeing the
 /// memory pointed to by the returned pointer using ASDV_ServerUnitMetadata_destroy().
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServerUnitMetadata_clone(
     metadata: Option<&ASDV_ServerUnitMetadata>,
 ) -> Option<Box<ASDV_ServerUnitMetadata>> {
@@ -60,7 +60,7 @@ pub unsafe extern "C" fn ASDV_ServerUnitMetadata_clone(
 /// SAFETY: The caller guarantees that `first` and `second` are valid pointers created with
 /// ASDV_ServerUnitMetadata_create().
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServerUnitMetadata_equals(
     first: &ASDV_ServerUnitMetadata,
     second: &ASDV_ServerUnitMetadata,
@@ -79,7 +79,7 @@ pub unsafe extern "C" fn ASDV_ServerUnitMetadata_equals(
 /// SAFETY: The caller guarantees that `ptr` is a valid pointer created with
 /// ASDV_ServerUnitMetadata_create().
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServerUnitMetadata_destroy(
     ptr: Option<Box<ASDV_ServerUnitMetadata>>,
 ) {
@@ -103,7 +103,7 @@ pub unsafe extern "C" fn ASDV_ServerUnitMetadata_destroy(
 /// SAFETY: The caller guarantees that `ptr`, `version` are all valid pointers that live for at
 /// least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServerUnitMetadata_setVersion(
     metadata: &mut ASDV_ServerUnitMetadata,
     version: &u32,
@@ -125,7 +125,7 @@ pub unsafe extern "C" fn ASDV_ServerUnitMetadata_setVersion(
 /// SAFETY: The caller guarantees that `ptr`, and `version` are all valid pointers that live for
 /// at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServerUnitMetadata_getVersion(
     metadata: &ASDV_ServerUnitMetadata,
     version: &mut u32,
@@ -149,7 +149,7 @@ pub struct ASDV_PublisherUnitMetadata(PublisherUnitMetadata);
 /// SAFETY: The caller takes ownership of the returned object and is responsible for freeing the
 /// memory pointed to by the returned pointer using ASDV_PublisherUnitMetadata_destroy().
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_create() -> Box<ASDV_PublisherUnitMetadata> {
     Box::new(ASDV_PublisherUnitMetadata(PublisherUnitMetadata::default()))
 }
@@ -163,7 +163,7 @@ pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_create() -> Box<ASDV_Publish
 /// SAFETY: The caller takes ownership of the returned object and is responsible for freeing the
 /// memory pointed to by the returned pointer using ASDV_PublisherUnitMetadata_destroy().
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_clone(
     metadata: Option<&ASDV_PublisherUnitMetadata>,
 ) -> Option<Box<ASDV_PublisherUnitMetadata>> {
@@ -175,7 +175,7 @@ pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_clone(
 /// SAFETY: The caller guarantees that `first` and `second` are valid pointers created with
 /// ASDV_PublisherUnitMetadata_create().
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_equals(
     first: &ASDV_PublisherUnitMetadata,
     second: &ASDV_PublisherUnitMetadata,
@@ -194,7 +194,7 @@ pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_equals(
 /// SAFETY: The caller guarantees that `ptr` is a valid pointer created with
 /// ASDV_PublisherUnitMetadata_create().
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_destroy(
     ptr: Option<Box<ASDV_PublisherUnitMetadata>>,
 ) {
@@ -218,7 +218,7 @@ pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_destroy(
 /// SAFETY: The caller guarantees that `ptr`, `version` are all valid pointers that live for at
 /// least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_setVersion(
     metadata: &mut ASDV_PublisherUnitMetadata,
     version: &u32,
@@ -240,7 +240,7 @@ pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_setVersion(
 /// SAFETY: The caller guarantees that `ptr`, and `version` are all valid pointers that live for
 /// at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_getVersion(
     metadata: &ASDV_PublisherUnitMetadata,
     version: &mut u32,
@@ -265,7 +265,7 @@ pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_getVersion(
 /// SAFETY: The caller guarantees that `ptr`, `message_size` are all valid pointers that live for
 /// at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_setMessageSize(
     metadata: &mut ASDV_PublisherUnitMetadata,
     message_size: &u32,
@@ -288,7 +288,7 @@ pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_setMessageSize(
 /// SAFETY: The caller guarantees that `ptr`, and `message_size` are all valid pointers that live
 /// for at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_getMessageSize(
     metadata: &ASDV_PublisherUnitMetadata,
     message_size: &mut u32,
@@ -314,7 +314,7 @@ pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_getMessageSize(
 /// SAFETY: The caller guarantees that `ptr`, `message_count` are all valid pointers that live for
 /// at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_setMessageCount(
     metadata: &mut ASDV_PublisherUnitMetadata,
     message_count: &u32,
@@ -337,7 +337,7 @@ pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_setMessageCount(
 /// SAFETY: The caller guarantees that `ptr`, and `message_count` are all valid pointers that live
 /// for at least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_getMessageCount(
     metadata: &ASDV_PublisherUnitMetadata,
     message_count: &mut u32,
@@ -369,7 +369,7 @@ pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_getMessageCount(
 /// - `topic` must point at a NUL-terminated string.
 /// - `topic` must abide by the safety requirements of CStr::from_ptr.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_setTopic(
     metadata: &mut ASDV_PublisherUnitMetadata,
     #[allow_ptr] topic: *const std::os::raw::c_char,
@@ -408,7 +408,7 @@ pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_setTopic(
 /// The caller guarantees that `buf` points to a valid buffer of size at least `buf_size` bytes
 ///
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_PublisherUnitMetadata_getTopic(
     metadata: &ASDV_PublisherUnitMetadata,
     #[allow_ptr] buf: *mut std::os::raw::c_char,
@@ -467,7 +467,7 @@ pub struct ASDV_InferredMetadata(InferredMetadata);
 /// SAFETY: The caller guarantees that `ptr`, and `location` are valid pointers that live for at
 /// least the duration of the function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_InferredMetadata_getLocation(
     metadata: &ASDV_InferredMetadata,
     location: &mut ASDV_RelativeLocation,
@@ -486,7 +486,7 @@ pub unsafe extern "C" fn ASDV_InferredMetadata_getLocation(
 /// SAFETY: The caller takes ownership of the returned object and is responsible for freeing the
 /// memory pointed to by the returned pointer using ASDV_InferredMetadata_destroy().
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_InferredMetadata_create() -> Box<ASDV_InferredMetadata> {
     Box::new(ASDV_InferredMetadata(InferredMetadata::default()))
 }
@@ -499,7 +499,7 @@ pub unsafe extern "C" fn ASDV_InferredMetadata_create() -> Box<ASDV_InferredMeta
 /// SAFETY: The caller guarantees that `ptr` is a valid pointer created with
 /// ASDV_InferredMetadata_create().
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_InferredMetadata_destroy(ptr: Option<Box<ASDV_InferredMetadata>>) {
     if let Some(metadata) = ptr {
         drop(metadata)

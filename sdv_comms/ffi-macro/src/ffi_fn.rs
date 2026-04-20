@@ -472,8 +472,12 @@ fn create_stub_fn(input_fn: &ItemFn) -> ItemFn {
 
 /// Validates the annotated function to ensure that the signature matches expected FFI style.
 fn verify_fn(input_fn: &ItemFn) -> SynResult<()> {
+    // Rust 2024 requires no_mangle be marked unsafe.
+    // TODO: Disallow #[no_mangle] once all code is migrated to #[unsafe(no_mangle)]
     let attr_no_mangle: Attribute = parse_quote! { #[no_mangle] };
-    if !input_fn.attrs.contains(&attr_no_mangle) {
+    let attr_unsafe_no_mangle: Attribute = parse_quote! { #[unsafe(no_mangle)] };
+    if !input_fn.attrs.contains(&attr_no_mangle) && !input_fn.attrs.contains(&attr_unsafe_no_mangle)
+    {
         let msg = format!("Functions with {FN_MACRO} MUST be declared with attribute #[no_mangle]");
         return Err(SynError::new(input_fn.span(), msg));
     }

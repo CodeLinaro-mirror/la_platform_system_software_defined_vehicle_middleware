@@ -75,7 +75,7 @@ impl Default for ASDV_UnitIdentifier {
 /// * `public_key_lhs` and `public_key_rhs` are valid, non-null pointers.
 /// * Both `ServicePublicKey` structures remain valid for the duration of this function call.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServicePublicKey_equal(
     _public_key_lhs: &ASDV_ServicePublicKey,
     _public_key_rhs: &ASDV_ServicePublicKey,
@@ -104,7 +104,7 @@ pub unsafe extern "C" fn ASDV_ServicePublicKey_equal(
 /// instance remains valid for the duration of this function call.
 /// * `result` is a valid, non-null pointer to a boolean.
 #[comms_stack_ffi_fn]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn ASDV_ServiceIdentity_equals(
     service_identity_lhs: &ASDV_ServiceIdentity,
     service_identity_rhs: &ASDV_ServiceIdentity,
