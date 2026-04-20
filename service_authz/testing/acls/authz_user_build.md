@@ -76,7 +76,7 @@ Build `user` image, not `userdebug`:
 
 ```shell
 source build/envsetup.sh
-lunch sdv_core_cf-trunk_staging-user
+lunch aosp_cf_x86_64_sdv_core-trunk_staging-user
 m
 ```
 
