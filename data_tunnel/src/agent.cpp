@@ -17,55 +17,16 @@
 #define LOG_TAG "sdv_dt_agent"
 
 #include "get_service.h"
+#include "power_state.h"
 #include "service.h"
 
-#include <aidl/google/sdv/vpm/BnPowerStateReportListener.h>
-#include <aidl/google/sdv/vpm/IPowerStateClientApi.h>
 #include <android/binder_process.h>
 #include <log/log.h>
 
 #include <signal.h>
 #include <string.h>
 
-using ::aidl::google::sdv::vpm::BnPowerStateReportListener;
-using ::aidl::google::sdv::vpm::IPowerStateClientApi;
-using ::aidl::google::sdv::vpm::PowerStateReport;
-
 static constexpr int kBinderThreadPoolMaxCount = 1;
-
-namespace android::sdv::dt::agent {
-
-class PowerStateChangeListener : public BnPowerStateReportListener {
-public:
-    virtual ::ndk::ScopedAStatus onPowerStateReportChanged(
-            PowerStateReport new_power_state) override {
-        ALOGI("Got onPowerStateReportChanged: %d", static_cast<int>(new_power_state));
-        if (!android::sdv::dt::agent::HandlePowerStateChange(new_power_state)) {
-            ALOGE("Failed to complete power state change %d!  Exiting.",
-                  static_cast<int>(new_power_state));
-            exit(EXIT_FAILURE);
-        }
-        return ::ndk::ScopedAStatus::ok();
-    }
-};
-
-std::shared_ptr<PowerStateChangeListener> InitiatePowerStateMonitoring() {
-    auto listener = ::ndk::SharedRefBase::make<PowerStateChangeListener>();
-    PowerStateReport current_power_state;
-    auto call_status = getCachedService<IPowerStateClientApi>()
-                               ->subscribeToPowerStateReport(listener, &current_power_state);
-    if (!call_status.isOk()) {
-        ALOGE("IPowerStateClientApi::subscribeToPowerStateReport() failed! %s",
-              call_status.getDescription().c_str());
-        exit(EXIT_FAILURE);  // Fatal error. Impossible to recover.
-    }
-
-    ALOGI("Power state monitoring enabled.");
-
-    return listener;
-}
-
-}  // namespace android::sdv::dt::agent
 
 int main(int, char**) {
     ALOGD("dt_agent starting ...");

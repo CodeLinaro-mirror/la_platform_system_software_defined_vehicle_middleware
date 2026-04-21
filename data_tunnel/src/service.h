@@ -26,8 +26,10 @@ namespace android::sdv::dt::agent {
 // NOTE: The binder thread pool must be started before StartService is run, or startup can hang
 // waiting on incoming events needed for some configuration.
 
-int StartService(in_addr listen_address);
-int StartService();  // Uses first available address
+// Starts the service
+// If ro.boot.sdv.dt.interface is set, then using the IP address from the specified interface.
+// Otherwise, use the first available IP address.
+int StartService();
 
 int ShutdownService();
 
