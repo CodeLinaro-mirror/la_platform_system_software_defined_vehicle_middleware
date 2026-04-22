@@ -22,10 +22,10 @@ mod test {
     use std::thread;
     use std::time::Duration;
     // sdv
-    use sdv::comms::id::ServiceFqin;
     use sdv::comms::ContextRef;
-    use sdv::mw::{clientlib, Availability, SdvComms, SubscribeOptions};
-    use sdv::status::SdvStatusCode;
+    use sdv::comms::id::ServiceFqin;
+    use sdv::mw::{Availability, SdvComms, SubscribeOptions, clientlib};
+
     // test catalog
     use sdv_mw_rs_sdv_vsidl_multipub_test_cabin_sensor::PublisherDescriptors as CabinPublisherDescriptors;
     use sdv_mw_rs_sdv_vsidl_multipub_test_hvac_control::SubscriberDescriptors as HvacSubscriberDescriptors;
@@ -72,9 +72,8 @@ mod test {
         )
         .await;
 
-        // THEN observer creation failed.
-        assert!(result.is_err());
-        assert_eq!(result.err().unwrap().status_code(), SdvStatusCode::NotFound);
+        // THEN observer creation succeeds.
+        assert!(result.is_ok());
 
         // --------------------- Publisher Initially Available -----------------------
 
@@ -187,9 +186,8 @@ mod test {
         )
         .await;
 
-        // THEN observer creation failed.
-        assert!(result.is_err());
-        assert_eq!(result.err().unwrap().status_code(), SdvStatusCode::NotFound);
+        // THEN observer creation succeeds.
+        assert!(result.is_ok());
 
         // WHEN creating the publisher.
         let mut cabin_pub = clientlib::create_publisher(

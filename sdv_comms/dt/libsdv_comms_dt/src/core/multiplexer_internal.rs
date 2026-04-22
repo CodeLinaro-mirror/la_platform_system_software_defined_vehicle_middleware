@@ -37,7 +37,6 @@ type NotificationCallback = Callback<ffi_types::ASDV_NotificationType>;
 pub struct MultiplexerInternal {
     ctx: &'static ContextImpl,
     unit_type: UnitType,
-    metadata: PublisherUnitMetadata,
     topic_name: Option<TopicName>,
     multiplexer_impl: Arc<Mutex<MultiplexerImpl>>,
     listener: binder::Strong<dyn IServiceUnitChangeListener>,
@@ -60,16 +59,7 @@ impl MultiplexerInternal {
             ));
         }
 
-        // Retrieve publisher metadata for the first ServiceUnitDefinition
-        let metadata =
-            sud_list[0].get_unit_metadata().get_publisher_metadata().ok_or_else(|| {
-                SdvStatus::with_message(
-                    SdvStatusCode::InvalidArgument,
-                    format!("Unit type {} is not a publication unit type.", unit_type),
-                )
-            })?;
-
-        let multiplexer_impl = MultiplexerImpl::create_shared(&metadata);
+        let multiplexer_impl = MultiplexerImpl::create_shared(None);
 
         let listener = PublisherListener::create(ctx, subscription_flags, multiplexer_impl.clone());
 
@@ -83,7 +73,6 @@ impl MultiplexerInternal {
             ctx,
             unit_type: unit_type.clone(),
             topic_name: None,
-            metadata,
             multiplexer_impl,
             listener,
         })
@@ -95,54 +84,7 @@ impl MultiplexerInternal {
         topic_name: &TopicName,
         subscription_flags: u64,
     ) -> SdvResult<MultiplexerInternal> {
-        // List all the publication with given UnitType
-        let sud_list = sd_manager::list_service_units_by_type(ctx, unit_type).await?;
-
-        // Filter publication by topic_name
-        let mut metadata = PublisherUnitMetadata::default();
-        let mut found_pub_for_topic = false;
-        for sud in sud_list {
-            if let Some(pub_metadata) = sud.get_unit_metadata().get_publisher_metadata() {
-                if pub_metadata.get_topic_name() == topic_name.as_ref() {
-                    if !found_pub_for_topic {
-                        metadata = pub_metadata;
-                        found_pub_for_topic = true;
-                    } else {
-                        // TODO (b/476033721)
-                        // Several Service Units may publish the same Proto-message type on this
-                        // topic, but using different versions of the schema. Because Protobuf
-                        // is backward compatible, newer versions may include additional fields
-                        // (e.g., extensions or new optional fields) that increase the total
-                        // serialized size.
-                        //
-                        // This is not supported at the moment and Multiplexer will return an error
-                        // if multiple message size are detected
-                        if metadata.get_message_size() != pub_metadata.get_message_size() {
-                            return Err(SdvStatus::with_message(
-                                SdvStatusCode::InvalidArgument,
-                                format!(
-                                    "Incompatible message sizes on topic {}: {} != {}",
-                                    topic_name,
-                                    metadata.get_message_size(),
-                                    pub_metadata.get_message_size()
-                                ),
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-
-        // Return Error if no publication was found
-        // TODO(b/365408445): Fix this workaround when UnitType metadata is introduced.
-        if !found_pub_for_topic {
-            return Err(SdvStatus::with_message(
-                SdvStatusCode::NotFound,
-                "No services registered with the specified UnitType were found.",
-            ));
-        }
-
-        let multiplexer_impl = MultiplexerImpl::create_shared(&metadata);
+        let multiplexer_impl = MultiplexerImpl::create_shared(Some(topic_name.clone()));
 
         let listener = PublisherListener::create(ctx, subscription_flags, multiplexer_impl.clone());
 
@@ -160,18 +102,17 @@ impl MultiplexerInternal {
             ctx,
             unit_type: unit_type.clone(),
             topic_name: Some(topic_name.clone()),
-            metadata,
             multiplexer_impl,
             listener,
         })
     }
 
     pub fn get_message_size(&self) -> u32 {
-        self.metadata.get_message_size()
+        self.multiplexer_impl.lock().unwrap().get_aggregated_metadata().get_message_size()
     }
 
     pub fn get_message_count(&self) -> u32 {
-        self.metadata.get_message_count()
+        self.multiplexer_impl.lock().unwrap().get_aggregated_metadata().get_message_count()
     }
 
     pub fn available_to_read(&self) -> SdvResult<usize> {
@@ -194,8 +135,8 @@ impl MultiplexerInternal {
         self.multiplexer_impl.lock().unwrap().clear_notification_handler()
     }
 
-    pub fn get_publisher_unit_metadata(&self) -> &PublisherUnitMetadata {
-        &self.metadata
+    pub fn get_publisher_unit_metadata(&self) -> PublisherUnitMetadata {
+        self.multiplexer_impl.lock().unwrap().get_aggregated_metadata()
     }
 
     // Meant for use in tests.
@@ -285,6 +226,9 @@ impl IServiceUnitChangeListener for PublisherListener {
     ) -> binder::Result<()> {
         let unit_id = Self::extract_unit_id(unit_definition)?;
 
+        let multiplexer_message_size =
+            self.multiplexer_impl.lock().unwrap().get_aggregated_metadata().get_message_size();
+
         // TODO (b/476033721)
         // Handle publishers with different message sizes. For now, we will reject
         // Subscriptions to publishers with different message sizes.
@@ -295,8 +239,9 @@ impl IServiceUnitChangeListener for PublisherListener {
             error!("Publisher {:?} is missing unit or publisher metadata!", unit_id);
             return Ok(());
         };
-        let multiplexer_message_size = self.multiplexer_impl.lock().unwrap().message_size;
-        if pub_metadata.get_message_size() != multiplexer_message_size {
+        if multiplexer_message_size != 0
+            && pub_metadata.get_message_size() != multiplexer_message_size
+        {
             error!(
                 "Error adding publisher {:?}: Different message size than multiplexer: {} != {}",
                 unit_id,
@@ -418,28 +363,32 @@ struct MultiplexerImpl {
     // is applied separately to each underlying publication.
     notification_min_interval_ms: u32,
 
-    // Needed by read().
-    message_size: u32,
+    // Cached aggregated metadata.
+    aggregated_metadata: PublisherUnitMetadata,
 }
 
 impl MultiplexerImpl {
-    fn create_shared(metadata: &PublisherUnitMetadata) -> Arc<Mutex<MultiplexerImpl>> {
+    fn create_shared(topic_name: Option<TopicName>) -> Arc<Mutex<MultiplexerImpl>> {
+        let mut aggregated_metadata = PublisherUnitMetadata::default();
+        if let Some(topic) = &topic_name {
+            aggregated_metadata.set_topic_name(topic.clone());
+        }
+
         Arc::new(Mutex::new(MultiplexerImpl {
             subscriptions: Vec::new(),
             next_read_index: 0,
             notification_callback: None,
             notification_min_interval_ms: 0,
-            // TODO (b/476033721)
-            // Message size is initialized with the original biggest size founded across existing
-            // publishers MultiplexerImpl creation time. This will cause reading issues if after
-            // the initialization a new publisher is created with a newer version of the schema,
-            // which requires bigger messages.
-            message_size: metadata.get_message_size(),
+            aggregated_metadata,
         }))
     }
 
     fn available_to_read(&self) -> SdvResult<usize> {
         self.subscriptions.iter().map(|contrib| contrib.subscriber.available_to_read()).sum()
+    }
+
+    fn get_aggregated_metadata(&self) -> PublisherUnitMetadata {
+        self.aggregated_metadata.clone()
     }
 
     // This method may modify buffer even when returning an error; it cannot reliably detect
@@ -454,13 +403,15 @@ impl MultiplexerImpl {
             return Ok(0);
         }
 
-        let bytes_to_read =
-            num_messages.checked_mul(self.message_size as usize).ok_or_else(|| {
-                SdvStatus::with_message(
-                    SdvStatusCode::InvalidArgument,
-                    "Read size would overflow representable buffer size.",
-                )
-            })?;
+        let aggregated_metadata = self.get_aggregated_metadata();
+        let message_size = aggregated_metadata.get_message_size();
+
+        let bytes_to_read = num_messages.checked_mul(message_size as usize).ok_or_else(|| {
+            SdvStatus::with_message(
+                SdvStatusCode::InvalidArgument,
+                "Read size would overflow representable buffer size.",
+            )
+        })?;
         if buffer.len() < bytes_to_read {
             return Err(SdvStatus::with_message(
                 SdvStatusCode::InvalidArgument,
@@ -477,7 +428,7 @@ impl MultiplexerImpl {
         for _ in 0..subscription_count {
             // next_read_index could have wrapped around or could have been made out-of-bound
             // by a subscription removal since the last call to read_messages().  This handles both.
-            self.next_read_index %= subscription_count;
+            self.next_read_index %= self.subscriptions.len();
             let subscription = self.subscriptions.get_mut(self.next_read_index).unwrap();
 
             // The only error read can return is DataLoss, which we just propagate.  This also
@@ -497,7 +448,7 @@ impl MultiplexerImpl {
             }
 
             // Update buffer and remaining_messages_to_read.
-            buffer = &mut buffer[(current_read_count * self.message_size as usize)..];
+            buffer = &mut buffer[(current_read_count * message_size as usize)..];
             remaining_messages_to_read -= current_read_count;
             if remaining_messages_to_read == 0 {
                 break;
@@ -510,7 +461,19 @@ impl MultiplexerImpl {
 
         // Remove any subscriptions that were exhausted by this read.
         if remove_exhausted_subscriptions {
-            self.subscriptions.retain(|e| e.state != SubscriptionState::Exhausted);
+            let mut count_to_remove = 0;
+            self.subscriptions.retain(|e| {
+                if e.state == SubscriptionState::Exhausted {
+                    count_to_remove +=
+                        e.subscriber.get_publisher_unit_metadata().get_message_count();
+                    false
+                } else {
+                    true
+                }
+            });
+            self.aggregated_metadata.set_message_count(
+                self.aggregated_metadata.get_message_count().saturating_sub(count_to_remove),
+            );
         }
 
         Ok(num_messages - remaining_messages_to_read)
@@ -543,16 +506,37 @@ impl MultiplexerImpl {
             ));
         }
 
-        if subscriber.get_message_size() != self.message_size {
+        let metadata = subscriber.get_publisher_unit_metadata();
+
+        if self.subscriptions.is_empty() {
+            // First subscriber, copy its metadata but preserve the topic name
+            // which may have been set during multiplexer initialization.
+            let topic = self.aggregated_metadata.get_topic_name().to_string();
+            // If the multiplexer was initialized with a topic (subscribe_to_topic), we
+            // restore it. If it was initialized without a topic (subscribe_to_unit_type),
+            // it must remain without a topic.
+            self.aggregated_metadata = metadata.clone();
+            if !topic.is_empty() {
+                if let Ok(topic_name) = topic.try_into() {
+                    self.aggregated_metadata.set_topic_name(topic_name);
+                }
+            } else {
+                self.aggregated_metadata.set_topic_name("".parse().unwrap());
+            }
+        } else if metadata.get_message_size() != self.aggregated_metadata.get_message_size() {
             return Err(SdvStatus::with_message(
                 SdvStatusCode::InvalidArgument,
                 format!(
                     "New subscriber {:?} message size ({}) does not match existing message size ({})",
                     unit_id,
-                    subscriber.get_message_size(),
-                    self.message_size,
+                    metadata.get_message_size(),
+                    self.aggregated_metadata.get_message_size(),
                 ),
             ));
+        } else {
+            self.aggregated_metadata.set_message_count(
+                self.aggregated_metadata.get_message_count() + metadata.get_message_count(),
+            );
         }
 
         // If there's a callback for this multiplexer, set it up on the new subscriber.
@@ -575,10 +559,10 @@ impl MultiplexerImpl {
     fn remove_subscription(&mut self, unit_id: UnitIdentifier) -> SdvResult<()> {
         let idx =
             self.subscriptions.iter().position(|me| me.unit_id == unit_id).ok_or_else(|| {
-                Err(SdvStatus::with_message(
+                SdvStatus::with_message(
                     SdvStatusCode::NotFound,
                     format!("Missing subscription for unregistered unit {:?}", unit_id),
-                ))
+                )
             })?;
 
         // Check if there's any unread data to determine whether we still need the subscription record.
@@ -586,7 +570,12 @@ impl MultiplexerImpl {
         if available > 0 {
             self.subscriptions[idx].state = SubscriptionState::Unregistered;
         } else {
-            self.subscriptions.swap_remove(idx);
+            let removed_sub = self.subscriptions.swap_remove(idx);
+            let count_to_remove =
+                removed_sub.subscriber.get_publisher_unit_metadata().get_message_count();
+            self.aggregated_metadata.set_message_count(
+                self.aggregated_metadata.get_message_count().saturating_sub(count_to_remove),
+            );
         }
 
         Ok(())

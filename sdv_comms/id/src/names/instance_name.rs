@@ -18,12 +18,12 @@ use std::fmt;
 use std::str::FromStr;
 
 use sdv_comms_id_validator::instance_name_validation::{
-    validate_instance_name, InstanceNameValidationError,
+    InstanceNameValidationError, validate_instance_name,
 };
 
 /// Instance Name, e.g. `main-instance`, `front-left-10`.
 #[repr(transparent)]
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct InstanceName(String);
 
 impl InstanceName {

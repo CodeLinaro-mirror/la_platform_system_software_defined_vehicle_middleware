@@ -23,12 +23,12 @@ use std::str::FromStr;
 use std::thread;
 use std::time::Duration;
 
+use crate::ContextRef;
 use crate::dt::{
     HistoryReader, InstantReader, Publisher, Subscriber, SubscriberOptions, SubscriberStream,
 };
 use crate::id::{ServiceFqin, ServiceIdentity, UnitIdentifier};
 use crate::sd::{PublisherUnitMetadata, UnitMetadata, UnitRegistrationArgs, UnitType};
-use crate::ContextRef;
 
 const MESSAGE_SIZE: u32 = 16;
 const MESSAGE_COUNT: u32 = 64;
@@ -1187,7 +1187,7 @@ async fn dt_subscriber_topic_create_before_publish() {
         let options = SubscriberOptions { fetch_last_message: false };
         let subscriber = Subscriber::create_for_topic(ctx, &unit_type, topic_name, options).await;
 
-        assert!(subscriber.is_err());
+        assert!(subscriber.is_ok());
     })
     .await
     .unwrap();
@@ -1195,6 +1195,9 @@ async fn dt_subscriber_topic_create_before_publish() {
 
 #[tokio::test]
 async fn dt_subscriber_topic_metadata() {
+    // Topics depends on a SD listener that needs a running binder thread.
+    binder::ProcessState::start_thread_pool();
+
     tokio::spawn(async {
         let fqin = ServiceFqin::from_str(
             "vm-name:com.google.comms_stack_tests.DTSubChanMetadata/instance",
@@ -1215,8 +1218,63 @@ async fn dt_subscriber_topic_metadata() {
             .await
             .expect("Subscriber creation failed");
 
+        // Wait for the subscriber to discover the publisher and update its metadata
+        let mut sub_meta = subscriber.get_publisher_unit_metadata();
+        for _ in 0..20 {
+            if sub_meta.get_message_size() > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            sub_meta = subscriber.get_publisher_unit_metadata();
+        }
+
         let pub_meta = publisher.get_publisher_unit_metadata();
-        let sub_meta = subscriber.get_publisher_unit_metadata();
+
+        assert_eq!(pub_meta.get_message_size(), sub_meta.get_message_size());
+        assert_eq!(pub_meta.get_message_count(), sub_meta.get_message_count());
+        assert_eq!(pub_meta.get_topic(), sub_meta.get_topic());
+        assert_eq!(sub_meta.get_topic(), topic_name);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn dt_history_topic_metadata() {
+    // Topics depends on a SD listener that needs a running binder thread.
+    binder::ProcessState::start_thread_pool();
+
+    tokio::spawn(async {
+        let fqin = ServiceFqin::from_str(
+            "vm-name:com.google.comms_stack_tests.DTHisChanMetadata/instance",
+        )
+        .expect("ServiceFqin should not be malformed");
+        let ctx = ContextRef::create(fqin);
+
+        let unit_type = make_unit_type("HistoryTopicMetadataTopic").expect("Valid UnitType");
+        let topic_name = "metadata-history-topic";
+
+        let publisher =
+            create_publisher_with_topic(ctx, &unit_type, "test-pub-metadata", topic_name)
+                .await
+                .expect("Publisher creation failed");
+
+        let history_size = 10;
+        let subscriber = HistoryReader::create_for_topic(ctx, &unit_type, topic_name, history_size)
+            .await
+            .expect("HistoryReader creation failed");
+
+        // Wait for the subscriber to discover the publisher and update its metadata
+        let mut sub_meta = subscriber.get_publisher_unit_metadata();
+        for _ in 0..20 {
+            if sub_meta.get_message_size() > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            sub_meta = subscriber.get_publisher_unit_metadata();
+        }
+
+        let pub_meta = publisher.get_publisher_unit_metadata();
 
         assert_eq!(pub_meta.get_message_size(), sub_meta.get_message_size());
         assert_eq!(pub_meta.get_message_count(), sub_meta.get_message_count());
@@ -1305,13 +1363,8 @@ async fn dt_subscriber_topic_incompatible_message_sizes() {
         let subscriber_result =
             Subscriber::create_for_topic(ctx, &unit_type, topic_name, options).await;
 
-        assert!(subscriber_result.is_err());
-        match subscriber_result {
-            Err(e) => {
-                assert_eq!(e.status_code(), SdvStatusCode::InvalidArgument);
-            }
-            Ok(_) => panic!("Subscriber creation should have failed"),
-        }
+        // With delayed discovery, subscriber creation succeeds. Incompatible publishers are ignored during discovery.
+        assert!(subscriber_result.is_ok());
     })
     .await
     .unwrap();
@@ -1386,7 +1439,7 @@ async fn dt_subscriber_topic_stream_create_before_publish() {
         )
         .await;
 
-        assert!(subscriber.is_err());
+        assert!(subscriber.is_ok());
     })
     .await
     .unwrap();

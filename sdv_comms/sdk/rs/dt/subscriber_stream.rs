@@ -23,10 +23,10 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 use std::vec::Vec;
 
+use crate::ContextRef;
 use crate::dt::{Subscriber, SubscriberOptions};
 use crate::id::UnitIdentifier;
 use crate::sd::{PublisherUnitMetadata, UnitType};
-use crate::ContextRef;
 
 /// Data Tunnel Subscriber Stream
 /// This class is intended for asynchronous reading messages from a subscription
@@ -68,7 +68,7 @@ impl Stream for SubscriberStream {
                     }
                 }
                 Poll::Ready(Some(_other_notification_type)) => {
-                    break Poll::Ready(Some(Err(SdvStatus::new(SdvStatusCode::Internal))))
+                    break Poll::Ready(Some(Err(SdvStatus::new(SdvStatusCode::Internal))));
                 }
                 Poll::Ready(None) => break Poll::Ready(None), // Stream ended
                 Poll::Pending => break Poll::Pending,
@@ -260,9 +260,12 @@ impl SubscriberStream {
     #[tracing::instrument(skip(self), fields(available_to_read))]
     pub fn read_all_available_messages(&mut self) -> SdvResult<(u32, Vec<u8>)> {
         let available = self.subscriber.available_to_read()?;
+        if self.metadata.get_message_size() == 0 {
+            self.metadata = self.subscriber.get_publisher_unit_metadata();
+        }
         let capacity = (available * self.metadata.get_message_size()) as usize;
         let mut data: Vec<u8> = vec![0; capacity];
-        if available == 0 {
+        if available == 0 || capacity == 0 {
             return Ok((0, data));
         }
         let num_read = self.subscriber.read_messages(data.as_mut_slice())?;

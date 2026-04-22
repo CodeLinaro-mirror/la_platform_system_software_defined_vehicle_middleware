@@ -137,6 +137,34 @@ impl RegularSubscriber {
         metadata.set_message_size(publication_descriptor.message_size as u32);
         metadata.set_message_count(publication_descriptor.message_count as u32);
 
+        match sdv_comms_sd::manager::get_service_unit(
+            ctx,
+            unit_identifier.service_identity().fqin(),
+            unit_identifier.unit_name(),
+        )
+        .await
+        {
+            Ok(Some(service_unit)) => {
+                if let Some(pub_meta) = service_unit.get_unit_metadata().get_publisher_metadata() {
+                    let topic_name = pub_meta.get_topic_name();
+                    if !topic_name.is_empty() {
+                        if let Ok(topic) = topic_name.parse() {
+                            metadata.set_topic_name(topic);
+                        }
+                    }
+                }
+            }
+            Ok(None) => {
+                error!("Service discovery returned None service unit for {:?}", unit_identifier);
+            }
+            Err(err) => {
+                error!(
+                    "Failed to get service unit {:?} from service discovery: {:?}",
+                    unit_identifier, err
+                );
+            }
+        }
+
         let mut fmq = FmqWrapperRust::from_desc(&publication_descriptor.mq_desc, false);
         // Move the reader pointer according to the subscription_flags
         shared_internal::adjust_read_pointer(
@@ -234,6 +262,10 @@ impl RegularSubscriber {
     pub fn get_message_size(&self) -> u32 {
         self.metadata.get_message_size()
     }
+
+    pub fn get_publisher_unit_metadata(&self) -> &PublisherUnitMetadata {
+        &self.metadata
+    }
 }
 
 pub enum SubscriberKind {
@@ -294,9 +326,9 @@ impl SubscriberInternal {
         }
     }
 
-    pub fn get_publisher_unit_metadata(&self) -> &PublisherUnitMetadata {
+    pub fn get_publisher_unit_metadata(&self) -> PublisherUnitMetadata {
         match &self.delegate {
-            SubscriberKind::Regular(regular) => &regular.metadata,
+            SubscriberKind::Regular(regular) => regular.metadata.clone(),
             SubscriberKind::Multiplexer(multiplexer) => multiplexer.get_publisher_unit_metadata(),
         }
     }

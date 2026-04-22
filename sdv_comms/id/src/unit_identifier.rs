@@ -19,11 +19,11 @@ use sdv_comms_common::ffi_str;
 
 use sdv_status_rs::{SdvResult, SdvStatus};
 
-use crate::ffi::ASDV_UnitIdentifier;
 use crate::ServiceIdentity;
+use crate::ffi::ASDV_UnitIdentifier;
 
 /// Defines the Unit Identifier for the Service Unit.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct UnitIdentifier {
     service_identity: ServiceIdentity,
     unit_name: String,
