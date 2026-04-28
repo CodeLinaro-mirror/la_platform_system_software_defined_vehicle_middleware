@@ -136,6 +136,9 @@ where
     connector.set_verify(openssl::ssl::SslVerifyMode::PEER);
     security_data_setter.set_security_data(&mut connector)?;
     connector.set_alpn_protos(ALPN_H2_WIRE).unwrap();
+    // Don't check the certificate chain. There should be a leaf cert signed by known root CA.
+    // In other words the number of intermediate certs is 0.
+    connector.set_verify_depth(0);
     let connector = connector.build();
 
     let ssl = openssl::ssl::Ssl::new(&connector.into_context()).unwrap();
@@ -177,11 +180,12 @@ where
         log::warn!("Could not set security data: {e}");
         std::io::Error::new(std::io::ErrorKind::InvalidData, "Could not set security data")
     })?;
-
     acceptor.set_alpn_select_callback(|_ssl, alpn| {
         select_next_proto(ALPN_H2_WIRE, alpn).ok_or(AlpnError::NOACK)
     });
-
+    // Don't check the certificate chain. There should be a leaf cert signed by known root CA.
+    // In other words the number of intermediate certs is 0.
+    acceptor.set_verify_depth(0);
     let acceptor = acceptor.build();
 
     let ssl = openssl::ssl::Ssl::new(&acceptor.into_context()).unwrap();
@@ -543,6 +547,351 @@ mod tests {
             client_handle_result.err()
         );
 
+        server_handle.await.unwrap();
+    }
+
+    fn build_root_certificate_with_intermediate_capabilities(
+        root_ca_private_key: &PKey<Private>,
+        subject_name: &str,
+    ) -> X509 {
+        use crypto_rpc::cert::{
+            add_identity_as_subject_alt_name, public_from_private, set_cert_sign_key_usage,
+            set_indefinite_validity_period, set_issuer_and_subject, set_subject_public_key, set_v3,
+            sign_certificate, to_base32_x509_common_name,
+        };
+        let issuer = to_base32_x509_common_name(subject_name).unwrap();
+        let subject = &issuer;
+        let root_ca_public_key = public_from_private(root_ca_private_key).unwrap();
+
+        openssl::x509::X509Builder::new()
+            .context("Failed creating an X509 cert_builder")
+            .and_then(set_v3)
+            .and_then(set_cert_sign_key_usage)
+            .and_then(set_indefinite_validity_period)
+            .and_then(|cert_builder| set_subject_public_key(cert_builder, &root_ca_public_key))
+            .and_then(|cert_builder| set_issuer_and_subject(cert_builder, &issuer, subject))
+            .and_then(|cert_builder| {
+                add_identity_as_subject_alt_name(
+                    cert_builder,
+                    subject_name,
+                    /*No issuer for root cert*/ None,
+                )
+            })
+            .map(|mut cert_builder| {
+                let root_ctx = cert_builder.x509v3_context(None, None);
+                let root_subject_key_id =
+                    openssl::x509::extension::SubjectKeyIdentifier::new().build(&root_ctx).unwrap();
+                cert_builder.append_extension(root_subject_key_id).unwrap();
+                cert_builder
+            })
+            .and_then(|cert_builder| sign_certificate(cert_builder, root_ca_private_key))
+            .unwrap()
+            .build()
+    }
+
+    fn build_intermediate_certificate(
+        root_ca_cert: &X509,
+        root_ca_private_key: &PKey<Private>,
+        inter_public_key: &openssl::pkey::PKey<openssl::pkey::Public>,
+        inter_subject: &str,
+    ) -> X509 {
+        use crypto_rpc::cert::{
+            add_identity_as_subject_alt_name, set_cert_sign_key_usage,
+            set_indefinite_validity_period, set_issuer_and_subject, set_subject_public_key, set_v3,
+            sign_certificate, to_base32_x509_common_name,
+        };
+        let inter_issuer = root_ca_cert.subject_name();
+        let inter_subject = to_base32_x509_common_name(inter_subject).unwrap();
+
+        openssl::x509::X509Builder::new()
+            .context("Failed creating an X509 cert_builder")
+            .and_then(set_v3)
+            .map(|mut cert_builder| {
+                let bn = openssl::bn::BigNum::from_u32(2).unwrap();
+                let serial_number = openssl::asn1::Asn1Integer::from_bn(&bn).unwrap();
+                cert_builder.set_serial_number(&serial_number).unwrap();
+                cert_builder
+            })
+            .and_then(|cert_builder| set_subject_public_key(cert_builder, inter_public_key))
+            .and_then(|cert_builder| {
+                set_issuer_and_subject(cert_builder, inter_issuer, &inter_subject)
+            })
+            .and_then(set_cert_sign_key_usage)
+            .map(|mut cert_builder| {
+                let basic_constraints =
+                    openssl::x509::extension::BasicConstraints::new().ca().build().unwrap();
+                cert_builder.append_extension(basic_constraints).unwrap();
+
+                // Add Authority and Subject key Identifiers
+                let ctx = cert_builder.x509v3_context(Some(root_ca_cert), None);
+
+                let subject_key_id =
+                    openssl::x509::extension::SubjectKeyIdentifier::new().build(&ctx).unwrap();
+                let authority_key_id = openssl::x509::extension::AuthorityKeyIdentifier::new()
+                    .keyid(true)
+                    .build(&ctx)
+                    .unwrap();
+
+                cert_builder.append_extension(subject_key_id).unwrap();
+                cert_builder.append_extension(authority_key_id).unwrap();
+
+                cert_builder
+            })
+            .and_then(set_indefinite_validity_period)
+            .and_then(|cert_builder| {
+                add_identity_as_subject_alt_name(cert_builder, "vm", Some(root_ca_cert))
+            })
+            .and_then(|cert_builder| sign_certificate(cert_builder, root_ca_private_key))
+            .unwrap()
+            .build()
+    }
+
+    fn build_leaf_certificate_with_intermediate_cert(
+        issuer_private_key: &PKey<Private>,
+        issuer_certificate: &X509,
+        subject_public_key: &openssl::pkey::PKey<openssl::pkey::Public>,
+        subject_name: &str,
+    ) -> anyhow::Result<X509> {
+        use crypto_rpc::cert::{
+            add_identity_as_subject_alt_name, set_digital_signature_key_usage,
+            set_indefinite_validity_period, set_issuer_and_subject, set_subject_public_key, set_v3,
+            sign_certificate, to_base32_x509_common_name,
+        };
+
+        let issuer = issuer_certificate.subject_name();
+        // TODO: Check if we need subject at all (b/381406776).
+        let subject = to_base32_x509_common_name("FakeSubjectName")?;
+
+        Ok(openssl::x509::X509Builder::new()
+            .context("Failed creating an X509 cert_builder")
+            .and_then(set_v3)
+            .and_then(|mut cert_builder| {
+                let bn = openssl::bn::BigNum::from_u32(3)?;
+                let serial_number = openssl::asn1::Asn1Integer::from_bn(&bn)?;
+                cert_builder.set_serial_number(&serial_number)?;
+                Ok(cert_builder)
+            })
+            .and_then(set_digital_signature_key_usage)
+            .and_then(set_indefinite_validity_period)
+            .and_then(|cert_builder| set_subject_public_key(cert_builder, subject_public_key))
+            .and_then(|cert_builder| set_issuer_and_subject(cert_builder, issuer, &subject))
+            .and_then(|mut builder| {
+                // Add Authority Key Identifier to link to intermediate
+                let ctx = builder.x509v3_context(Some(issuer_certificate), None);
+                let authority_key_id = openssl::x509::extension::AuthorityKeyIdentifier::new()
+                    .keyid(true)
+                    .build(&ctx)?;
+                builder.append_extension(authority_key_id)?;
+                Ok(builder)
+            })
+            .and_then(|cert_builder| {
+                add_identity_as_subject_alt_name(
+                    cert_builder,
+                    subject_name,
+                    Some(issuer_certificate),
+                )
+            })
+            .and_then(|cert_builder| sign_certificate(cert_builder, issuer_private_key))?
+            .build())
+    }
+
+    // Check that if client has intermediate certificate, then it is rejected by server.
+    #[tokio::test]
+    async fn test_client_interm_cert_chain_rejected_by_server() {
+        use crypto_rpc::cert::public_from_private;
+
+        let server_fqin_str = "vm:com.google.sdv.tls.server.interm.certs.TlsTest/default";
+        let client_fqin_str = "vm:com.google.sdv.tls.client.interm.certs.TlsTest/default";
+
+        // Root CA
+        let root_ca_private_key = PKey::from_ec_key(build_ec_private_key().unwrap()).unwrap();
+        let root_ca_cert =
+            build_root_certificate_with_intermediate_capabilities(&root_ca_private_key, "vm");
+        let all_ca_certs = vec![root_ca_cert.clone()];
+
+        // Client cert signed by intermediate CA
+        let client_tls_setter = {
+            let inter_private_key = {
+                let ec_group =
+                    openssl::ec::EcGroup::from_curve_name(openssl::nid::Nid::X9_62_PRIME256V1)
+                        .unwrap();
+                let inter_ec_key = openssl::ec::EcKey::generate(&ec_group).unwrap();
+                PKey::from_ec_key(inter_ec_key).unwrap()
+            };
+            let inter_public_key = public_from_private(&inter_private_key).unwrap();
+            let inter_cert = build_intermediate_certificate(
+                &root_ca_cert,
+                &root_ca_private_key,
+                &inter_public_key,
+                "vm",
+            );
+
+            let client_private_key: PKey<Private> =
+                build_ec_private_key().unwrap().try_into().unwrap();
+            let client_public_key = public_from_private(&client_private_key).unwrap();
+            let client_cert = build_leaf_certificate_with_intermediate_cert(
+                &inter_private_key,
+                &inter_cert,
+                &client_public_key,
+                client_fqin_str,
+            )
+            .unwrap();
+            TestSecurityDataSetter {
+                all_root_certs: all_ca_certs.clone(),
+                my_cert_chain: vec![client_cert.clone(), inter_cert.clone()],
+                my_private_key: client_private_key,
+            }
+        };
+
+        let server_tls_setter = {
+            let server_private_key: PKey<Private> =
+                build_ec_private_key().unwrap().try_into().unwrap();
+            let server_public_key = public_from_private(&server_private_key).unwrap();
+            let server_cert = build_leaf_certificate(
+                &root_ca_private_key,
+                &root_ca_cert,
+                &server_public_key,
+                server_fqin_str,
+            )
+            .unwrap();
+
+            TestSecurityDataSetter {
+                all_root_certs: all_ca_certs.clone(),
+                my_cert_chain: vec![server_cert.clone()],
+                my_private_key: server_private_key,
+            }
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_handle = tokio::spawn(async move {
+            match listener.accept().await {
+                Ok((stream, _)) => {
+                    // Server shouldn't accept a client with intermediate cert in the cert chain.
+                    tokio::spawn(async move {
+                        log::info!("Accepted connection from: {:?}", stream.peer_addr());
+                        let stream_result =
+                            init_ssl_stream_server_with_data_setter(stream, &server_tls_setter)
+                                .await;
+                        assert!(stream_result.is_err(), "Server connection should have failed");
+                        assert!(stream_result
+                            .unwrap_err()
+                            .to_string()
+                            .contains("CERTIFICATE_VERIFY_FAILED"));
+                    })
+                    .await
+                    .unwrap();
+                }
+                Err(e) => {
+                    println!("Error accepting connection: {e}");
+                }
+            }
+        });
+
+        // There are no assumptions on client behavior.
+        let stream = TcpStream::connect(addr).await.unwrap();
+        let _ = init_ssl_stream_client_with_data_setter(stream, &client_tls_setter).await;
+
+        server_handle.await.unwrap();
+    }
+
+    // Check that if server has intermediate certificate, then it is rejected by client.
+    #[tokio::test]
+    async fn test_servers_interm_cert_chain_rejected_by_client() {
+        use crypto_rpc::cert::public_from_private;
+
+        let server_fqin_str = "vm:com.google.sdv.tls.server.interm.certs.TlsTest/default";
+        let client_fqin_str = "vm:com.google.sdv.tls.client.interm.certs.TlsTest/default";
+
+        // Root CA
+        let root_ca_private_key = PKey::from_ec_key(build_ec_private_key().unwrap()).unwrap();
+        let root_ca_cert =
+            build_root_certificate_with_intermediate_capabilities(&root_ca_private_key, "vm");
+        let all_ca_certs = vec![root_ca_cert.clone()];
+
+        // Server with a cert signed by intermediate CA
+        let server_tls_setter = {
+            let inter_private_key = {
+                let ec_group =
+                    openssl::ec::EcGroup::from_curve_name(openssl::nid::Nid::X9_62_PRIME256V1)
+                        .unwrap();
+                let inter_ec_key = openssl::ec::EcKey::generate(&ec_group).unwrap();
+                PKey::from_ec_key(inter_ec_key).unwrap()
+            };
+            let inter_public_key = public_from_private(&inter_private_key).unwrap();
+            let inter_cert = build_intermediate_certificate(
+                &root_ca_cert,
+                &root_ca_private_key,
+                &inter_public_key,
+                "vm",
+            );
+
+            let server_private_key: PKey<Private> =
+                build_ec_private_key().unwrap().try_into().unwrap();
+            let server_public_key = public_from_private(&server_private_key).unwrap();
+            let server_cert = build_leaf_certificate_with_intermediate_cert(
+                &inter_private_key,
+                &inter_cert,
+                &server_public_key,
+                server_fqin_str,
+            )
+            .unwrap();
+
+            TestSecurityDataSetter {
+                all_root_certs: all_ca_certs.clone(),
+                my_cert_chain: vec![server_cert.clone(), inter_cert.clone()],
+                my_private_key: server_private_key,
+            }
+        };
+
+        let client_tls_setter = {
+            let client_private_key: PKey<Private> =
+                build_ec_private_key().unwrap().try_into().unwrap();
+            let client_public_key = public_from_private(&client_private_key).unwrap();
+            let client_cert = build_leaf_certificate(
+                &root_ca_private_key,
+                &root_ca_cert,
+                &client_public_key,
+                client_fqin_str,
+            )
+            .unwrap();
+
+            TestSecurityDataSetter {
+                all_root_certs: all_ca_certs.clone(),
+                my_cert_chain: vec![client_cert.clone()],
+                my_private_key: client_private_key,
+            }
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server_handle = tokio::spawn(async move {
+            // There are no assumptions on server behavior in this test.
+            match listener.accept().await {
+                Ok((stream, _)) => {
+                    tokio::spawn(async move {
+                        log::info!("Accepted connection from: {:?}", stream.peer_addr());
+                        let _ = init_ssl_stream_server_with_data_setter(stream, &server_tls_setter)
+                            .await;
+                    })
+                    .await
+                    .unwrap();
+                }
+                Err(e) => {
+                    println!("Error accepting connection: {e}");
+                }
+            }
+        });
+
+        // The client connection should fail because the server provides an intermediate cert
+        // in its certificate chain.
+        let stream = TcpStream::connect(addr).await.unwrap();
+        let stream_result =
+            init_ssl_stream_client_with_data_setter(stream, &client_tls_setter).await;
+
+        assert!(stream_result.is_err(), "Client connection should have failed");
+        assert!(stream_result.unwrap_err().to_string().contains("CERTIFICATE_VERIFY_FAILED"));
         server_handle.await.unwrap();
     }
 }
