@@ -133,10 +133,24 @@ impl fmt::Display for TypeName {
     }
 }
 
+impl TryFrom<&str> for TypeName {
+    type Error = SdvStatus;
+
+    fn try_from(fqn: &str) -> SdvResult<Self> {
+        Self::from_fqn(fqn)
+    }
+}
+
 impl TypeName {
     /// returns a Builder for TypeName
     pub fn builder() -> TypeNameBuilder {
         TypeNameBuilder::default()
+    }
+    /// Creates a TypeName from a fully qualified name (e.g. "sdv.sample.Pressure").
+    /// If no dot is present, the package name is empty.
+    pub fn from_fqn(fqn: &str) -> SdvResult<Self> {
+        let (package, name) = fqn.rsplit_once('.').unwrap_or(("", fqn));
+        Self::builder().package_name(package).type_name(name).build()
     }
     /// package name
     pub fn get_package_name(&self) -> &str {
@@ -287,12 +301,19 @@ impl PublisherAttributesBuilder {
         };
         // LINT.ThenChange(software_defined_vehicle/vsidl/language/src/visitors/convert_channel_to_topic.rs:set_multipub_topic)
 
-        Ok(PublisherAttributes {
-            publication_name: self.publication_name,
-            type_name,
-            topic_name,
-            metadata: self.metadata,
-        })
+        let publication_name = if self.publication_name.is_empty() {
+            // To remain backward-compatible with previous versions, where publication name was used for discovery,
+            // set publication name to the expected format.
+            crate::format_to_kebab_case(
+                type_name.get_package_name(),
+                type_name.get_type_name(),
+                &topic_name,
+            )
+        } else {
+            self.publication_name
+        };
+
+        Ok(PublisherAttributes { publication_name, type_name, topic_name, metadata: self.metadata })
     }
 }
 /// PublisherMetadata
@@ -402,8 +423,16 @@ pub struct SubscribeOptions {
     /// size of message queue (history-only)
     message_count: u32,
     /// optional VM name to look for, applies to observer, subscriber, history, instant reader
+    #[deprecated(
+        since = "2.0.0",
+        note = "`vm_name` has no effect in SOA architectures. Use `topic` instead."
+    )]
     vm_name: String,
     /// optional service bundle instance name to look for, applies to observer, subscriber, history, instant reader
+    #[deprecated(
+        since = "2.0.0",
+        note = "`instance_name` has no effect in SOA architectures. Use `topic` instead."
+    )]
     instance_name: String,
 }
 
@@ -424,11 +453,21 @@ impl SubscribeOptions {
     pub fn get_message_count(&self) -> u32 {
         self.message_count
     }
+
     /// name of the virtual machine
+    #[deprecated(
+        since = "2.0.0",
+        note = "`vm_name` has no effect in SOA architectures. Use `topic` instead."
+    )]
     pub fn get_vm_name(&self) -> &str {
         &self.vm_name
     }
+
     /// name of the specific service bundle instance
+    #[deprecated(
+        since = "2.0.0",
+        note = "`instance_name` has no effect in SOA architectures. Use `topic` instead."
+    )]
     pub fn get_instance_name(&self) -> &str {
         &self.instance_name
     }
@@ -439,7 +478,15 @@ pub struct SubscribeOptionsBuilder {
     read_on_subscribe: bool,
     min_interval: Duration,
     message_count: u32,
+    #[deprecated(
+        since = "2.0.0",
+        note = "`vm_name` has no effect in SOA architectures. Use `topic` instead."
+    )]
     vm_name: String,
+    #[deprecated(
+        since = "2.0.0",
+        note = "`instance_name` has no effect in SOA architectures. Use `topic` instead."
+    )]
     instance_name: String,
 }
 
@@ -460,11 +507,19 @@ impl SubscribeOptionsBuilder {
         self
     }
     /// set vm name
+    #[deprecated(
+        since = "2.0.0",
+        note = "`vm_name` has no effect in SOA architectures. Use `topic` instead."
+    )]
     pub fn vm_name(mut self, vm_name: impl Into<String>) -> Self {
         self.vm_name = vm_name.into();
         self
     }
     /// set instance name
+    #[deprecated(
+        since = "2.0.0",
+        note = "`instance_name` has no effect in SOA architectures. Use `topic` instead."
+    )]
     pub fn instance_name(mut self, instance_name: impl Into<String>) -> Self {
         self.instance_name = instance_name.into();
         self
@@ -794,6 +849,37 @@ mod test {
     }
 
     #[test]
+    fn test_type_name_from_fqn() {
+        let fqn = "sdv.sample.Pressure";
+        let result = TypeName::from_fqn(fqn);
+        assert!(result.is_ok());
+        let type_name = result.unwrap();
+        assert_eq!(type_name.get_package_name(), "sdv.sample");
+        assert_eq!(type_name.get_type_name(), "Pressure");
+
+        let fqn_no_dot = "Pressure";
+        let result = TypeName::from_fqn(fqn_no_dot);
+        assert!(result.is_ok());
+        let type_name = result.unwrap();
+        assert_eq!(type_name.get_package_name(), "");
+        assert_eq!(type_name.get_type_name(), "Pressure");
+
+        let fqn_multiple_dots = "a.b.c.D";
+        let result = TypeName::from_fqn(fqn_multiple_dots);
+        assert!(result.is_ok());
+        let type_name = result.unwrap();
+        assert_eq!(type_name.get_package_name(), "a.b.c");
+        assert_eq!(type_name.get_type_name(), "D");
+
+        // Test TryFrom
+        let try_result: SdvResult<TypeName> = fqn.try_into();
+        assert!(try_result.is_ok());
+        let type_name = try_result.unwrap();
+        assert_eq!(type_name.get_package_name(), "sdv.sample");
+        assert_eq!(type_name.get_type_name(), "Pressure");
+    }
+
+    #[test]
     fn test_publisher_attributes_builder_ok() {
         let publication_name = "some-service-unit";
         let package_name = "rand.pgk.name";
@@ -853,6 +939,35 @@ mod test {
         // com.android.test -> com-android-test, TestMessage -> test-message, suffix -> unique
         // combined: com-android-test-test-message-unique
         assert_eq!(publisher_attributes.get_topic_name(), "com-android-test-test-message-unique");
+    }
+
+    #[test]
+    fn test_publisher_attributes_builder_empty_publication_name() {
+        let package_name = "com.android.test";
+        let type_name_str = "TestMessage";
+        let type_name = TypeName::builder()
+            .package_name(package_name)
+            .type_name(type_name_str)
+            .build()
+            .unwrap();
+        let topic_name = "test-topic";
+        let metadata = PublisherMetadata::builder().build().unwrap();
+
+        // Publication name is empty, so it should be generated
+        let result = PublisherAttributes::builder()
+            .type_name(type_name)
+            .topic_name(topic_name)
+            .metadata(metadata)
+            .build();
+
+        assert!(result.is_ok());
+        let publisher_attributes = result.unwrap();
+        // com.android.test -> com-android-test, TestMessage -> test-message, topic_name -> test-topic
+        // combined: com-android-test-test-message-test-topic
+        assert_eq!(
+            publisher_attributes.get_publication_name(),
+            "com-android-test-test-message-test-topic"
+        );
     }
 
     #[test]
