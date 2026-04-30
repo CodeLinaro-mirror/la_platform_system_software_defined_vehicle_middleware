@@ -622,3 +622,209 @@ async fn test_client_early_creation() {
         handle.await.unwrap();
     }
 }
+
+#[tokio::test]
+async fn test_client_server_cancellation_on_disconnect() {
+    use std::sync::Arc;
+    use tokio::time::Duration;
+
+    let fqin = get_randomized_fqin("com.android.sdv.rpc.TestCancellation");
+    let context = ContextRef::create(fqin.clone());
+
+    let f = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)); // check that the processing body is reached at all
+    let flag = f.clone();
+
+    // Server method that takes a long time
+    let callback: UnaryRpcMethod = Arc::new(move |_caller_fqin, _data| {
+        Box::pin({
+            let flag = flag.clone();
+            async move {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                unreachable!("This line should never be reached if the client is cancelled");
+                #[allow(unreachable_code)]
+                Ok(vec![])
+            }
+        })
+    });
+
+    let method_name = "LongCall";
+    let methods_map: std::collections::HashMap<String, RpcMethod> =
+        [(method_name.to_string(), RpcMethod::Unary(callback))].iter().cloned().collect();
+
+    let server = start_server(context, methods_map).await;
+
+    tokio::select! {
+        _ = async {
+            let client = create_client(context).await;
+            let method_name = "LongCall";
+            let request = b"ping";
+            let _ = client.unary_call(method_name, request).await;
+            unreachable!("This line should never be reached if the client is cancelled");
+        } => {
+            println!("Call completed within 100ms");
+        }
+
+        // The timeout branch
+        _ = tokio::time::sleep(Duration::from_millis(100)) => {
+            println!("Operation timed out after 100ms");
+        }
+    }
+
+    // Wait for the server to process the request.
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    drop(server);
+
+    assert!(f.load(std::sync::atomic::Ordering::SeqCst), "Assertion failed: flag was not set!");
+}
+
+use futures::Future;
+struct DelayedStream {
+    flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    sleep: std::pin::Pin<Box<tokio::time::Sleep>>,
+}
+
+impl futures::stream::Stream for DelayedStream {
+    type Item = Result<Vec<u8>, sdv_status_rs::SdvStatus>;
+
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        self.flag.store(true, std::sync::atomic::Ordering::SeqCst);
+
+        // Poll the sleep future
+        match self.sleep.as_mut().poll(cx) {
+            std::task::Poll::Ready(_) => {
+                // If the sleep completes, it means we were NOT cancelled
+                unreachable!("This line should never be reached if the client is cancelled");
+            }
+            std::task::Poll::Pending => std::task::Poll::Pending,
+        }
+    }
+}
+
+#[tokio::test]
+async fn test_client_server_cancellation_on_disconnect_streaming() {
+    use std::sync::Arc;
+    use tokio::time::Duration;
+
+    let fqin = get_randomized_fqin("com.android.sdv.rpc.TestCancellationStreaming");
+    let context = ContextRef::create(fqin.clone());
+
+    let f = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = f.clone();
+
+    let handler: ServerStreamingRpcMethod = Arc::new(move |_caller_fqin, _req| {
+        let flag = flag.clone();
+        Box::pin(async move {
+            let stream =
+                DelayedStream { flag, sleep: Box::pin(tokio::time::sleep(Duration::from_secs(3))) };
+            Ok(Box::pin(stream)
+                as std::pin::Pin<
+                    Box<
+                        dyn futures::stream::Stream<
+                                Item = Result<Vec<u8>, sdv_status_rs::SdvStatus>,
+                            > + Send,
+                    >,
+                >)
+        })
+    });
+
+    let method_name = "StreamLongCall";
+    let methods_map = std::collections::HashMap::from([(
+        method_name.to_string(),
+        RpcMethod::ServerStreaming(handler),
+    )]);
+
+    let server = start_server(context, methods_map).await;
+
+    tokio::select! {
+        _ = async {
+            let client = create_client(context).await;
+            let method_name = "StreamLongCall";
+            let response = client.server_streaming_call(method_name, &[]).await;
+            let mut stream = response.unwrap();
+            // Read the first message
+            let _item = stream.next().await;
+            unreachable!("This line should never be reached if the client is cancelled");
+        } => {
+            println!("Call completed within 100ms");
+        }
+
+        // The timeout branch
+        _ = tokio::time::sleep(Duration::from_millis(100)) => {
+            println!("Operation timed out after 100ms");
+        }
+    }
+
+    // Wait for the server to process the request.
+    tokio::time::sleep(Duration::from_secs(5)).await;
+
+    // Verify that the server started processing requests
+    assert!(f.load(std::sync::atomic::Ordering::SeqCst), "Assertion failed: flag was not set!");
+
+    drop(server);
+}
+
+#[tokio::test]
+async fn test_client_streaming_cancellation_on_disconnect() {
+    use std::sync::Arc;
+    use tokio::time::Duration;
+
+    let fqin = get_randomized_fqin("com.android.sdv.rpc.TestClientStreamingCancellation");
+    let context = ContextRef::create(fqin.clone());
+
+    let f = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)); // check that the processing body is reached at all
+    let flag = f.clone();
+
+    // Server method that takes a long time
+    let callback: ClientStreamingRpcMethod = Arc::new(move |_caller_fqin, _request| {
+        Box::pin({
+            let flag = flag.clone();
+            async move {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                unreachable!("This line should never be reached if the client is cancelled");
+                #[allow(unreachable_code)]
+                Ok(vec![])
+            }
+        })
+    });
+
+    let method_name = "CountHello";
+    let methods_map: HashMap<String, RpcMethod> =
+        [(method_name.to_string(), RpcMethod::ClientStreaming(callback))].iter().cloned().collect();
+
+    let server = start_server(context, methods_map).await;
+
+    tokio::select! {
+        _ = async {
+            let client = create_client(context).await;
+            let method_name = "CountHello";
+            let stream = futures::stream::once(async { vec![1u8, 2u8, 3u8] })
+                .chain(futures::stream::pending());
+            let request_stream = Box::pin(stream)
+                as Pin<Box<dyn futures::stream::Stream<Item = Vec<u8>> + Send>>;
+            let _ = client.client_streaming_call(method_name, request_stream).await;
+            unreachable!("This line should never be reached if the client is cancelled");
+        } => {
+            println!("Call completed within 100ms");
+        }
+
+        // The timeout branch
+        _ = tokio::time::sleep(Duration::from_millis(100)) => {
+            println!("Operation timed out after 100ms");
+        }
+    }
+
+    // Wait for the server to process the request.
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    drop(server);
+
+    assert!(f.load(std::sync::atomic::Ordering::SeqCst), "Assertion failed: flag was not set!");
+}
