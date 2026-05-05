@@ -19,7 +19,6 @@
 use crate::SubscribeOptions;
 use async_trait::async_trait;
 use futures::stream::Stream;
-use mockall::automock;
 use sdv_status_rs::SdvResult;
 use std::pin::Pin;
 
@@ -29,7 +28,7 @@ pub type ByteBuffersStream = Pin<Box<dyn Stream<Item = SdvResult<(u32, Vec<u8>)>
 /// A Publish trait object is a producer-side endpoint to a publication (message queue).
 ///
 /// Intented to be implemented as part of the MW library code. Is not exposed to the user.
-#[automock]
+#[cfg_attr(test, mockall::automock)]
 pub trait Publish: Send {
     /// Publishes an array of messages
     ///
@@ -75,7 +74,7 @@ pub trait Publication: Send + Sync {
 /// Represents a consumer-side endpoint to a publication, which enables polling message.
 ///
 /// Intented to be implemented as part of the MW library code. Is not exposed to the user.
-#[automock]
+#[cfg_attr(test, mockall::automock)]
 pub trait Subscribe: Send {
     /// Returns a vector of messages from the publication queue.
     ///
@@ -107,7 +106,7 @@ pub trait Subscribe: Send {
 /// Represents a consumer-side message cache for a publication.
 ///
 /// Intented to be implemented as part of the MW library code. Is not exposed to the user.
-#[automock]
+#[cfg_attr(test, mockall::automock)]
 pub trait ReadHistory: Send {
     /// Returns a vector of messages from the subscriber cache.
     ///
@@ -120,7 +119,7 @@ pub trait ReadHistory: Send {
 /// Represents a handle to a publication, which enables reading directly from the publication.
 ///
 /// Intented to be implemented as part of the MW library code. Is not exposed to the user.
-#[automock]
+#[cfg_attr(test, mockall::automock)]
 #[async_trait]
 pub trait InstantRead: Send + Sync {
     /// Returns the latest message from a publication if there is one, independent of a subscription.

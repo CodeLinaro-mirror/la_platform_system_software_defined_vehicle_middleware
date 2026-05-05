@@ -22,9 +22,6 @@ rust_defaults {
         "sdv@rust_defaults",
         "sdv_tracing_instrument@rust_defaults",
     ],
-    srcs: [
-        "src/lib.rs",
-    ],
     rustlibs: [
         "libfutures",
         "liblog_rust",
@@ -32,7 +29,6 @@ rust_defaults {
         "libsdv_status_rs",
         "libsdv_comms_rs",
         "libsdv_proto_reflection_rs",
-        "libmockall",
     ],
     proc_macros: [
         "libasync_trait",
@@ -45,15 +41,36 @@ rust_defaults {
     ],
 }
 
+// Used on device.
 rust_library {
     name: "libsdv_mw_rs_comms",
     crate_name: "sdv_mw_rs_comms",
+    srcs: [
+        "src/lib.rs",
+    ],
     defaults: ["sdvmw_rs_mw_defaults"],
     min_sdk_version: "35",
 }
 
+// Used by tests, with mock implementations of the traits.
+rust_library {
+    name: "libsdv_mw_rs_comms_mocks",
+    crate_name: "sdv_mw_rs_comms_mocks",
+    srcs: [
+        "src/lib_mocks.rs",
+    ],
+    defaults: ["sdvmw_rs_mw_defaults"],
+    rustlibs: [
+        "libmockall",
+        "libsdv_mw_rs_comms",
+    ],
+}
+
 rust_test {
     name: "sdv_core_middleware_unit_middleware_generic_comms_test",
+    srcs: [
+        "src/lib.rs",
+    ],
     defaults: ["sdvmw_rs_mw_defaults"],
     test_suites: [
         "automotive-sdv-tests",
@@ -65,6 +82,7 @@ rust_test {
     test_config_template: ":sdv_authz_enforcement_flag_disabled_config_template",
     rustlibs: [
         "libgoogletest_rust",
+        "libmockall",
         "libtokio",
     ],
     ld_flags: ["-Wl,--no-as-needed"],
