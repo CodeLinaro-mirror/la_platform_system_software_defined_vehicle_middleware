@@ -33,6 +33,7 @@ rust_defaults {
         "libsdv_comms_rs",
         "libsdv_proto_reflection_rs",
         "libmockall",
+        "libsdv_proto_utils",
     ],
     proc_macros: [
         "libasync_trait",
@@ -50,4 +51,17 @@ rust_library {
     crate_name: "sdv_mw_clientlib",
     defaults: ["sdv_mw_clientlib_defaults"],
     min_sdk_version: "35",
+}
+
+rust_test {
+    name: "libsdv_mw_clientlib_test",
+    crate_name: "sdv_mw_clientlib_test",
+    defaults: ["sdv_mw_clientlib_defaults"],
+    test_suites: ["general-tests"],
+    auto_gen_config: true,
+    rustlibs: [
+        "libsdv_mw_commstests_protos",
+        "libsdv_mw_local_comms",
+        "libtokio",
+    ],
 }

@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use sdv_authz::SingleVmAclPolicyProvider;
+use crate::authz::MeshAclPolicyProvider;
+
 use sdv_sd_mesh_api::identity::ServiceUnitIdentifier;
 use sdv_sd_mesh_api::sdv_sd_mesh::{
     peer_local_service_units_event::Event::{AddServiceUnit, RemoveByIdentity, RemoveServiceUnit},
@@ -23,12 +24,15 @@ use sdv_sd_mesh_api::sdv_sd_mesh::{
 };
 use sdv_sd_mesh_api::sdv_sd_mesh_grpc::{create_mesh_manager, MeshManager};
 
-use crate::authz::proto::to_peer_local_acls_proto;
+use crate::authz::proto::{from_peer_local_acls_proto, to_peer_local_acls_proto};
 use crate::ca::service::RootCertCommand;
 use crate::kv::{ServiceRegistry, ServiceUnitEvent};
 use crate::mesh::aidl_to_proto::ToProto;
 use crate::mesh::credentials_checker::CredentialsChecker;
 use crate::mesh::custom_verifier::make_server_credentials;
+use crate::mesh::sd_certificate_claims::SdCertificateClaims;
+use sdv_comms_id::names::VmName;
+use std::str::FromStr;
 
 use crate::power_state::SimplePowerState;
 
@@ -36,8 +40,6 @@ use crate::mesh::VvmConfig;
 use crypto_rpc::cert::base32_x509_common_name_to_string;
 use std::ops::Mul;
 use std::sync::Arc;
-
-use sdv_authz_local_vm_acl_policy_provider_factory::create_local_vm_acl_policy_provider;
 
 use futures::{stream, SinkExt, StreamExt};
 use futures_util::future::{FutureExt as _, TryFutureExt as _};
@@ -49,8 +51,8 @@ use openssl::{
 };
 
 use grpcio::{
-    ChannelBuilder, Environment, RpcContext, RpcStatus, RpcStatusCode, ServerCredentials,
-    ServerStreamingSink, UnarySink, WriteFlags,
+    AuthContext, ChannelBuilder, Environment, RpcContext, RpcStatus, RpcStatusCode,
+    ServerCredentials, ServerStreamingSink, UnarySink, WriteFlags,
 };
 
 use async_trait::async_trait;
@@ -172,25 +174,26 @@ impl LockedMesh {
 
     pub fn exchange_root_certs(
         &self,
+        ctx: &RpcContext,
         request: ExchangeRootCertsRequest,
     ) -> anyhow::Result<ExchangeRootCertsResponse, RpcStatus> {
         let ExchangeRootCertsRequest { root_cert, special_fields: _ } = request;
 
-        let vm_name = match get_root_cert_vm_name(root_cert.as_slice()) {
-            Ok(vm_name) => vm_name,
-            Err(error) => {
-                error!("Failed to get VM name from the received PEM-econded root cert: {error}");
-                return Err(RpcStatus::new(RpcStatusCode::INVALID_ARGUMENT));
-            }
-        };
+        let vm_name = extract_vm_name_from_root_cert(root_cert.as_slice())?;
 
-        // TODO: b/409234160 - Check that vm_name matches the VM name used in the TLS authentication
-        //       Should be able to get this info from grpc_call_auth_context(ctx.call().call)
+        let peer_vm_name = extract_vm_name_from_rpc_context(ctx)?;
+        if peer_vm_name != vm_name {
+            error!(
+                "VM name mismatch: root cert is for '{vm_name}', but TLS identity is for \
+                '{peer_vm_name}'"
+            );
+            return Err(RpcStatus::new(RpcStatusCode::INVALID_ARGUMENT));
+        }
 
-        if let Err(err) = self
-            .ca_command_sender
-            .send(RootCertCommand::Add { vm_name: vm_name.clone(), root_cert: root_cert.clone() })
-        {
+        if let Err(err) = self.ca_command_sender.send(RootCertCommand::Add {
+            vm_name: vm_name.to_string(),
+            root_cert: root_cert.clone(),
+        }) {
             error!("Failed to send root cert through channel: {err}");
         }
 
@@ -220,7 +223,7 @@ impl LockedMesh {
         // TODO: b/409967811 - If we had only a single connection to synchronize data between two
         // SD agents (instead of the current two) we wouldn't need to do this.
         self.tokio_runtime.spawn(remove_vm_root_cert(
-            vm_name,
+            vm_name.to_string(),
             root_cert,
             self.grace_period_sleeper.clone(),
             self.ca_command_sender.clone(),
@@ -257,6 +260,7 @@ impl UnlockedMesh {
     }
     fn exchange_root_certs(
         &self,
+        _ctx: &RpcContext,
         _request: ExchangeRootCertsRequest,
     ) -> anyhow::Result<ExchangeRootCertsResponse, RpcStatus> {
         warn!("ExchangeRootCerts called on an unlocked mesh");
@@ -283,7 +287,7 @@ pub(crate) trait ServerFactory: Send {
 }
 
 struct ServerFactoryImpl {
-    local_vm_acl_policy_provider: Arc<dyn SingleVmAclPolicyProvider>,
+    mesh_acl_policy_provider: Arc<MeshAclPolicyProvider>,
     service_registry: Arc<ServiceRegistry>,
     vvm_config: Arc<VvmConfig>,
     mesh_mode: MeshMode,
@@ -326,7 +330,7 @@ impl ServerFactoryImpl {
         let socket_addr_str = self.vvm_config.own_cfg.addr.to_string();
 
         let mesh_manager_service = MeshManagerService::new(
-            self.local_vm_acl_policy_provider.clone(),
+            self.mesh_acl_policy_provider.clone(),
             self.service_registry.clone(),
             self.vvm_config.clone(),
             self.mesh_mode.clone(),
@@ -353,7 +357,7 @@ impl ServerFactoryImpl {
 
 #[derive(Clone)]
 struct MeshManagerService {
-    local_vm_acl_policy_provider: Arc<dyn SingleVmAclPolicyProvider>,
+    mesh_acl_policy_provider: Arc<MeshAclPolicyProvider>,
     service_registry: Arc<ServiceRegistry>,
     vvm_config: Arc<VvmConfig>,
     mesh_mode: MeshMode,
@@ -362,14 +366,14 @@ struct MeshManagerService {
 
 impl MeshManagerService {
     fn new(
-        local_vm_acl_policy_provider: Arc<dyn SingleVmAclPolicyProvider>,
+        mesh_acl_policy_provider: Arc<MeshAclPolicyProvider>,
         service_registry: Arc<ServiceRegistry>,
         vvm_config: Arc<VvmConfig>,
         mesh_mode: MeshMode,
         new_client_notifier: broadcast::Sender<()>,
     ) -> Self {
         MeshManagerService {
-            local_vm_acl_policy_provider,
+            mesh_acl_policy_provider,
             service_registry,
             vvm_config,
             mesh_mode,
@@ -379,6 +383,27 @@ impl MeshManagerService {
 
     fn notify_new_client(&mut self) {
         let _ = self.new_client_notifier.send(());
+    }
+
+    fn set_peer_acls(
+        &mut self,
+        ctx: &RpcContext,
+        req: GetPeerLocalAclsRequest,
+    ) -> Result<(), RpcStatus> {
+        let caller_vm = VmName::from_str(&req.vm_name)
+            .map_err(|_| RpcStatus::new(RpcStatusCode::INVALID_ARGUMENT))?;
+
+        let verified_caller_vm = match self.mesh_mode {
+            MeshMode::Locked(_) => extract_vm_name_from_rpc_context(ctx)?,
+            MeshMode::Unlocked(_) => caller_vm,
+        };
+
+        let caller_acls = from_peer_local_acls_proto(req.service_bundle_acl_policies)
+            .map_err(|_| RpcStatus::new(RpcStatusCode::INVALID_ARGUMENT))?;
+
+        self.mesh_acl_policy_provider
+            .set_remote_acl_policy_provider(verified_caller_vm, Box::new(caller_acls));
+        Ok(())
     }
 }
 
@@ -465,11 +490,32 @@ impl MeshManager for MeshManagerService {
     fn get_peer_local_acls(
         &mut self,
         ctx: RpcContext,
-        _req: GetPeerLocalAclsRequest,
+        req: GetPeerLocalAclsRequest,
         sink: UnarySink<GetPeerLocalAclsResponse>,
     ) {
-        let result = match to_peer_local_acls_proto(self.local_vm_acl_policy_provider.as_ref()) {
-            Ok(proto) => sink.success(proto),
+        if req.vm_name.is_empty() {
+            info!(
+                "Empty VM name argument provided for GetPeerLocalAcls RPC call. \
+                Peer is pre-SDV 2.0 VM."
+            )
+        } else {
+            // Set caller's VM ACLs from GetPeerLocalAclsRequest proto.
+            if let Err(err) = self.set_peer_acls(&ctx, req) {
+                error!("Failed to set peer ACLs: {err:?}");
+                ctx.spawn(
+                    sink.fail(RpcStatus::new(RpcStatusCode::INTERNAL))
+                        .map_err(move |e| error!("failed to reply: {e:?}"))
+                        .map(|_| ()),
+                );
+                return;
+            }
+        }
+
+        let result = match to_peer_local_acls_proto(self.mesh_acl_policy_provider.as_ref()) {
+            Ok(service_bundle_acl_policies) => sink.success(GetPeerLocalAclsResponse {
+                service_bundle_acl_policies,
+                ..Default::default()
+            }),
             Err(err) => {
                 error!("Failed to fetch local ACL policy to send over mesh: {err:?}");
                 sink.fail(RpcStatus::new(RpcStatusCode::INTERNAL))
@@ -506,8 +552,8 @@ impl MeshManager for MeshManagerService {
         sink: UnarySink<ExchangeRootCertsResponse>,
     ) {
         let result = match &self.mesh_mode {
-            MeshMode::Locked(locked) => locked.exchange_root_certs(req),
-            MeshMode::Unlocked(unlocked) => unlocked.exchange_root_certs(req),
+            MeshMode::Locked(locked) => locked.exchange_root_certs(&ctx, req),
+            MeshMode::Unlocked(unlocked) => unlocked.exchange_root_certs(&ctx, req),
         };
 
         match result {
@@ -534,6 +580,83 @@ fn get_root_cert_vm_name(root_cert_pem: &[u8]) -> anyhow::Result<String> {
     base32_x509_common_name_to_string(root_cert.subject_name())
 }
 
+fn extract_vm_name_from_root_cert(root_cert: &[u8]) -> Result<VmName, RpcStatus> {
+    let vm_name_str = match get_root_cert_vm_name(root_cert) {
+        Ok(vm_name) => vm_name,
+        Err(error) => {
+            error!("Failed to get VM name from the received PEM-encoded root cert: {error}");
+            return Err(RpcStatus::new(RpcStatusCode::INVALID_ARGUMENT));
+        }
+    };
+
+    match VmName::from_str(&vm_name_str) {
+        Ok(name) => Ok(name),
+        Err(error) => {
+            error!("Received VM name '{vm_name_str}' is not valid: {error}");
+            Err(RpcStatus::new(RpcStatusCode::INVALID_ARGUMENT))
+        }
+    }
+}
+
+fn get_vm_name_from_x509_pem(pem_cert: &str) -> Result<VmName, RpcStatus> {
+    match X509::from_pem(pem_cert.as_bytes()) {
+        Ok(cert) => match SdCertificateClaims::from_x509(&cert) {
+            Ok(claims) => Ok(claims.vm_name),
+            Err(e) => {
+                error!("Failed to parse SD claims from peer certificate: {e}");
+                Err(RpcStatus::new(RpcStatusCode::UNAUTHENTICATED))
+            }
+        },
+        Err(e) => {
+            error!("Failed to parse peer certificate from PEM: {e}");
+            Err(RpcStatus::new(RpcStatusCode::UNAUTHENTICATED))
+        }
+    }
+}
+
+/// Extracts the VM name from the peer's certificate stored in the gRPC authentication context.
+fn get_vm_name_from_auth_ctx(auth_ctx: &AuthContext) -> Result<VmName, RpcStatus> {
+    // TSI_X509_PEM_CERT_PROPERTY from ssl_transport_security.h
+    const X509_PEM_CERT_PROPERTY: &str = "x509_pem_cert";
+
+    // The underlying grpc_auth_context_property_iterator() function can return multiple properties
+    // with the same name, such as TSI_X509_SUBJECT_ALTERNATIVE_NAME_PEER_PROPERTY.  But
+    // TSI_X509_PEM_CERT_PROPERTY is added only once and it does not make sense to have multiple of
+    // those, given that there's only one leaf certificate.
+    for prop in auth_ctx.into_iter() {
+        if prop.name() == X509_PEM_CERT_PROPERTY {
+            if let Ok(pem_cert) = prop.value_str() {
+                return get_vm_name_from_x509_pem(pem_cert);
+            }
+        }
+    }
+    error!("Could not find valid {X509_PEM_CERT_PROPERTY} property in auth context");
+    Err(RpcStatus::new(RpcStatusCode::UNAUTHENTICATED))
+}
+
+/// Extracts the VM name from the peer's certificate stored in the gRPC authentication context.
+///
+/// The name of the SDV VM instance where the peer service discovery agent is running,
+/// which is the gRPC client that called this method.
+/// That name is stated in the gRPC client's certificate subject used in the DICE-based
+/// TLS authentication. See crate::mesh::credentials_checker::CredentialsChecker.
+fn extract_vm_name_from_rpc_context(ctx: &RpcContext) -> Result<VmName, RpcStatus> {
+    let auth_ctx = ctx.auth_context().ok_or_else(|| {
+        error!("No auth context available");
+        RpcStatus::new(RpcStatusCode::UNAUTHENTICATED)
+    })?;
+
+    // Extra check, given that it's not possible for a client to connect to the gRPC server in
+    // a locked-mesh configuration without authentication. Connections must be mutually
+    // authenticated TLS in a locked mesh.
+    if !auth_ctx.peer_is_authenticated() {
+        error!("Peer is not authenticated");
+        return Err(RpcStatus::new(RpcStatusCode::UNAUTHENTICATED));
+    }
+
+    get_vm_name_from_auth_ctx(&auth_ctx)
+}
+
 pub struct LockedMeshServiceControllerBuilder {
     pub service_registry: Arc<ServiceRegistry>,
     pub vvm_config: Arc<VvmConfig>,
@@ -546,12 +669,13 @@ pub struct LockedMeshServiceControllerBuilder {
     pub sd_priv: PKey<Private>,
     pub credentials_checker: CredentialsChecker,
     pub server_port_tx: watch::Sender<Option<u16>>,
+    pub mesh_acl_policy_provider: Arc<MeshAclPolicyProvider>,
 }
 
 impl LockedMeshServiceControllerBuilder {
     pub fn build(self) -> anyhow::Result<MeshServiceController> {
         let server_factory = Box::new(ServerFactoryImpl {
-            local_vm_acl_policy_provider: create_local_vm_acl_policy_provider()?,
+            mesh_acl_policy_provider: self.mesh_acl_policy_provider,
             service_registry: self.service_registry,
             vvm_config: self.vvm_config,
             mesh_mode: MeshMode::new_locked(
@@ -584,6 +708,7 @@ pub struct UnlockedMeshServiceControllerBuilder {
     pub mesh_manager_wake_notifier: broadcast::Sender<()>,
     pub env: Arc<Environment>,
     pub server_port_tx: watch::Sender<Option<u16>>,
+    pub mesh_acl_policy_provider: Arc<MeshAclPolicyProvider>,
 }
 
 /// Specifies in which mode the mesh is and carries any extra data that MeshServiceController needs
@@ -614,7 +739,7 @@ pub struct MeshServiceController {
 impl UnlockedMeshServiceControllerBuilder {
     pub fn build(self) -> anyhow::Result<MeshServiceController> {
         let server_factory = Box::new(ServerFactoryImpl {
-            local_vm_acl_policy_provider: create_local_vm_acl_policy_provider()?,
+            mesh_acl_policy_provider: self.mesh_acl_policy_provider,
             service_registry: self.service_registry,
             vvm_config: self.vvm_config,
             mesh_mode: MeshMode::new_unlocked(self.local_vm_uds_pubs)?,
@@ -751,6 +876,11 @@ mod tests {
     use crate::mesh::peer_connection::test_support::wait_for;
     use crate::mesh::uds_pubs::test_support::{create_example_key1, create_example_key2};
     use crate::mesh::vvm_config::{create_test_uds_ca_pub, VmConfig};
+    use sdv_sd_mesh_api::sdv_sd_mesh::ServiceBundleAclPolicy;
+
+    use sdv_authz::AclPolicyModel;
+    use sdv_authz::AclPolicyProvider;
+
     struct FakeGracePeriodSleeper {
         notify: Arc<Notify>,
     }
@@ -787,6 +917,12 @@ mod tests {
     /// locked mesh mode.
     #[test]
     fn locked_service_exchange_root_certs() {
+        use crate::mesh::credentials_checker::tests::{
+            create_custom_credentials_checker, create_vvmconfig, SdClaimsBuilder,
+        };
+        use crypto_rpc::cert::build_ec_private_key;
+        use sample_dice_handover::create_random_uds;
+
         let tokio_runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
         let (ca_command_sender, mut ca_command_receiver) = tokio::sync::mpsc::unbounded_channel();
 
@@ -797,20 +933,23 @@ mod tests {
 
         let locked_mesh = LockedMesh {
             root_cert: vec![1, 2, 3],
-            ca_command_sender,
+            ca_command_sender: ca_command_sender.clone(),
             tokio_runtime: tokio_runtime.clone(),
             grace_period_sleeper,
         };
 
-        let instance2_name = "instance2";
-        let instance2_root_cert_pem = create_root_cert_pem_for_vm(instance2_name).unwrap();
-
         let (new_client_notifier, _) = broadcast::channel(1);
 
-        let vvm_config = Arc::new(prepare_test_vm_config().unwrap());
+        let mut vvm_config = create_vvmconfig().unwrap();
+        // Let the OS pick up a free ephemeral port by passing port number 0.
+        vvm_config.own_cfg.addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 0);
+        let vvm_config = Arc::new(vvm_config);
 
         let server_factory = ServerFactoryImpl {
-            local_vm_acl_policy_provider: Arc::new(TestSingleVmAclPolicyProvider::new()),
+            mesh_acl_policy_provider: Arc::new(MeshAclPolicyProvider::new(
+                vvm_config.own_cfg.name.clone(),
+                Arc::new(TestSingleVmAclPolicyProvider::new()),
+            )),
             service_registry: Arc::new(ServiceRegistry::default()),
             vvm_config: vvm_config.clone(),
             mesh_mode: MeshMode::Locked(locked_mesh.clone()),
@@ -818,17 +957,58 @@ mod tests {
         };
 
         let env = Arc::new(EnvBuilder::new().build());
-        let (_server, bound_port) =
-            server_factory.start(env.clone(), ServerCredentials::insecure()).unwrap();
+
+        let uds = create_random_uds();
+        let sd_priv: PKey<Private> = build_ec_private_key().unwrap().try_into().unwrap();
+        let auth_csr = AuthenticatedCsr::create().unwrap();
+        let credentials_checker =
+            create_custom_credentials_checker(&uds, (*vvm_config).clone(), &auth_csr.cbor).unwrap();
+
+        let sd_cert: X509 = SdClaimsBuilder::new(&vvm_config.own_cfg.name, &uds, &auth_csr)
+            .with_sd_private_key(&sd_priv)
+            .build()
+            .unwrap()
+            .to_x509(&sd_priv)
+            .unwrap();
+
+        let (_server, bound_port) = server_factory
+            .start_secure(env.clone(), &credentials_checker, &sd_cert, &sd_priv)
+            .unwrap();
 
         let mut actual_server_addr = vvm_config.own_cfg.addr;
         actual_server_addr.set_port(bound_port);
 
-        let mesh_connector = UnsecureMeshConnector {};
+        // Client's VmConfig, with roles swapped.
+        let client_vvm_config = VvmConfig {
+            own_cfg: vvm_config.remote_cfgs[0].clone(),
+            remote_cfgs: vec![vvm_config.own_cfg.clone()],
+            ..(*vvm_config).clone()
+        };
+        let instance2_name = client_vvm_config.own_cfg.name.to_string();
+        let instance2_root_cert_pem = create_root_cert_pem_for_vm(&instance2_name).unwrap();
+
+        // Client's identity
+        let client_sd_priv: PKey<Private> = build_ec_private_key().unwrap().try_into().unwrap();
+        let client_sd_cert: X509 =
+            SdClaimsBuilder::new(&client_vvm_config.own_cfg.name, &uds, &auth_csr)
+                .with_sd_private_key(&client_sd_priv)
+                .build()
+                .unwrap()
+                .to_x509(&client_sd_priv)
+                .unwrap();
+
+        let client_credentials_checker =
+            create_custom_credentials_checker(&uds, client_vvm_config.clone(), &auth_csr.cbor)
+                .unwrap();
+
+        let client_connector =
+            SecureMeshConnector::new(client_credentials_checker, &client_sd_cert, &client_sd_priv)
+                .unwrap();
+
         let own_vm_name = vvm_config.own_cfg.name.clone();
         let instance2_root_cert_pem_clone = instance2_root_cert_pem.clone();
         tokio_runtime.block_on(async move {
-            let client = mesh_connector
+            let client = client_connector
                 .try_connect(env.clone(), &actual_server_addr, own_vm_name.as_ref())
                 .await
                 .unwrap();
@@ -842,7 +1022,7 @@ mod tests {
         // We should forward the peer root cert we received to our CA.
         receive_command_add_root_cert(
             ca_command_receiver.borrow_mut(),
-            instance2_name,
+            &instance2_name,
             &instance2_root_cert_pem,
             &tokio_runtime,
         )
@@ -860,12 +1040,121 @@ mod tests {
         // track liveness of the connection between the two SD agents.
         receive_command_remove_root_cert(
             ca_command_receiver.borrow_mut(),
-            instance2_name,
+            &instance2_name,
             &tokio_runtime,
         )
         .unwrap();
         // There should be no further commands.
         assert!(ca_command_receiver.is_empty());
+    }
+
+    /// Tests that MeshManager::ExchangeRootCerts() returns INVALID_ARGUMENT if the VM name in
+    /// the root certificate passed as a parameter does not match the VM name in the certificate
+    /// the client used to establish the TLS connection in which that gRPC call was made.
+    #[test]
+    fn locked_service_exchange_root_certs_vm_name_mismatch_err() {
+        use crate::mesh::credentials_checker::tests::{
+            create_custom_credentials_checker, create_vvmconfig, SdClaimsBuilder,
+        };
+        use crypto_rpc::cert::build_ec_private_key;
+        use sample_dice_handover::create_random_uds;
+
+        let tokio_runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+        let (ca_command_sender, _ca_command_receiver) = tokio::sync::mpsc::unbounded_channel();
+
+        let grace_period_notifier = Arc::new(Notify::new());
+
+        let grace_period_sleeper =
+            Arc::new(FakeGracePeriodSleeper { notify: grace_period_notifier.clone() });
+
+        let locked_mesh = LockedMesh {
+            root_cert: vec![1, 2, 3],
+            ca_command_sender: ca_command_sender.clone(),
+            tokio_runtime: tokio_runtime.clone(),
+            grace_period_sleeper,
+        };
+
+        let (new_client_notifier, _) = broadcast::channel(1);
+
+        let mut vvm_config = create_vvmconfig().unwrap();
+        // Let the OS pick up a free ephemeral port by passing port number 0.
+        vvm_config.own_cfg.addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 0);
+        let vvm_config = Arc::new(vvm_config);
+
+        let server_factory = ServerFactoryImpl {
+            mesh_acl_policy_provider: Arc::new(MeshAclPolicyProvider::new(
+                vvm_config.own_cfg.name.clone(),
+                Arc::new(TestSingleVmAclPolicyProvider::new()),
+            )),
+            service_registry: Arc::new(ServiceRegistry::default()),
+            vvm_config: vvm_config.clone(),
+            mesh_mode: MeshMode::Locked(locked_mesh.clone()),
+            new_client_notifier,
+        };
+
+        let env = Arc::new(EnvBuilder::new().build());
+
+        let uds = create_random_uds();
+        let sd_priv: PKey<Private> = build_ec_private_key().unwrap().try_into().unwrap();
+        let auth_csr = AuthenticatedCsr::create().unwrap();
+        let credentials_checker =
+            create_custom_credentials_checker(&uds, (*vvm_config).clone(), &auth_csr.cbor).unwrap();
+
+        let sd_cert: X509 = SdClaimsBuilder::new(&vvm_config.own_cfg.name, &uds, &auth_csr)
+            .with_sd_private_key(&sd_priv)
+            .build()
+            .unwrap()
+            .to_x509(&sd_priv)
+            .unwrap();
+
+        let (_server, bound_port) = server_factory
+            .start_secure(env.clone(), &credentials_checker, &sd_cert, &sd_priv)
+            .unwrap();
+
+        let mut actual_server_addr = vvm_config.own_cfg.addr;
+        actual_server_addr.set_port(bound_port);
+
+        // Client's VmConfig, with roles swapped.
+        let client_vvm_config = VvmConfig {
+            own_cfg: vvm_config.remote_cfgs[0].clone(),
+            remote_cfgs: vec![vvm_config.own_cfg.clone()],
+            ..(*vvm_config).clone()
+        };
+
+        // ROOT CERT FOR A DIFFERENT VM NAME
+        let other_name = "other";
+        let other_root_cert_pem = create_root_cert_pem_for_vm(other_name).unwrap();
+
+        // Client's identity
+        let client_sd_priv: PKey<Private> = build_ec_private_key().unwrap().try_into().unwrap();
+        let client_sd_cert: X509 =
+            SdClaimsBuilder::new(&client_vvm_config.own_cfg.name, &uds, &auth_csr)
+                .with_sd_private_key(&client_sd_priv)
+                .build()
+                .unwrap()
+                .to_x509(&client_sd_priv)
+                .unwrap();
+
+        let client_credentials_checker =
+            create_custom_credentials_checker(&uds, client_vvm_config.clone(), &auth_csr.cbor)
+                .unwrap();
+
+        let client_connector =
+            SecureMeshConnector::new(client_credentials_checker, &client_sd_cert, &client_sd_priv)
+                .unwrap();
+
+        let own_vm_name = vvm_config.own_cfg.name.clone();
+        tokio_runtime.block_on(async move {
+            let client = client_connector
+                .try_connect(env.clone(), &actual_server_addr, own_vm_name.as_ref())
+                .await
+                .unwrap();
+            // Note that here we are passing a root cert whose subject says "other" instead
+            // of "foo", which is what client_vvm_config.own_cfg.name has.
+            let result = client.exchange_root_certs(&other_root_cert_pem).await;
+
+            result.expect_err("Passing a root cert with a mismatching subject name must fail.");
+        });
     }
 
     /// Tests the MeshManager::Ping() gRPC method, with the service configured in locked
@@ -899,7 +1188,10 @@ mod tests {
         );
 
         let server_factory = ServerFactoryImpl {
-            local_vm_acl_policy_provider: Arc::new(TestSingleVmAclPolicyProvider::new()),
+            mesh_acl_policy_provider: Arc::new(MeshAclPolicyProvider::new(
+                vvm_config.own_cfg.name.clone(),
+                Arc::new(TestSingleVmAclPolicyProvider::new()),
+            )),
             service_registry: Arc::new(ServiceRegistry::default()),
             vvm_config: vvm_config.clone(),
             mesh_mode,
@@ -976,7 +1268,10 @@ mod tests {
         let (new_client_notifier, _) = broadcast::channel(1);
 
         let server_factory = ServerFactoryImpl {
-            local_vm_acl_policy_provider: Arc::new(TestSingleVmAclPolicyProvider::new()),
+            mesh_acl_policy_provider: Arc::new(MeshAclPolicyProvider::new(
+                vvm_config.own_cfg.name.clone(),
+                Arc::new(TestSingleVmAclPolicyProvider::new()),
+            )),
             service_registry: Arc::new(ServiceRegistry::default()),
             vvm_config: vvm_config.clone(),
             mesh_mode,
@@ -1032,7 +1327,10 @@ mod tests {
         let vvm_config = Arc::new(prepare_test_vm_config().unwrap());
 
         let server_factory = ServerFactoryImpl {
-            local_vm_acl_policy_provider: Arc::new(TestSingleVmAclPolicyProvider::new()),
+            mesh_acl_policy_provider: Arc::new(MeshAclPolicyProvider::new(
+                vvm_config.own_cfg.name.clone(),
+                Arc::new(TestSingleVmAclPolicyProvider::new()),
+            )),
             service_registry: Arc::new(ServiceRegistry::default()),
             vvm_config: vvm_config.clone(),
             mesh_mode: MeshMode::Locked(locked_mesh),
@@ -1086,7 +1384,10 @@ mod tests {
         );
 
         let server_factory = ServerFactoryImpl {
-            local_vm_acl_policy_provider: Arc::new(TestSingleVmAclPolicyProvider::new()),
+            mesh_acl_policy_provider: Arc::new(MeshAclPolicyProvider::new(
+                vvm_config.own_cfg.name.clone(),
+                Arc::new(TestSingleVmAclPolicyProvider::new()),
+            )),
             service_registry: service_registry.clone(),
             vvm_config: vvm_config.clone(),
             mesh_mode: MeshMode::new_locked(
@@ -1176,9 +1477,13 @@ mod tests {
         .unwrap();
         acl_policy_provider.add_policy(package_name.clone(), service_name.clone(), acl_policy);
         let acl_policy_provider = Arc::new(acl_policy_provider);
+        let mesh_acl_policy_provider = Arc::new(MeshAclPolicyProvider::new(
+            vvm_config.own_cfg.name.clone(),
+            acl_policy_provider.clone(),
+        ));
 
         let server_factory = ServerFactoryImpl {
-            local_vm_acl_policy_provider: acl_policy_provider.clone(),
+            mesh_acl_policy_provider: mesh_acl_policy_provider.clone(),
             service_registry: Arc::new(ServiceRegistry::default()),
             vvm_config: vvm_config.clone(),
             mesh_mode,
@@ -1199,12 +1504,141 @@ mod tests {
             .await
             .unwrap();
 
-        let response =
-            client.get_peer_local_acls(&GetPeerLocalAclsRequest::default()).await.unwrap();
+        let caller_vm_name = VmName::from_str("caller-vm-name").unwrap();
+        let request = GetPeerLocalAclsRequest {
+            vm_name: caller_vm_name.clone().into(),
+            service_bundle_acl_policies: vec![
+                text_format::parse_from_str::<ServiceBundleAclPolicy>(
+                    r#"
+                    package_name: "com.sdv.sd_test"
+                    service_bundle_name: "MeshServiceTest"
+                    acl_policy {
+                        acls {
+                            name: "Acl"
+                            include: "*"
+                        }
+                        service_units {
+                            name: "test-service-unit"
+                            acl_names: "Acl"
+                        }
+                    }
+                "#,
+                )
+                .unwrap(),
+            ],
+            ..Default::default()
+        };
+        let response = client.get_peer_local_acls(&request).await.unwrap();
 
-        let expected_response = to_peer_local_acls_proto(acl_policy_provider.as_ref()).unwrap();
+        // Verify request data was handled correctly:
+        // 1. The "caller-vm-name" was added to the available VM names
+        assert_eq!(
+            mesh_acl_policy_provider.get_available_vm_names(),
+            vec![own_vm_name.clone(), caller_vm_name.clone()]
+        );
+        // 2. Caller's ACL policies were correctly parsed
+        assert_eq!(
+            mesh_acl_policy_provider
+                .get_acl_policy(
+                    &caller_vm_name,
+                    &PackageName::from_str("com.sdv.sd_test").unwrap(),
+                    Some(&ServiceName::from_str("MeshServiceTest").unwrap())
+                )
+                .unwrap(),
+            AclPolicyModel::try_from(
+                text_format::parse_from_str::<AclPolicyProto>(
+                    r#"
+                        acls {
+                            name: "Acl"
+                            include: "*"
+                        }
+                        service_units {
+                            name: "test-service-unit"
+                            acl_names: "Acl"
+                        }
+                    "#,
+                )
+                .unwrap()
+            )
+            .unwrap()
+            .into()
+        );
 
-        assert_eq!(response, expected_response);
+        // Verify expected response.
+        let expected_response =
+            to_peer_local_acls_proto(mesh_acl_policy_provider.as_ref()).unwrap();
+        assert_eq!(response.service_bundle_acl_policies, expected_response);
+    }
+
+    /// Tests the MeshManager::GetPeerLocalAcls() gRPC method, with the service configured in
+    /// unlocked mesh mode, when called by a legacy client (without ACL policies / VM name).
+    #[tokio::test]
+    async fn unlocked_service_get_peer_local_acls_by_legacy_client() {
+        use protobuf::text_format;
+        use sdv_authz_policy_proto_rust::authz_policy::AuthzPolicy as AclPolicyProto;
+        use std::str::FromStr;
+
+        let vvm_config = Arc::new(prepare_test_vm_config().unwrap());
+
+        let local_uds_keys = vec![create_example_key1(), create_example_key2()];
+        let mesh_mode = MeshMode::new_unlocked(local_uds_keys.clone()).unwrap();
+
+        let (new_client_notifier, _) = broadcast::channel(1);
+
+        let mut acl_policy_provider = TestSingleVmAclPolicyProvider::new();
+        let package_name = PackageName::from_str("com.google.test").unwrap();
+        let service_name = ServiceName::from_str("TestService").unwrap();
+        let acl_policy = text_format::parse_from_str::<AclPolicyProto>(
+            r#"
+                acls {
+                    name: "Acl"
+                    include: "*"
+                }
+                service_units {
+                    name: "test-service-unit"
+                    acl_names: "Acl"
+                }
+            "#,
+        )
+        .unwrap();
+        acl_policy_provider.add_policy(package_name.clone(), service_name.clone(), acl_policy);
+        let acl_policy_provider = Arc::new(acl_policy_provider);
+        let mesh_acl_policy_provider = Arc::new(MeshAclPolicyProvider::new(
+            vvm_config.own_cfg.name.clone(),
+            acl_policy_provider.clone(),
+        ));
+
+        let server_factory = ServerFactoryImpl {
+            mesh_acl_policy_provider: mesh_acl_policy_provider.clone(),
+            service_registry: Arc::new(ServiceRegistry::default()),
+            vvm_config: vvm_config.clone(),
+            mesh_mode,
+            new_client_notifier,
+        };
+
+        let env = Arc::new(EnvBuilder::new().build());
+        let (_server, bound_port) =
+            server_factory.start(env.clone(), ServerCredentials::insecure()).unwrap();
+
+        let mut actual_server_addr = vvm_config.own_cfg.addr;
+        actual_server_addr.set_port(bound_port);
+
+        let mesh_connector = UnsecureMeshConnector {};
+        let own_vm_name = vvm_config.own_cfg.name.clone();
+        let client = mesh_connector
+            .try_connect(env, &actual_server_addr, own_vm_name.as_ref())
+            .await
+            .unwrap();
+
+        // Call GetPeerLocalAcls() with empty request, to emulate legacy client
+        // => server should handle it gracefully.
+        let request = GetPeerLocalAclsRequest::default();
+        let response = client.get_peer_local_acls(&request).await.unwrap();
+
+        // Verify expected response.
+        let expected_response =
+            to_peer_local_acls_proto(mesh_acl_policy_provider.as_ref()).unwrap();
+        assert_eq!(response.service_bundle_acl_policies, expected_response);
     }
 
     #[test]
@@ -1286,7 +1720,10 @@ mod tests {
         }
 
         let server_factory = ServerFactoryImpl {
-            local_vm_acl_policy_provider: Arc::new(TestSingleVmAclPolicyProvider::new()),
+            mesh_acl_policy_provider: Arc::new(MeshAclPolicyProvider::new(
+                vvm_config.own_cfg.name.clone(),
+                Arc::new(TestSingleVmAclPolicyProvider::new()),
+            )),
             service_registry,
             vvm_config: vvm_config.clone(),
             mesh_mode: MeshMode::new_locked(
@@ -1351,7 +1788,10 @@ mod tests {
         );
 
         let server_factory = Box::new(ServerFactoryImpl {
-            local_vm_acl_policy_provider: Arc::new(TestSingleVmAclPolicyProvider::new()),
+            mesh_acl_policy_provider: Arc::new(MeshAclPolicyProvider::new(
+                vvm_config.own_cfg.name.clone(),
+                Arc::new(TestSingleVmAclPolicyProvider::new()),
+            )),
             service_registry: Arc::new(ServiceRegistry::default()),
             vvm_config: vvm_config.clone(),
             mesh_mode,
@@ -1476,7 +1916,10 @@ mod tests {
         let mesh_mode = MeshMode::new_unlocked(local_uds_keys.clone()).unwrap();
 
         let server_factory = Box::new(ServerFactoryImpl {
-            local_vm_acl_policy_provider: Arc::new(TestSingleVmAclPolicyProvider::new()),
+            mesh_acl_policy_provider: Arc::new(MeshAclPolicyProvider::new(
+                vvm_config.own_cfg.name.clone(),
+                Arc::new(TestSingleVmAclPolicyProvider::new()),
+            )),
             service_registry: Arc::new(ServiceRegistry::default()),
             vvm_config: vvm_config.clone(),
             mesh_mode,

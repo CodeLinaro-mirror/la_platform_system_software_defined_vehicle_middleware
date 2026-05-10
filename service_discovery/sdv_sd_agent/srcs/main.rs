@@ -38,7 +38,10 @@ use crate::mesh::manager::{self, MeshManager, MeshManagerParams};
 use crate::mesh::VvmConfig;
 use crate::mesh::{get_sdv_boot_mode, SdvBootMode};
 use crate::mesh::{sd_certificate, service::MeshServiceController};
-use crate::mesh::{MeshStatusService, UdsPubsProvisioner, UdsPubsProvisioningService};
+use crate::mesh::{
+    DisabledUdsPubsProvisioningService, MeshStatusService, UdsPubsProvisioner,
+    UdsPubsProvisioningService,
+};
 use crate::power_state::{run_power_state_reporter, SimplePowerState};
 use crate::service_discovery_agent::service::ServiceDiscoveryAgentService;
 use crate::service_registration_agent::service::ServiceRegistrationAgent;
@@ -260,6 +263,12 @@ fn run_binder_servers(
             info!("Disabled ICertificateAuthority service running...");
         }
         BootModeParams::Locked(ca_commands_receiver, root_key, root_cert) => {
+            DisabledUdsPubsProvisioningService::create_and_register(
+                binder_rt(),
+                binder_features(),
+            )?;
+            info!("Disabled uds_pubs provisioning service running...");
+
             CAService::create_and_register(
                 tokio_runtime,
                 binder_features(),
@@ -364,6 +373,7 @@ fn run() -> Result<()> {
     let service_registry = Arc::new(ServiceRegistry::default());
 
     let authz_service = Arc::new(AuthzService::new(
+        vvm_config.own_cfg.name.clone(),
         mesh_acl_policy_provider.clone(),
         authz_flag,
         service_registry.clone(),
@@ -387,6 +397,7 @@ fn run() -> Result<()> {
             Arc::clone(&vvm_config),
             mesh_acl_policy_provider,
             Arc::clone(&service_registry),
+            Arc::clone(&authz_service),
             Arc::clone(&env),
             tokio_runtime.clone(),
             power_state_tx.clone(),
@@ -396,6 +407,7 @@ fn run() -> Result<()> {
             Arc::clone(&vvm_config),
             mesh_acl_policy_provider,
             Arc::clone(&service_registry),
+            Arc::clone(&authz_service),
             Arc::clone(&env),
             tokio_runtime.clone(),
             power_state_tx.clone(),
@@ -439,10 +451,12 @@ fn run() -> Result<()> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn setup_locked_mode(
     vvm_config: Arc<VvmConfig>,
     mesh_acl_policy_provider: Arc<MeshAclPolicyProvider>,
     service_registry: Arc<ServiceRegistry>,
+    authz_service: Arc<AuthzService>,
     env: Arc<Environment>,
     tokio_runtime: Arc<tokio::runtime::Runtime>,
     power_state_tx: broadcast::Sender<SimplePowerState>,
@@ -459,8 +473,9 @@ fn setup_locked_mode(
     let root_cert_pem = pkey_and_cert.root_cert.to_pem()?;
 
     let mesh_manager_params = MeshManagerParams {
-        mesh_acl_policy_provider,
+        mesh_acl_policy_provider: mesh_acl_policy_provider.clone(),
         service_registry: service_registry.clone(),
+        authz_service: authz_service.clone(),
         vvm_config: vvm_config.clone(),
         connector,
         mesh_mode: manager::MeshMode::Locked(manager::LockedMesh {
@@ -485,6 +500,7 @@ fn setup_locked_mode(
         sd_cert,
         sd_priv,
         credentials_checker,
+        mesh_acl_policy_provider,
     }
     .build()?;
 
@@ -500,10 +516,12 @@ fn setup_locked_mode(
 }
 
 /// Mode used in a factory settings and development.
+#[allow(clippy::too_many_arguments)]
 fn setup_unlocked_mode(
     vvm_config: Arc<VvmConfig>,
     mesh_acl_policy_provider: Arc<MeshAclPolicyProvider>,
     service_registry: Arc<ServiceRegistry>,
+    authz_service: Arc<AuthzService>,
     env: Arc<Environment>,
     tokio_runtime: Arc<tokio::runtime::Runtime>,
     power_state_tx: broadcast::Sender<SimplePowerState>,
@@ -518,8 +536,9 @@ fn setup_unlocked_mode(
     )?));
 
     let mesh_manager_params = MeshManagerParams {
-        mesh_acl_policy_provider,
+        mesh_acl_policy_provider: mesh_acl_policy_provider.clone(),
         service_registry: service_registry.clone(),
+        authz_service: authz_service.clone(),
         vvm_config: vvm_config.clone(),
         connector: Box::new(UnsecureMeshConnector {}),
         mesh_mode: manager::MeshMode::Unlocked(manager::UnlockedMesh {
@@ -539,6 +558,7 @@ fn setup_unlocked_mode(
         local_vm_uds_pubs,
         mesh_manager_wake_notifier,
         env,
+        mesh_acl_policy_provider,
     }
     .build()?;
 
