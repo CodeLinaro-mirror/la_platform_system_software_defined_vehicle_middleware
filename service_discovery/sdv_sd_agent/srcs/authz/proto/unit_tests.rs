@@ -60,7 +60,7 @@ mod tests {
             self.mapping
                 .get(&(package_name.clone(), service_bundle_name.cloned()))
                 .cloned()
-                .ok_or_else(|| anyhow!("No ACL policy found for the given service bundle"))
+                .ok_or_else(|| anyhow!("No Authz policy found for the given service bundle"))
         }
 
         fn get_namespace_with_acl_policy(

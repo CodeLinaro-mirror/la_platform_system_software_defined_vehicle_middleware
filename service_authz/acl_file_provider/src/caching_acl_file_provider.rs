@@ -81,7 +81,7 @@ impl SingleVmAclPolicyProvider for CachingAclFileProvider {
             .get_acl_policy_proto(package_name, service_bundle_name)
             .with_context(|| {
                 format!(
-                    "{package_name}{}: Failed to get ACL policy proto",
+                    "{package_name}{}: Failed to get Authz policy proto",
                     match service_bundle_name {
                         Some(name) => format!(".{}", name),
                         None => String::new(),
@@ -120,7 +120,7 @@ impl SingleVmAclPolicyProvider for CachingAclFileProvider {
 
         let acl_policy_model = AclPolicyModel::try_from(acl_policy_proto).with_context(|| {
             format!(
-                "{package_name}{}: Failed to parse ACL policy from proto",
+                "{package_name}{}: Failed to parse Authz policy from proto",
                 match service_bundle_name {
                     Some(name) => format!(".{}", name),
                     None => String::new(),
@@ -281,7 +281,7 @@ mod tests {
             self.mapping
                 .get(&(package_name.clone(), service_bundle_name.cloned()))
                 .ok_or(anyhow::anyhow!(
-                    "ACLs for {}{} are not specified",
+                    "Authz policies for {}{} are not specified",
                     package_name,
                     match service_bundle_name {
                         Some(name) => format!(".{}", name),
@@ -378,7 +378,7 @@ mod tests {
                 .get_acl_policy_proto(&package_name, Some(&service_bundle_name))
                 .unwrap_err()
                 .to_string(),
-            "com.google.sdv.WindowManager: Failed to get ACL policy proto"
+            "com.google.sdv.WindowManager: Failed to get Authz policy proto"
         );
     }
 
@@ -444,7 +444,7 @@ mod tests {
                 .get_acl_policy(&package_name, Some(&service_bundle_name))
                 .unwrap_err()
                 .to_string(),
-            "com.google.sdv.WindowManager: Failed to get ACL policy proto"
+            "com.google.sdv.WindowManager: Failed to get Authz policy proto"
         );
     }
 

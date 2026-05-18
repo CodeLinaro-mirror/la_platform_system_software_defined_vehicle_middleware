@@ -104,7 +104,7 @@ impl AuthzViaPermissions {
             Ok(policy) => policy,
             Err(e) => {
                 return AuthzResult::ImplicitlyDenied(format!(
-                    "ACL policy not found for subject '{}': {}",
+                    "Authz policy not found for subject '{}': {}",
                     subject_fqin, e
                 ));
             }
@@ -166,7 +166,7 @@ impl AuthzViaPermissions {
             Ok(policy) => policy,
             Err(e) => {
                 return AuthzResult::ImplicitlyDenied(format!(
-                    "ACL policy not found for subject '{}': {}",
+                    "Authz policy not found for subject '{}': {}",
                     subject_fqin, e
                 ));
             }

@@ -34,14 +34,14 @@ pub(crate) fn to_peer_local_acls_proto(
 
     let subjects = provider
         .get_namespace_with_acl_policy()
-        .with_context(|| "Failed to get local subjects with specified ACL policy")?;
+        .with_context(|| "Failed to get local subjects with specified Authz policy")?;
 
     for (package_name, service_bundle_name) in &subjects {
         let acl_policy = provider
             .get_acl_policy_proto(package_name, service_bundle_name.as_ref())
             .with_context(|| {
                 anyhow!(
-                    "{}{}: Failed to get ACL policy",
+                    "{}{}: Failed to get Authz policy",
                     package_name,
                     match service_bundle_name {
                         Some(name) => format!(".{}", name),

@@ -83,9 +83,9 @@ impl SingleVmAclPolicyProvider for RemoteVmAclPolicyProvider {
             AclPolicyModel::try_from(acl_policy_proto).with_context(
                 || match service_bundle_name {
                     Some(service_bundle_name) => format!(
-                    "{package_name}.{service_bundle_name}: Failed to parse ACL policy from proto"
+                    "{package_name}.{service_bundle_name}: Failed to parse Authz policy from proto"
                 ),
-                    None => format!("{package_name}: Failed to parse ACL policy from proto"),
+                    None => format!("{package_name}: Failed to parse Authz policy from proto"),
                 },
             )?;
 

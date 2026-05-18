@@ -64,7 +64,7 @@ impl AclFileProvider {
                     provider.service_bundle_acls.get(&bundle_key)
                 {
                     return Err(anyhow!(
-                        "Multiple ACL policy files found for {}.{}: {} and {}",
+                        "Multiple Authz policy files found for {}.{}: {} and {}",
                         bundle_key.0,
                         bundle_key.1,
                         previous_acl_policy_path.display(),
@@ -121,7 +121,7 @@ impl SingleVmAclPolicyProvider for AclFileProvider {
                 .service_bundle_acls
                 .get(&(package_name.clone(), service_bundle_name.clone()))
                 .ok_or_else(|| {
-                    anyhow!("{}.{}: ACL policy is not found", package_name, service_bundle_name)
+                    anyhow!("{}.{}: Authz policy is not found", package_name, service_bundle_name)
                 })?;
 
             self.reader.read_or_get_cached(package_name, Some(service_bundle_name), acl_policy_path)
@@ -302,7 +302,7 @@ mod tests {
         assert_eq!(AclFileProvider::new(mappings.into_iter(), std::iter::empty(), None)
             .unwrap_err()
             .to_string(),
-            "Multiple ACL policy files found for com.package.Bundle: /acls/com.package.Bundle.textproto and /more_acls/com.package.Bundle.textproto");
+            "Multiple Authz policy files found for com.package.Bundle: /acls/com.package.Bundle.textproto and /more_acls/com.package.Bundle.textproto");
     }
 
     #[test]
@@ -359,7 +359,7 @@ mod tests {
             .get_acl_policy_proto(&pkg_name, Some(&bundle_name))
             .unwrap_err()
             .to_string()
-            .contains("Failed to parse AclPolicy textproto file"));
+            .contains("Failed to parse AuthzPolicy textproto file"));
     }
 
     #[test]
@@ -396,7 +396,7 @@ mod tests {
         // ...but not the AclPolicyModel
         assert_eq!(
             provider.get_acl_policy(&pkg_name, Some(&bundle_name)).unwrap_err().to_string(),
-            "com.package.Bundle: Failed to parse ACL policy from proto"
+            "com.package.Bundle: Failed to parse Authz policy from proto"
         );
     }
 

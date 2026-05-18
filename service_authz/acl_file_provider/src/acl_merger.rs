@@ -325,6 +325,6 @@ mod tests {
         let reader = CachingAclReader::default();
         let result = merge_package_acl_policies(&pkg_name, &unit_type_acls, &reader);
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("Failed to read ACL policy from path"));
+        assert!(result.unwrap_err().to_string().contains("Failed to read Authz policy from path"));
     }
 }

@@ -91,7 +91,7 @@ impl AclPolicyProvider for MeshAclPolicyProvider {
 
         let remote_provider = remote_providers
             .get(vm_name)
-            .ok_or_else(|| anyhow!("No remote ACL policy provider for {:?}", vm_name))?;
+            .ok_or_else(|| anyhow!("No remote Authz policy provider for {:?}", vm_name))?;
 
         remote_provider.get_acl_policy(package_name, service_bundle_name)
     }
@@ -184,7 +184,7 @@ mod tests {
             _package_name: &PackageName,
             _service_bundle_name: Option<&ServiceBundleName>,
         ) -> Result<AclPolicyProto, anyhow::Error> {
-            bail!("Mesh ACL policy provider should call get_acl_policy instead to enable caching")
+            bail!("Mesh Authz policy provider should call get_acl_policy instead to enable caching")
         }
 
         fn get_acl_policy(
@@ -213,7 +213,7 @@ mod tests {
             &self,
             _vm_name: &VmName,
         ) -> Result<VmAuthzPolicyProto, anyhow::Error> {
-            bail!("Mesh ACL policy provider should call get_vm_authz_policy instead to enable caching")
+            bail!("Mesh Authz policy provider should call get_vm_authz_policy instead to enable caching")
         }
 
         fn get_vm_authz_policy(
@@ -287,7 +287,7 @@ mod tests {
         let err = result.unwrap_err();
         assert_eq!(
             err.to_string(),
-            format!("No remote ACL policy provider for {:?}", remote_vm_name)
+            format!("No remote Authz policy provider for {:?}", remote_vm_name)
         );
     }
 

@@ -501,7 +501,7 @@ impl MeshManager for MeshManagerService {
         } else {
             // Set caller's VM ACLs from GetPeerLocalAclsRequest proto.
             if let Err(err) = self.set_peer_acls(&ctx, req) {
-                error!("Failed to set peer ACLs: {err:?}");
+                error!("Failed to set peer Authz policies: {err:?}");
                 ctx.spawn(
                     sink.fail(RpcStatus::new(RpcStatusCode::INTERNAL))
                         .map_err(move |e| error!("failed to reply: {e:?}"))
@@ -517,7 +517,7 @@ impl MeshManager for MeshManagerService {
                 ..Default::default()
             }),
             Err(err) => {
-                error!("Failed to fetch local ACL policy to send over mesh: {err:?}");
+                error!("Failed to fetch local Authz policy to send over mesh: {err:?}");
                 sink.fail(RpcStatus::new(RpcStatusCode::INTERNAL))
             }
         };

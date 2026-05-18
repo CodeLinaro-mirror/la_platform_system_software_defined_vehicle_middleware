@@ -92,7 +92,7 @@ fn read_acl_policy_proto_from_file(
     let span = trace_span!("authz_perf::provider::read_textproto").entered();
     let acl_policy_content = std::fs::read_to_string(acl_policy_path).with_context(|| {
         format!(
-            "{}{}: Failed to read ACL policy from path {}",
+            "{}{}: Failed to read Authz policy from path {}",
             package_name,
             match service_bundle_name {
                 Some(name) => format!(".{}", name),
@@ -109,7 +109,7 @@ fn read_acl_policy_proto_from_file(
     let acl_policy_proto: AclPolicyProto = text_format::parse_from_str(&acl_policy_content)
         .with_context(|| {
             format!(
-                "{}{}: Failed to parse AclPolicy textproto file {}",
+                "{}{}: Failed to parse AuthzPolicy textproto file {}",
                 package_name,
                 match service_bundle_name {
                     Some(name) => format!(".{}", name),
@@ -222,7 +222,7 @@ mod tests {
         let reader = CachingAclReader::default();
         let result = reader.read_or_get_cached(&pkg_name, Some(&bundle_name), &non_existent_path);
         assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("Failed to read ACL policy from path"));
+        assert!(result.unwrap_err().to_string().contains("Failed to read Authz policy from path"));
     }
 
     #[test]
@@ -244,7 +244,7 @@ mod tests {
         assert!(result
             .unwrap_err()
             .to_string()
-            .contains("Failed to parse AclPolicy textproto file"));
+            .contains("Failed to parse AuthzPolicy textproto file"));
     }
 
     #[test]

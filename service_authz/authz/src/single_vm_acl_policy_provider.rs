@@ -51,7 +51,7 @@ pub trait SingleVmAclPolicyProvider: Send + Sync {
         AclPolicyModel::try_from(proto)
             .with_context(|| {
                 format!(
-                    "{package_name}{}: Failed to parse ACL policy from proto",
+                    "{package_name}{}: Failed to parse Authz policy from proto",
                     match service_bundle_name {
                         Some(name) => format!(".{}", name),
                         None => String::new(),
