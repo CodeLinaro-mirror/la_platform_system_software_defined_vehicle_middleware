@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use crate::system::properties;
-use anyhow::{anyhow, bail, Context, Ok};
+use anyhow::{Context, Ok, anyhow, bail};
 use coset::CborSerializable;
 use dice_policy::DicePolicy;
 use hwtrust::publickey::PublicKey;
@@ -232,7 +232,7 @@ fn create_file_path(dir: &Path, file_name: &str) -> anyhow::Result<PathBuf> {
 
 #[cfg(test)]
 pub fn create_test_uds_ca_pub() -> anyhow::Result<PublicKey> {
-    use coset::{iana::EllipticCurve, CoseKeyBuilder};
+    use coset::{CoseKeyBuilder, iana::EllipticCurve};
 
     PublicKey::from_cose_key(
         &CoseKeyBuilder::new_ec2_pub_key(
@@ -261,8 +261,8 @@ mod tests {
     use tempfile::tempdir;
 
     use dice_policy::{
-        Constraint, DicePolicy, NodeConstraints, EXACT_MATCH_CONSTRAINT,
-        GREATER_OR_EQUAL_CONSTRAINT,
+        Constraint, DicePolicy, EXACT_MATCH_CONSTRAINT, GREATER_OR_EQUAL_CONSTRAINT,
+        NodeConstraints,
     };
 
     fn create_android_dice_policy() -> anyhow::Result<DicePolicy> {

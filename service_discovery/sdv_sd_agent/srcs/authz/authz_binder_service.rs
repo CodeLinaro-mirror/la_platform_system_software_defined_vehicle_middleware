@@ -18,7 +18,7 @@ use google_sdv_authz::aidl::google::sdv::authz::IAuthzService::IAuthzService;
 use google_sdv_identity::aidl::google::sdv::identity::ServiceFqin::ServiceFqin as ServiceFqinAidl;
 
 use sdv_authz::AuthzService;
-use sdv_comms_id::{names::ServiceUnitName, ServiceFqin};
+use sdv_comms_id::{ServiceFqin, names::ServiceUnitName};
 
 use anyhow::Context;
 use binder::{ExceptionCode, Interface, Status};
@@ -124,11 +124,7 @@ mod test {
 
     impl AuthzEnforcementFlag for TestAuthzEnforcementFlag {
         fn get_enforcement_strategy(&self) -> AuthzStrategy {
-            if self.enabled {
-                Default::default()
-            } else {
-                AuthzStrategy::Disabled
-            }
+            if self.enabled { Default::default() } else { AuthzStrategy::Disabled }
         }
     }
 

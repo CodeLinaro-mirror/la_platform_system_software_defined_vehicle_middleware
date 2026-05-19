@@ -24,8 +24,8 @@ pub(crate) mod proto_to_aidl;
 pub(crate) mod service;
 
 mod boot_mode;
-pub(crate) use boot_mode::get_sdv_boot_mode;
 pub(crate) use boot_mode::SdvBootMode;
+pub(crate) use boot_mode::get_sdv_boot_mode;
 
 pub(crate) mod custom_verifier;
 pub(crate) mod dice_policy_checker;
@@ -36,7 +36,7 @@ pub(crate) mod vvm_config;
 pub(crate) use vvm_config::VvmConfig;
 
 mod dice_chains;
-pub(crate) use dice_chains::{fetch_local_vm_uds_pubs, AuthenticatedCsr};
+pub(crate) use dice_chains::{AuthenticatedCsr, fetch_local_vm_uds_pubs};
 
 mod uds_pubs_provisioner;
 pub(crate) use uds_pubs_provisioner::UdsPubsProvisioner;

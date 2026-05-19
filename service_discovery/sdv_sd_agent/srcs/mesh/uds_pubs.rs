@@ -18,7 +18,7 @@ use anyhow::Context;
 use coset::{CborSerializable, CoseKey};
 use log::warn;
 use std::path::Path;
-use vvmtruststore::{UdsPublicKeys, UDS_PUBS_PATH};
+use vvmtruststore::{UDS_PUBS_PATH, UdsPublicKeys};
 
 /// Name of the Android system property where the VvmFactoryTrust is located.
 ///
@@ -119,7 +119,7 @@ impl UdsPubs {
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
-    use coset::{iana::EllipticCurve, CoseKeyBuilder};
+    use coset::{CoseKeyBuilder, iana::EllipticCurve};
 
     pub(crate) fn create_example_key1() -> CoseKey {
         CoseKeyBuilder::new_ec2_pub_key(

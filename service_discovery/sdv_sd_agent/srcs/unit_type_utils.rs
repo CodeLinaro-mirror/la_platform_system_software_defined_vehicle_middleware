@@ -42,8 +42,8 @@ pub fn deprecate_unit_type_owner(unit_type: UnitType) -> UnitType {
 
 #[cfg(test)]
 mod tests {
-    use super::deprecate_unit_type_owner;
     use super::UnitType;
+    use super::deprecate_unit_type_owner;
 
     #[test]
     fn test_deprecate_unit_type_owner_service_bundle_name_cleared() {

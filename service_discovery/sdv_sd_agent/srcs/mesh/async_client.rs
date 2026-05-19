@@ -191,7 +191,9 @@ impl MeshConnector for SecureMeshConnector {
                 .override_ssl_target(vm_name.as_bytes())
                 .set_credentials(credentials);
 
-            info!("Connecting to {vm_name} at {socket_addr} using secure TLS channel with DICE authentication");
+            info!(
+                "Connecting to {vm_name} at {socket_addr} using secure TLS channel with DICE authentication"
+            );
             builder.connect(&socket_addr.to_string())
         };
 

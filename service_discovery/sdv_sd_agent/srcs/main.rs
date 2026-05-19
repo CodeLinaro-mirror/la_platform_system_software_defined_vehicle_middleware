@@ -32,17 +32,17 @@ use crate::authz::{AuthzBinderService, MeshAclPolicyProvider};
 use crate::ca::service::{CAService, DisabledCAService, RootCertCommand};
 use crate::identity::service_v2::IdentityAgentV2;
 use crate::kv::ServiceRegistry;
+use crate::mesh::VvmConfig;
 use crate::mesh::async_client::{MeshConnector, SecureMeshConnector, UnsecureMeshConnector};
 use crate::mesh::fetch_local_vm_uds_pubs;
 use crate::mesh::manager::{self, MeshManager, MeshManagerParams};
-use crate::mesh::VvmConfig;
-use crate::mesh::{get_sdv_boot_mode, SdvBootMode};
-use crate::mesh::{sd_certificate, service::MeshServiceController};
 use crate::mesh::{
     DisabledUdsPubsProvisioningService, MeshStatusService, UdsPubsProvisioner,
     UdsPubsProvisioningService,
 };
-use crate::power_state::{run_power_state_reporter, SimplePowerState};
+use crate::mesh::{SdvBootMode, get_sdv_boot_mode};
+use crate::mesh::{sd_certificate, service::MeshServiceController};
+use crate::power_state::{SimplePowerState, run_power_state_reporter};
 use crate::service_discovery_agent::service::ServiceDiscoveryAgentService;
 use crate::service_registration_agent::service::ServiceRegistrationAgent;
 use crate::transport_agent::service::TransportSupportAgentService;
@@ -72,7 +72,7 @@ use openssl::{
 
 use tokio::sync::{
     broadcast,
-    mpsc::{unbounded_channel, UnboundedReceiver},
+    mpsc::{UnboundedReceiver, unbounded_channel},
     watch,
 };
 

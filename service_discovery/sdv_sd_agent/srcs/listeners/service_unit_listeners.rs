@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::{
-    metadata::ApplicationMetadata::TypedMetadata::TypedMetadata as TypedMetadataAidl,
     UnitType::UnitType,
+    metadata::ApplicationMetadata::TypedMetadata::TypedMetadata as TypedMetadataAidl,
 };
 use google_sdv_service_discovery_discovery::aidl::google::sdv::service_discovery::discovery::{
     ServiceUnitDefinition::ServiceUnitDefinition, UnitNameParameters::UnitNameParameters,
@@ -223,12 +223,12 @@ mod tests {
         ServiceIdentity::ServiceIdentity as AidlServiceIdentity,
     };
     use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::{
+        UnitType::UnitType,
         metadata::{
             ApplicationMetadata::ApplicationMetadata,
             ApplicationMetadata::TypedMetadata::TypedMetadata as TypedMetadataAidl,
             PublisherUnitMetadata::PublisherUnitMetadata,
         },
-        UnitType::UnitType,
     };
     use google_sdv_service_discovery_discovery::aidl::google::sdv::service_discovery::discovery::{
         IServiceUnitChangeListener::{BnServiceUnitChangeListener, IServiceUnitChangeListener},

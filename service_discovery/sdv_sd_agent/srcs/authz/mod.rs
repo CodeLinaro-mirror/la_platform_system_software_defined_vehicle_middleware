@@ -21,6 +21,6 @@ pub(crate) mod proto;
 pub(crate) mod remote_vm_acl_policy_provider;
 
 pub(crate) use authz_binder_service::AuthzBinderService;
-pub(crate) use authz_filter::{create_authz_filter_for_sud, AuthzFilterForSud};
+pub(crate) use authz_filter::{AuthzFilterForSud, create_authz_filter_for_sud};
 pub(crate) use mesh_acl_policy_provider::MeshAclPolicyProvider;
 pub(crate) use remote_vm_acl_policy_provider::RemoteVmAclPolicyProvider;

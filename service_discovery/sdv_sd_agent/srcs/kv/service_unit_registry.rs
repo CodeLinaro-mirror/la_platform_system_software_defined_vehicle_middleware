@@ -15,10 +15,10 @@
 use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::metadata::TransportMetadata::TransportMetadata;
 use google_sdv_service_discovery_discovery::aidl::google::sdv::service_discovery::discovery::ServiceUnitDefinition::ServiceUnitDefinition;
 
-use crate::kv::identity_registry::Sid;
 use crate::kv::ServiceUnitIdentifier;
+use crate::kv::identity_registry::Sid;
 
-use std::collections::{hash_map::Entry, HashMap};
+use std::collections::{HashMap, hash_map::Entry};
 
 #[derive(Clone, Debug)]
 pub(crate) struct ServiceUnitAndTransport {

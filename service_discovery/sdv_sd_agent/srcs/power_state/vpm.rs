@@ -27,8 +27,8 @@ use google_sdv_vpm::aidl::google::sdv::vpm::PowerStateReport::PowerStateReport;
 use log::{debug, error, warn};
 use std::sync::Arc;
 use tokio::{
-    sync::{broadcast, watch::Receiver, Notify},
-    time::{sleep, Duration},
+    sync::{Notify, broadcast, watch::Receiver},
+    time::{Duration, sleep},
 };
 
 #[derive(Clone)]

@@ -17,7 +17,7 @@
 use crate::mesh::{
     credentials_checker::CredentialsChecker, sd_certificate_claims::SdCertificateClaims,
 };
-use anyhow::{anyhow, bail, Context};
+use anyhow::{Context, anyhow, bail};
 use grpcio::{ChannelCredentials, ServerCredentials};
 use grpcio_sys::grpc_status_code;
 use log::{debug, error, info};
@@ -586,7 +586,7 @@ mod tests {
     #[test]
     fn custom_verifier_ok() -> anyhow::Result<()> {
         use crate::mesh::credentials_checker::tests::{
-            create_custom_credentials_checker, create_vvmconfig, SdClaimsBuilder,
+            SdClaimsBuilder, create_custom_credentials_checker, create_vvmconfig,
         };
         use crate::mesh::dice_chains::AuthenticatedCsr;
         use crypto_rpc::cert::build_ec_private_key;

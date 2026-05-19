@@ -15,17 +15,17 @@
 use rustutils::android::system_properties;
 
 use super::peer_connection::PeerConnection;
-use super::{vvm_config::VmConfig, VvmConfig};
-use crate::authz::proto::{from_peer_local_acls_proto, to_peer_local_acls_proto};
+use super::{VvmConfig, vvm_config::VmConfig};
 use crate::authz::MeshAclPolicyProvider;
+use crate::authz::proto::{from_peer_local_acls_proto, to_peer_local_acls_proto};
 use crate::ca::service::RootCertCommand;
 use crate::kv::ServiceRegistry;
-use crate::mesh::async_client::{MeshConnector, MeshManagerAsyncClient};
 use crate::mesh::UdsPubsProvisioner;
+use crate::mesh::async_client::{MeshConnector, MeshManagerAsyncClient};
 use crate::power_state::SimplePowerState;
 use sdv_authz::AuthzService;
 
-use anyhow::{bail, Context};
+use anyhow::{Context, bail};
 use crypto_rpc::cert::base32_x509_common_name_to_string;
 use futures::future::join_all;
 use grpcio::Environment;
@@ -586,7 +586,7 @@ pub(crate) mod test_support {
     pub(crate) use crate::mesh::peer_connection::test_support::{
         VM_INSTANCE_1_NAME, VM_INSTANCE_2_NAME,
     };
-    use crate::mesh::vvm_config::{create_test_uds_ca_pub, VmConfig};
+    use crate::mesh::vvm_config::{VmConfig, create_test_uds_ca_pub};
     use anyhow::anyhow;
     use crypto_rpc::cert::{build_ec_private_key, build_root_certificate};
     use openssl::pkey::PKey;
@@ -720,10 +720,10 @@ pub(crate) mod test_support {
 #[cfg(test)]
 mod tests {
     use super::test_support::{
-        create_root_cert_pem_for_vm, create_test_vvm_config, TestSingleVmAclPolicyProvider,
+        TestSingleVmAclPolicyProvider, create_root_cert_pem_for_vm, create_test_vvm_config,
     };
     use super::*;
-    use crate::mesh::vvm_config::{create_test_uds_ca_pub, VmConfig};
+    use crate::mesh::vvm_config::{VmConfig, create_test_uds_ca_pub};
     use async_trait::async_trait;
     use mockall::Sequence;
     use std::collections::HashMap;
@@ -739,9 +739,9 @@ mod tests {
     use tokio::sync::Notify;
 
     use crate::mesh::peer_connection::test_support::{
+        FakePeerUnitStream, VM_INSTANCE_1_NAME, VM_INSTANCE_2_NAME, VM_INSTANCE_3_NAME,
         create_instance2_service_unit_events, create_service_unit_events, wait_for,
         wait_for_instance2_service_units_registration, wait_for_remote_service_units_registration,
-        FakePeerUnitStream, VM_INSTANCE_1_NAME, VM_INSTANCE_2_NAME, VM_INSTANCE_3_NAME,
     };
 
     use crate::mesh::async_client::{
@@ -758,7 +758,7 @@ mod tests {
         receive_command_add_root_cert, receive_command_remove_root_cert,
     };
 
-    use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
+    use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
     use coset::CborSerializable;
 
@@ -984,10 +984,12 @@ mod tests {
 
         let remote_vm_cfg = &manager.vvm_config.remote_cfgs[0];
 
-        assert!(manager
-            .service_registry
-            .get_all_service_units_by_vm_name(VM_INSTANCE_2_NAME)
-            .is_empty());
+        assert!(
+            manager
+                .service_registry
+                .get_all_service_units_by_vm_name(VM_INSTANCE_2_NAME)
+                .is_empty()
+        );
 
         let manager_clone = manager.clone();
         let remote_vm_cfg_clone = remote_vm_cfg.clone();
@@ -1028,8 +1030,10 @@ mod tests {
                 Some(&ServiceBundleName::from_str("MeshManagerTest").unwrap()),
             )
             .unwrap();
-        assert!(acl_policy_model
-            .has_service_unit(&ServiceUnitName::from_str("test-service-unit").unwrap()));
+        assert!(
+            acl_policy_model
+                .has_service_unit(&ServiceUnitName::from_str("test-service-unit").unwrap())
+        );
 
         // Check that MeshManager forwarded the root cert it received in exchange_root_certs()
         // to the CA service via the channel.
@@ -1085,10 +1089,12 @@ mod tests {
 
         let remote_vm_cfg = &manager.vvm_config.remote_cfgs[0];
 
-        assert!(manager
-            .service_registry
-            .get_all_service_units_by_vm_name(VM_INSTANCE_2_NAME)
-            .is_empty());
+        assert!(
+            manager
+                .service_registry
+                .get_all_service_units_by_vm_name(VM_INSTANCE_2_NAME)
+                .is_empty()
+        );
 
         let manager_clone = manager.clone();
         let remote_vm_cfg_clone = remote_vm_cfg.clone();
@@ -1160,8 +1166,10 @@ mod tests {
                 Some(&ServiceBundleName::from_str("MeshManagerTest").unwrap()),
             )
             .unwrap();
-        assert!(acl_policy_model
-            .has_service_unit(&ServiceUnitName::from_str("test-service-unit").unwrap()));
+        assert!(
+            acl_policy_model
+                .has_service_unit(&ServiceUnitName::from_str("test-service-unit").unwrap())
+        );
 
         // Check that MeshManager forwarded the root cert it received in exchange_root_certs()
         // to the CA service via the channel.
@@ -1739,10 +1747,12 @@ mod tests {
             }
             _ => panic!("Expected Remove command"),
         }
-        assert!(manager
-            .service_registry
-            .get_all_service_units_by_vm_name(remote_vm_name.as_ref())
-            .is_empty());
+        assert!(
+            manager
+                .service_registry
+                .get_all_service_units_by_vm_name(remote_vm_name.as_ref())
+                .is_empty()
+        );
 
         // --- Simulate Power Up (Resume) ---
         power_state_tx.send(SimplePowerState::On)?;

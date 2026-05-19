@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use super::VvmConfig;
 use super::sd_certificate_claims::SdCertificateClaims;
 use super::vvm_config::VmDicePolicies;
-use super::VvmConfig;
 
 use anyhow::anyhow;
 use ciborium::Value;
@@ -59,13 +59,13 @@ fn extract_secure_world_dice_chain(certificate_signing_request: &[u8]) -> anyhow
 pub(crate) mod tests {
     use crate::mesh::credentials_checker::tests::create_secure_world_signer_cert_der;
     use crate::mesh::dice_chains::AuthenticatedCsr;
-    use crate::mesh::vvm_config::{create_test_uds_ca_pub, VmConfig};
+    use crate::mesh::vvm_config::{VmConfig, create_test_uds_ca_pub};
     use anyhow::Ok;
     use coset::CoseSign1;
     use crypto_rpc::cert::{build_ec_private_key, public_from_private};
     use dice_policy::{
-        Constraint, DicePolicy, NodeConstraints, EXACT_MATCH_CONSTRAINT,
-        GREATER_OR_EQUAL_CONSTRAINT,
+        Constraint, DicePolicy, EXACT_MATCH_CONSTRAINT, GREATER_OR_EQUAL_CONSTRAINT,
+        NodeConstraints,
     };
     use kmr_common::vec_try;
     use openssl::pkey::{PKey, Private};
@@ -152,8 +152,10 @@ pub(crate) mod tests {
 
     fn greater_or_equal_constraint(val: i64) -> anyhow::Result<NodeConstraints> {
         Ok(NodeConstraints(
-            vec![Constraint::new(GREATER_OR_EQUAL_CONSTRAINT, vec![], ciborium::Value::from(val))
-                .map_err(|s| anyhow!(s))?]
+            vec![
+                Constraint::new(GREATER_OR_EQUAL_CONSTRAINT, vec![], ciborium::Value::from(val))
+                    .map_err(|s| anyhow!(s))?,
+            ]
             .into_boxed_slice(),
         ))
     }
@@ -314,13 +316,15 @@ pub(crate) mod tests {
                 empty_constraint(),
                 // Expects to match CDI0 dice node
                 NodeConstraints(
-                    vec![Constraint::new(
-                        EXACT_MATCH_CONSTRAINT,
-                        // For component name field
-                        vec![CONFIG_DESCRIPTOR_KEY, COMPONENT_NAME_KEY],
-                        ciborium::Value::Text("mismatch".to_string()),
-                    )
-                    .map_err(|s| anyhow!(s))?]
+                    vec![
+                        Constraint::new(
+                            EXACT_MATCH_CONSTRAINT,
+                            // For component name field
+                            vec![CONFIG_DESCRIPTOR_KEY, COMPONENT_NAME_KEY],
+                            ciborium::Value::Text("mismatch".to_string()),
+                        )
+                        .map_err(|s| anyhow!(s))?,
+                    ]
                     .into_boxed_slice(),
                 ),
                 // Expects to match CDI1 dice node
@@ -396,12 +400,14 @@ pub(crate) mod tests {
                 empty_constraint(),
                 // Expects to match CDI0 dice node
                 NodeConstraints(
-                    vec![Constraint::new(
-                        EXACT_MATCH_CONSTRAINT,
-                        vec![KEY_USAGE],
-                        ciborium::Value::Text("mismatch".to_string()),
-                    )
-                    .map_err(|s| anyhow!(s))?]
+                    vec![
+                        Constraint::new(
+                            EXACT_MATCH_CONSTRAINT,
+                            vec![KEY_USAGE],
+                            ciborium::Value::Text("mismatch".to_string()),
+                        )
+                        .map_err(|s| anyhow!(s))?,
+                    ]
                     .into_boxed_slice(),
                 ),
             ]

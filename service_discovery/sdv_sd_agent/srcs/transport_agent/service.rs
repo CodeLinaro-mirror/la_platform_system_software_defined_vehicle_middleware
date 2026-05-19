@@ -18,8 +18,8 @@ use std::sync::Arc;
 use tracing::instrument;
 
 use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::{
-    metadata::TransportMetadata::TransportMetadata,
     RegistrationToken::RegistrationToken as RegistrationTokenV2,
+    metadata::TransportMetadata::TransportMetadata,
 };
 use google_sdv_service_discovery_discovery::aidl::google::sdv::service_discovery::discovery::{
     ITransportSupportAgent::ITransportSupportAgentAsyncServer,
@@ -118,8 +118,8 @@ mod tests {
         ProcessIdentifier::ProcessIdentifier, ServiceIdentity::ServiceIdentity,
     };
     use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::{
-        metadata::ApplicationMetadata::ApplicationMetadata, AccessControl::AccessControl,
-        RegistrationToken::RegistrationToken as RegistrationTokenV2, UnitType::UnitType,
+        AccessControl::AccessControl, RegistrationToken::RegistrationToken as RegistrationTokenV2,
+        UnitType::UnitType, metadata::ApplicationMetadata::ApplicationMetadata,
     };
     use google_sdv_service_discovery_discovery::aidl::google::sdv::service_discovery::discovery::{
         ITransportSupportAgent::ITransportSupportAgentAsyncServer,

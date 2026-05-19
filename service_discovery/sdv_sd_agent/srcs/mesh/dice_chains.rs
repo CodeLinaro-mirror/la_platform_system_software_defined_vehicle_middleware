@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use anyhow::{anyhow, bail, Context};
+use anyhow::{Context, anyhow, bail};
 use coset::CoseKey;
 use crypto_rpc::cert::to_x509_common_name;
-use der::asn1::{OctetStringRef, SetOfVec};
 use der::Encode;
+use der::asn1::{OctetStringRef, SetOfVec};
 use dice_chain_verifier::VerifiedSdvDiceChain;
 use hwtrust::dice::ChainForm;
 use hwtrust::publickey::{EcKind, SignatureKind};
@@ -182,8 +182,8 @@ fn get_default_keymint_device_service() -> anyhow::Result<binder::Strong<dyn IKe
         .context("Failed to wait for IKeyMintDevice interface")
 }
 
-fn get_default_remotely_provisioned_component_service(
-) -> anyhow::Result<binder::Strong<dyn IRemotelyProvisionedComponent>> {
+fn get_default_remotely_provisioned_component_service()
+-> anyhow::Result<binder::Strong<dyn IRemotelyProvisionedComponent>> {
     let remotely_provisioned_component_descriptor: &str =
         <BpRemotelyProvisionedComponent as IRemotelyProvisionedComponent>::get_descriptor();
     let default_remotely_provisioned_component_service_name =
@@ -317,9 +317,11 @@ mod tests {
         assert!(format!("{:?}", attestation_x509.subject_name()).contains(SUBJECT));
         assert!(format!("{:?}", attestation_x509.issuer_name()).contains(SECURE_WORLD_ISSUER));
         assert!(attestation_x509.not_before().eq(&Asn1Time::from_unix(0)?));
-        assert!(attestation_x509
-            .not_after()
-            .eq(&Asn1Time::from_unix((UNDEFINED_NOT_AFTER / 1000) as libc::time_t)?));
+        assert!(
+            attestation_x509
+                .not_after()
+                .eq(&Asn1Time::from_unix((UNDEFINED_NOT_AFTER / 1000) as libc::time_t)?)
+        );
 
         Ok(())
     }

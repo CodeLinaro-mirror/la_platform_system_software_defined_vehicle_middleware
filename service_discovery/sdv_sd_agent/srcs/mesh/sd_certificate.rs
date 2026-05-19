@@ -12,10 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use super::dice_chains::{get_android_dice_chain, parse_and_verify_cbor_csr, uds_pub_from_csr};
-use super::sd_certificate_claims::{subject_name_from_vm_name, SdCertificateClaims};
-use super::vvm_config::VvmConfig;
 use super::AuthenticatedCsr;
+use super::dice_chains::{get_android_dice_chain, parse_and_verify_cbor_csr, uds_pub_from_csr};
+use super::sd_certificate_claims::{SdCertificateClaims, subject_name_from_vm_name};
+use super::vvm_config::VvmConfig;
 use anyhow::Context;
 use coset::{CborSerializable, CoseSign1};
 use crypto_rpc::cert::{build_ec_private_key, public_from_private};
@@ -157,7 +157,7 @@ fn pkey_to_cbor(pkey: PKey<Public>) -> anyhow::Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mesh::vvm_config::{create_test_uds_ca_pub, VmConfig};
+    use crate::mesh::vvm_config::{VmConfig, create_test_uds_ca_pub};
     use binder::BinderFeatures;
     use coset::{CborSerializable, CoseKey};
     use crypto_rpc::cert::build_ec_private_key;

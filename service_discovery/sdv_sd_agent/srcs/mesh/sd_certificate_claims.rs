@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use anyhow::{anyhow, bail, Context};
+use anyhow::{Context, anyhow, bail};
 use coset::{CborSerializable, CoseSign1};
 use crypto_rpc::cert::{
     set_digital_signature_key_usage, set_indefinite_validity_period, set_issuer_and_subject,
@@ -24,7 +24,7 @@ use foreign_types_shared::{ForeignType, ForeignTypeRef};
 use openssl::{
     asn1::{Asn1Object, Asn1OctetString},
     pkey::{PKey, Private, Public},
-    x509::{GeneralName, X509Builder, X509},
+    x509::{GeneralName, X509, X509Builder},
 };
 use sdv_comms_id::names::VmName;
 use std::cmp::Ordering;

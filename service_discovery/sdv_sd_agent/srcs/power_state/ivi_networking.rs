@@ -54,8 +54,8 @@ fn get_gateway_networking_service_name() -> String {
 
 const WAIT_FOR_INTERFACE_RETRY_DELAY: Duration = Duration::from_secs(1);
 
-async fn wait_for_gateway_networking_service(
-) -> Strong<dyn IPrivilegedGatewayNetworkingAsync<Tokio>> {
+async fn wait_for_gateway_networking_service()
+-> Strong<dyn IPrivilegedGatewayNetworkingAsync<Tokio>> {
     let gateway_networking_service_name = get_gateway_networking_service_name();
     loop {
         debug!("Waiting for gateway networking service...");

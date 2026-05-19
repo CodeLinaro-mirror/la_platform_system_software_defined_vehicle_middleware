@@ -24,7 +24,7 @@ use sdv_authz_policy_proto_rust::authz_policy::AuthzPolicy as AclPolicyProto;
 use sdv_comms_id::names::{PackageName, ServiceName as ServiceBundleName};
 use sdv_sd_mesh_api::sdv_sd_mesh::ServiceBundleAclPolicy;
 
-use anyhow::{anyhow, Context};
+use anyhow::{Context, anyhow};
 use protobuf::MessageDyn;
 use tracing::instrument;
 

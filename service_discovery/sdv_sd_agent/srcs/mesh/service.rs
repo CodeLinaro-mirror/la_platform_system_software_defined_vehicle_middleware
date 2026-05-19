@@ -16,13 +16,13 @@ use crate::authz::MeshAclPolicyProvider;
 
 use sdv_sd_mesh_api::identity::ServiceUnitIdentifier;
 use sdv_sd_mesh_api::sdv_sd_mesh::{
-    peer_local_service_units_event::Event::{AddServiceUnit, RemoveByIdentity, RemoveServiceUnit},
     AddServiceUnitEvent, ExchangeRootCertsRequest, ExchangeRootCertsResponse,
     GetPeerLocalAclsRequest, GetPeerLocalAclsResponse, GetUdsPubRequest, GetUdsPubResponse,
     PeerLocalServiceUnitsEvent, PingRequest, PingResponse, RemoveByIdentityEvent,
     RemoveServiceUnitEvent, SubscribePeerLocalServiceUnitsRequest,
+    peer_local_service_units_event::Event::{AddServiceUnit, RemoveByIdentity, RemoveServiceUnit},
 };
-use sdv_sd_mesh_api::sdv_sd_mesh_grpc::{create_mesh_manager, MeshManager};
+use sdv_sd_mesh_api::sdv_sd_mesh_grpc::{MeshManager, create_mesh_manager};
 
 use crate::authz::proto::{from_peer_local_acls_proto, to_peer_local_acls_proto};
 use crate::ca::service::RootCertCommand;
@@ -41,7 +41,7 @@ use crypto_rpc::cert::base32_x509_common_name_to_string;
 use std::ops::Mul;
 use std::sync::Arc;
 
-use futures::{stream, SinkExt, StreamExt};
+use futures::{SinkExt, StreamExt, stream};
 use futures_util::future::{FutureExt as _, TryFutureExt as _};
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
@@ -62,8 +62,8 @@ use mockall::automock;
 use protobuf::MessageField;
 use tokio::select;
 use tokio::sync::{broadcast, watch};
-use tokio::time::sleep;
 use tokio::time::Duration;
+use tokio::time::sleep;
 use tracing::instrument;
 
 /// When this mesh service is called by the mesh manager client of a new peer VM, we expect that
@@ -856,9 +856,9 @@ impl MeshServiceController {
 mod tests {
     use super::*;
     use crate::kv::ServiceUnitIdentifier as KvServiceUnitIdentifier;
+    use crate::mesh::AuthenticatedCsr;
     use crate::mesh::async_client::{MeshConnector, SecureMeshConnector, UnsecureMeshConnector};
     use crate::mesh::manager::test_support::TestSingleVmAclPolicyProvider;
-    use crate::mesh::AuthenticatedCsr;
     use crypto_rpc::cert::{build_ec_private_key, build_root_certificate};
     use google_sdv_identity::aidl::google::sdv::identity::ServiceFqin::ServiceFqin as ServiceFqinV2;
     use grpcio::EnvBuilder;
@@ -875,7 +875,7 @@ mod tests {
 
     use crate::mesh::peer_connection::test_support::wait_for;
     use crate::mesh::uds_pubs::test_support::{create_example_key1, create_example_key2};
-    use crate::mesh::vvm_config::{create_test_uds_ca_pub, VmConfig};
+    use crate::mesh::vvm_config::{VmConfig, create_test_uds_ca_pub};
     use sdv_sd_mesh_api::sdv_sd_mesh::ServiceBundleAclPolicy;
 
     use sdv_authz::AclPolicyModel;
@@ -918,7 +918,7 @@ mod tests {
     #[test]
     fn locked_service_exchange_root_certs() {
         use crate::mesh::credentials_checker::tests::{
-            create_custom_credentials_checker, create_vvmconfig, SdClaimsBuilder,
+            SdClaimsBuilder, create_custom_credentials_checker, create_vvmconfig,
         };
         use crypto_rpc::cert::build_ec_private_key;
         use sample_dice_handover::create_random_uds;
@@ -1054,7 +1054,7 @@ mod tests {
     #[test]
     fn locked_service_exchange_root_certs_vm_name_mismatch_err() {
         use crate::mesh::credentials_checker::tests::{
-            create_custom_credentials_checker, create_vvmconfig, SdClaimsBuilder,
+            SdClaimsBuilder, create_custom_credentials_checker, create_vvmconfig,
         };
         use crypto_rpc::cert::build_ec_private_key;
         use sample_dice_handover::create_random_uds;
@@ -1165,7 +1165,7 @@ mod tests {
     #[test]
     fn locked_service_ping_over_tls() {
         use crate::mesh::credentials_checker::tests::{
-            create_custom_credentials_checker, create_vvmconfig, SdClaimsBuilder,
+            SdClaimsBuilder, create_custom_credentials_checker, create_vvmconfig,
         };
 
         use sample_dice_handover::create_random_uds;
@@ -1767,7 +1767,7 @@ mod tests {
     #[test]
     fn locked_mesh_service_controller_power_state() {
         use crate::mesh::async_client::SecureMeshConnector;
-        use crate::mesh::credentials_checker::tests::{create_vvmconfig, SdClaimsBuilder};
+        use crate::mesh::credentials_checker::tests::{SdClaimsBuilder, create_vvmconfig};
         use sample_dice_handover::create_random_uds;
 
         let tokio_runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());

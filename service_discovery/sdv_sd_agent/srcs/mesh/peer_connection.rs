@@ -17,14 +17,14 @@ use super::async_client::{
 };
 use crate::kv::{ServiceRegistry, ServiceUnitIdentifier};
 use crate::mesh::proto_to_aidl::TryToAidl;
-use anyhow::{bail, Context};
+use anyhow::{Context, bail};
 use futures::StreamExt;
 use log::{debug, info, warn};
 use sdv_authz::AuthzService;
-use sdv_comms_id::{names::PackageName, names::ServiceUnitName, names::UnitTypeName, ServiceFqin};
+use sdv_comms_id::{ServiceFqin, names::PackageName, names::ServiceUnitName, names::UnitTypeName};
 use sdv_sd_mesh_api::sdv_sd_mesh::{
-    peer_local_service_units_event::Event, AddServiceUnitEvent, RemoveByIdentityEvent,
-    RemoveServiceUnitEvent,
+    AddServiceUnitEvent, RemoveByIdentityEvent, RemoveServiceUnitEvent,
+    peer_local_service_units_event::Event,
 };
 use std::borrow::Borrow;
 use std::str::FromStr;
@@ -229,7 +229,9 @@ fn process_add_service_unit_event(
         &definition.appMetadata,
         &service_unit_name,
     ) {
-        warn!("Authz violation: Subject FQIN {subject_fqin} from VM {vm_name} is not authorized for Service Unit {service_unit_name}");
+        warn!(
+            "Authz violation: Subject FQIN {subject_fqin} from VM {vm_name} is not authorized for Service Unit {service_unit_name}"
+        );
         return;
     }
 
@@ -279,7 +281,7 @@ pub(crate) mod test_support {
     use super::*;
 
     use anyhow::anyhow;
-    use futures::{task::Poll, Stream};
+    use futures::{Stream, task::Poll};
     use sdv_sd_mesh_api::sdv_sd_mesh::PeerLocalServiceUnitsEvent;
     use std::collections::VecDeque;
     use std::pin::Pin;
@@ -331,19 +333,19 @@ pub(crate) mod test_support {
             ServiceUnitDefinition as ServiceUnitDefinitionProto, UnitType as UnitTypeProto,
         };
         use sdv_sd_mesh_api::identity::{
-            service_identity::EcPublicKey as EcPublicKeyProto, ServiceFqin as ServiceFqinProto,
-            ServiceIdentity as ServiceIdentityProto,
+            ServiceFqin as ServiceFqinProto, ServiceIdentity as ServiceIdentityProto,
+            service_identity::EcPublicKey as EcPublicKeyProto,
         };
         use sdv_sd_mesh_api::metadata::{
-            application_metadata::typed_metadata::Metadata as MetadataProto,
-            application_metadata::TypedMetadata as TypedMetadataProto,
             ApplicationMetadata as ApplicationMetadataProto,
             PublisherUnitMetadata as PublisherUnitMetadataProto,
             ServerUnitMetadata as ServerUnitMetadataProto,
             TransportMetadata as TransportMetadataProto,
+            application_metadata::TypedMetadata as TypedMetadataProto,
+            application_metadata::typed_metadata::Metadata as MetadataProto,
         };
         use sdv_sd_mesh_api::sdv_sd_mesh::{
-            peer_local_service_units_event::Event::AddServiceUnit, AddServiceUnitEvent,
+            AddServiceUnitEvent, peer_local_service_units_event::Event::AddServiceUnit,
         };
         use std::iter::zip;
 
@@ -449,8 +451,8 @@ pub(crate) mod test_support {
 
     /// Creates a vector of events with test definitions and metadata for 2 unit types of different
     /// kinds.
-    pub(crate) fn create_instance2_service_unit_events(
-    ) -> Vec<crate::Result<PeerLocalServiceUnitsEvent, grpcio::Error>> {
+    pub(crate) fn create_instance2_service_unit_events()
+    -> Vec<crate::Result<PeerLocalServiceUnitsEvent, grpcio::Error>> {
         create_service_unit_events(VM_INSTANCE_2_NAME)
     }
 
@@ -501,8 +503,8 @@ pub(crate) mod test_support {
 #[cfg(test)]
 mod tests {
     use super::test_support::{
-        create_instance2_service_unit_events, wait_for_instance2_service_units_registration,
-        FakePeerUnitStream, VM_INSTANCE_2_NAME,
+        FakePeerUnitStream, VM_INSTANCE_2_NAME, create_instance2_service_unit_events,
+        wait_for_instance2_service_units_registration,
     };
     use super::*;
     use crate::mesh::async_client::{MockMeshManagerAsyncClient, PingResponse};

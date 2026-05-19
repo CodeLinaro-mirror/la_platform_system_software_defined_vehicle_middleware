@@ -24,19 +24,19 @@ use google_sdv_service_discovery_discovery::aidl::google::sdv::service_discovery
 use google_sdv_identity::aidl::google::sdv::identity::ProcessIdentifier::ProcessIdentifier;
 use google_sdv_privileged_service_discovery::aidl::google::sdv::privileged::service_discovery::IPrivilegedServiceRegistrationAgent::IPrivilegedServiceRegistrationAgentAsyncServer as IPrivilegedServiceRegistrationAgentAsyncServer;
 
-use crate::kv::process_identifier::get_calling_process_identifier;
 use crate::kv::ServiceRegistry;
+use crate::kv::process_identifier::get_calling_process_identifier;
 
 use std::str::FromStr;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Context};
+use anyhow::{Context, anyhow};
 use async_trait::async_trait;
 use log::{debug, error};
 use tracing::instrument;
 
 use sdv_authz::AuthzService;
-use sdv_comms_id::{names::PackageName, names::ServiceUnitName, names::UnitTypeName, ServiceFqin};
+use sdv_comms_id::{ServiceFqin, names::PackageName, names::ServiceUnitName, names::UnitTypeName};
 
 /// Populates the topic name if it is currently empty.
 ///
@@ -304,11 +304,7 @@ mod test {
 
     impl AuthzEnforcementFlag for TestAuthzEnforcementFlag {
         fn get_enforcement_strategy(&self) -> AuthzStrategy {
-            if self.enabled {
-                Default::default()
-            } else {
-                AuthzStrategy::Disabled
-            }
+            if self.enabled { Default::default() } else { AuthzStrategy::Disabled }
         }
     }
 

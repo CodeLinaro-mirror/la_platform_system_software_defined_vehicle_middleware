@@ -19,7 +19,7 @@ use super::secure_world_dice_checker::check_secure_world_dice_chain;
 use super::uds_pubs::UdsPubs;
 use super::vvm_config::VvmConfig;
 
-use anyhow::{anyhow, bail, ensure, Context};
+use anyhow::{Context, anyhow, bail, ensure};
 use coset::{CborSerializable, CoseKey};
 use dice_chain_verifier::{AndroidVerifiedBootState, SdvBootMode, VerifiedSdvDiceChain};
 use hwtrust::dice;
@@ -170,12 +170,12 @@ fn get_cdi_leaf(chain: &dice::Chain) -> anyhow::Result<&dice::Payload> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::mesh::AuthenticatedCsr;
     use crate::mesh::dice_policy_checker::tests::{
         create_good_android_sdv_policy, create_good_secure_world_policy,
     };
     use crate::mesh::sd_certificate_claims;
     use crate::mesh::vvm_config::VmConfig;
-    use crate::mesh::AuthenticatedCsr;
     use crypto_rpc::cert::{build_ec_private_key, public_from_private};
     use dice_chain_verifier::SdvConfigValues;
     use dice_policy::DicePolicy;
@@ -183,7 +183,7 @@ pub(crate) mod tests {
     use openssl::ec::{EcGroup, EcKey};
     use openssl::nid::Nid;
     use openssl::pkey::{PKey, Private, Public};
-    use sample_dice_handover::{create_random_uds, OwnedSdvDiceArtifacts, SdvDiceArtifactsBuilder};
+    use sample_dice_handover::{OwnedSdvDiceArtifacts, SdvDiceArtifactsBuilder, create_random_uds};
     use sdv_dice::CertificateIssuer;
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
     use test_dice_artifacts_builder::uds_public_key_from_uds;
@@ -192,7 +192,7 @@ pub(crate) mod tests {
         create_x509_uds_cert_chain_from_pkey_secrets,
     };
     use uds_certs::UdsCertChain;
-    use vvmtruststore::{ec_or_okp_cose_key_to_pkey, CertificateRevocationList};
+    use vvmtruststore::{CertificateRevocationList, ec_or_okp_cose_key_to_pkey};
 
     fn create_vmconfig_foo() -> anyhow::Result<VmConfig> {
         let name_str = "foo";
@@ -667,8 +667,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn check_untrusted_uds_pubs_but_with_android_uds_cert_and_missing_secure_uds_cert_is_err(
-    ) -> anyhow::Result<()> {
+    fn check_untrusted_uds_pubs_but_with_android_uds_cert_and_missing_secure_uds_cert_is_err()
+    -> anyhow::Result<()> {
         let uds = create_random_uds();
         let uds_root_ca_priv = generate_ec_p256_key()?;
         let vvm_config = create_vvmconfig_with_uds_ca_pub(public_from_private(&uds_root_ca_priv)?)?;
@@ -747,8 +747,8 @@ pub(crate) mod tests {
     /// Tests that CredentialsChecker::check fails if the received SdCertificateClaims contains a
     /// UDS certificate chain with an intermediate CA that has been revoked.
     #[test]
-    fn check_untrusted_uds_pubs_and_uds_cert_with_revoked_intermediate_ca_is_err(
-    ) -> anyhow::Result<()> {
+    fn check_untrusted_uds_pubs_and_uds_cert_with_revoked_intermediate_ca_is_err()
+    -> anyhow::Result<()> {
         let uds_android_sdv = create_random_uds();
         let uds_root_ca_priv = generate_ec_p256_key()?;
         let mut vvm_config =

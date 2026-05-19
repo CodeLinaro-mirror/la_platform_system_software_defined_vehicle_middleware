@@ -12,16 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::kv::death_watcher::DeathWatcher;
 use crate::kv::ServiceRegistryError;
+use crate::kv::death_watcher::DeathWatcher;
 
 use google_sdv_identity::aidl::google::sdv::identity::{
     ProcessIdentifier::ProcessIdentifier, ServiceFqin::ServiceFqin,
     ServiceIdentity::ServiceIdentity,
 };
 
-use std::collections::hash_map::Entry;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use log::{error, warn};
 
@@ -114,7 +114,9 @@ impl IdentityRegistry {
                 let existing_identity = self.identities_map.get(&existing_sid).expect(
                     "Identity registry corrupted. Unknown identity in `local_identities` map.",
                 );
-                warn!("Trying to register {identity:?} for ProcessIdentifier {pid:?}; but {existing_identity:?} for the same ProcessIdentifier already exists");
+                warn!(
+                    "Trying to register {identity:?} for ProcessIdentifier {pid:?}; but {existing_identity:?} for the same ProcessIdentifier already exists"
+                );
                 return Err(ServiceRegistryError::ProcessIdentityAlreadyExists {
                     existing_fqin: existing_identity.0.name.clone(),
                 });
@@ -226,7 +228,9 @@ impl IdentityRegistry {
                 for sid in sids.iter() {
                     let removed = self.remove_identity_internal(sid);
                     if removed.is_err() {
-                        panic!("IdentityRegistry may be corrupted. Unknown sid {sid:?} in `remote_identities` map.")
+                        panic!(
+                            "IdentityRegistry may be corrupted. Unknown sid {sid:?} in `remote_identities` map."
+                        )
                     }
                 }
                 Ok(())

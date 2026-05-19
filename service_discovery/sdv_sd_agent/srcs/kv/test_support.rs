@@ -14,6 +14,8 @@
 
 use crate::kv::ServiceRegistry;
 use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::{
+    AccessControl::AccessControl,
+    UnitType::UnitType,
     metadata::{
         ApplicationMetadata::{
             r#ApplicationMetadata, r#TypedMetadata::TypedMetadata as TypedMetadataAidl,
@@ -21,8 +23,6 @@ use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::c
         PublisherUnitMetadata::PublisherUnitMetadata,
         TransportMetadata::TransportMetadata,
     },
-    AccessControl::AccessControl,
-    UnitType::UnitType,
 };
 
 use google_sdv_identity::aidl::google::sdv::identity::{

@@ -270,7 +270,7 @@ pub async fn write_async(uds_public_keys: UdsPublicKeys) -> anyhow::Result<Vec<u
 mod tests {
     use super::*;
     use crate::mesh::manager::test_support::{
-        create_test_vvm_config, VM_INSTANCE_1_NAME, VM_INSTANCE_2_NAME,
+        VM_INSTANCE_1_NAME, VM_INSTANCE_2_NAME, create_test_vvm_config,
     };
     use crate::mesh::uds_pubs::test_support::{
         create_example_key1, create_example_key2, create_example_key3,
@@ -281,7 +281,7 @@ mod tests {
     use google_sdv_mesh_provisioning::binder::{self, BinderFeatures};
     use lazy_static::lazy_static;
     use std::path::PathBuf;
-    use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+    use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
     use tempfile::TempDir;
 
     type ProvisioningResult = anyhow::Result<Vec<u8>, ErrorCode>;

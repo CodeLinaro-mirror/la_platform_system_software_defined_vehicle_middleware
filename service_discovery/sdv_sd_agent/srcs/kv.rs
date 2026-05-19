@@ -20,14 +20,14 @@ pub mod unit_name_parameters_wrapper;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-use anyhow::{anyhow, Context};
+use anyhow::{Context, anyhow};
 use binder::binder_impl::Binder;
 use binder::{Interface, SpIBinder};
 
 use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::{
-    metadata::ApplicationMetadata::TypedMetadata::TypedMetadata as TypedMetadataAidl,
     AccessControl::AccessControl, RegistrationToken::RegistrationToken as RegistrationTokenV2,
     UnitType::UnitType,
+    metadata::ApplicationMetadata::TypedMetadata::TypedMetadata as TypedMetadataAidl,
 };
 use google_sdv_service_discovery_discovery::aidl::google::sdv::service_discovery::discovery::{
     ServiceUnitDefinition::ServiceUnitDefinition, UnitNameParameters::UnitNameParameters,
@@ -234,11 +234,7 @@ impl ServiceRegistry {
             .iter()
             .filter_map(|(_, _, sdi)| {
                 let sud = sdi.get_service_unit_definition();
-                if sud.unitType == unit_type {
-                    Some(sud.clone())
-                } else {
-                    None
-                }
+                if sud.unitType == unit_type { Some(sud.clone()) } else { None }
             })
             .collect()
     }
@@ -255,11 +251,7 @@ impl ServiceRegistry {
             .iter()
             .filter_map(|(_, _, sdi)| {
                 let sud = sdi.get_service_unit_definition();
-                if internal_query.is_query_match(sud) {
-                    Some(sud.clone())
-                } else {
-                    None
-                }
+                if internal_query.is_query_match(sud) { Some(sud.clone()) } else { None }
             })
             .collect::<Vec<ServiceUnitDefinition>>()
     }
@@ -555,11 +547,7 @@ impl ServiceRegistry {
             .iter()
             .filter_map(|(_, _, sdi)| {
                 let sud = sdi.get_service_unit_definition();
-                if sud.unitType == unit_type {
-                    Some(sud.clone())
-                } else {
-                    None
-                }
+                if sud.unitType == unit_type { Some(sud.clone()) } else { None }
             })
             .collect::<Vec<ServiceUnitDefinition>>();
         drop(storage);
@@ -655,11 +643,7 @@ impl ServiceRegistry {
             .iter()
             .filter_map(|(_, _, sdi)| {
                 let sud = sdi.get_service_unit_definition();
-                if query.is_query_match(sud) {
-                    Some(sud.clone())
-                } else {
-                    None
-                }
+                if query.is_query_match(sud) { Some(sud.clone()) } else { None }
             })
             .collect::<Vec<ServiceUnitDefinition>>();
         drop(storage);
@@ -705,11 +689,11 @@ mod tests {
     use crate::kv::death_watcher::{self, MockDeathWatcher};
     use crate::kv::service_unit_registry::ServiceUnitAndTransport;
 
+    use super::ServiceRegistry;
     use super::test_support::{
         get_default_test_unit_type, register_service_unit_for_test,
         register_service_unit_for_test_topic,
     };
-    use super::ServiceRegistry;
 
     use googletest::prelude::*;
     use std::str::FromStr;
@@ -861,15 +845,17 @@ mod tests {
         let caller_pid = ProcessIdentifier { pid: 42, uid: 1001 };
 
         // Check that without registration of the identity we can't register a service.
-        assert!(service_registry
-            .preregister_service_unit(
-                "service_unit_name",
-                &unit_type,
-                &acl,
-                &app_metadata,
-                &caller_pid
-            )
-            .is_none());
+        assert!(
+            service_registry
+                .preregister_service_unit(
+                    "service_unit_name",
+                    &unit_type,
+                    &acl,
+                    &app_metadata,
+                    &caller_pid
+                )
+                .is_none()
+        );
     }
 
     #[test]
@@ -1227,9 +1213,11 @@ mod tests {
         let service_registry = ServiceRegistry::default();
 
         assert!(service_registry.find_identity_by_sid_v2(999).is_none());
-        assert!(service_registry
-            .find_identity_by_fqin_v2(&ServiceFqinV2 { ..Default::default() })
-            .is_none());
+        assert!(
+            service_registry
+                .find_identity_by_fqin_v2(&ServiceFqinV2 { ..Default::default() })
+                .is_none()
+        );
     }
 
     #[test]
@@ -1275,9 +1263,11 @@ mod tests {
         );
 
         // Attempt to remove a non-existent service unit
-        assert!(service_registry
-            .remove_local_service_unit("non_existent_service_unit", &caller_pid)
-            .is_none());
+        assert!(
+            service_registry
+                .remove_local_service_unit("non_existent_service_unit", &caller_pid)
+                .is_none()
+        );
 
         // Verify that the original service unit still exists
         assert_eq!(service_registry.list_service_units_by_unit_type(&unit_type).len(), 1);
@@ -1438,12 +1428,14 @@ mod tests {
         let listener = FakeServiceUnitChangeListener::new();
         let binder_status_listener = listener.wrap_with_authz();
 
-        assert!(service_registry
-            .register_service_unit_change_listener_by_type(
-                &unit_type,
-                binder_status_listener.clone()
-            )
-            .is_ok());
+        assert!(
+            service_registry
+                .register_service_unit_change_listener_by_type(
+                    &unit_type,
+                    binder_status_listener.clone()
+                )
+                .is_ok()
+        );
 
         assert_that!(listener.get_num_on_service_unit_registered(), eq(1));
         assert_that!(listener.get_num_on_service_unit_unregistered(), eq(0));
@@ -1455,9 +1447,11 @@ mod tests {
         service_registry.remove_remote_service_unit(&service_unit_id);
         assert_that!(listener.get_num_on_service_unit_unregistered(), eq(1));
 
-        assert!(service_registry
-            .unregister_service_unit_change_listener_by_type(&unit_type, binder_status_listener)
-            .is_ok());
+        assert!(
+            service_registry
+                .unregister_service_unit_change_listener_by_type(&unit_type, binder_status_listener)
+                .is_ok()
+        );
     }
 
     #[test]
@@ -1475,12 +1469,14 @@ mod tests {
         let listener = FakeServiceUnitChangeListener::new();
         let binder_status_listener = listener.wrap_with_authz();
 
-        assert!(service_registry
-            .register_service_unit_change_listener_by_name(
-                &unit_name_parameters,
-                binder_status_listener.clone()
-            )
-            .is_ok());
+        assert!(
+            service_registry
+                .register_service_unit_change_listener_by_name(
+                    &unit_name_parameters,
+                    binder_status_listener.clone()
+                )
+                .is_ok()
+        );
 
         let identity = register_service_unit_for_test(
             &service_registry,
@@ -1501,12 +1497,14 @@ mod tests {
 
         assert_that!(listener.get_num_on_service_unit_unregistered(), eq(1));
 
-        assert!(service_registry
-            .unregister_service_unit_change_listener_by_name(
-                &unit_name_parameters,
-                binder_status_listener
-            )
-            .is_ok());
+        assert!(
+            service_registry
+                .unregister_service_unit_change_listener_by_name(
+                    &unit_name_parameters,
+                    binder_status_listener
+                )
+                .is_ok()
+        );
     }
 
     #[test]
@@ -1524,12 +1522,14 @@ mod tests {
         let listener = FakeServiceUnitChangeListener::new();
         let binder_status_listener = listener.wrap_with_authz();
 
-        assert!(service_registry
-            .register_service_unit_change_listener_by_name(
-                &unit_name_parameters,
-                binder_status_listener.clone()
-            )
-            .is_ok());
+        assert!(
+            service_registry
+                .register_service_unit_change_listener_by_name(
+                    &unit_name_parameters,
+                    binder_status_listener.clone()
+                )
+                .is_ok()
+        );
 
         let identity = register_service_unit_for_test(
             &service_registry,
@@ -1545,12 +1545,14 @@ mod tests {
 
         assert_that!(listener.get_num_on_service_unit_unregistered(), eq(1));
 
-        assert!(service_registry
-            .unregister_service_unit_change_listener_by_name(
-                &unit_name_parameters,
-                binder_status_listener
-            )
-            .is_ok());
+        assert!(
+            service_registry
+                .unregister_service_unit_change_listener_by_name(
+                    &unit_name_parameters,
+                    binder_status_listener
+                )
+                .is_ok()
+        );
     }
 
     #[test]
@@ -1568,12 +1570,14 @@ mod tests {
         let listener = FakeServiceUnitChangeListener::new();
         let binder_status_listener = listener.wrap_with_authz();
 
-        assert!(service_registry
-            .register_service_unit_change_listener_by_name(
-                &unit_name_parameters,
-                binder_status_listener.clone()
-            )
-            .is_ok());
+        assert!(
+            service_registry
+                .register_service_unit_change_listener_by_name(
+                    &unit_name_parameters,
+                    binder_status_listener.clone()
+                )
+                .is_ok()
+        );
 
         let identity = register_service_unit_for_test(
             &service_registry,
@@ -1589,12 +1593,14 @@ mod tests {
 
         assert_that!(listener.get_num_on_service_unit_unregistered(), eq(1));
 
-        assert!(service_registry
-            .unregister_service_unit_change_listener_by_name(
-                &unit_name_parameters,
-                binder_status_listener
-            )
-            .is_ok());
+        assert!(
+            service_registry
+                .unregister_service_unit_change_listener_by_name(
+                    &unit_name_parameters,
+                    binder_status_listener
+                )
+                .is_ok()
+        );
     }
 
     #[test]
@@ -1617,13 +1623,15 @@ mod tests {
         let binder_status_listener = listener.wrap_with_authz();
 
         // Register the listener.
-        assert!(service_registry
-            .register_service_unit_change_listener_by_topic(
-                &unit_type,
-                &topic_name,
-                binder_status_listener.clone()
-            )
-            .is_ok());
+        assert!(
+            service_registry
+                .register_service_unit_change_listener_by_topic(
+                    &unit_type,
+                    &topic_name,
+                    binder_status_listener.clone()
+                )
+                .is_ok()
+        );
 
         // Listener should be notified about the existing service unit.
         assert_that!(listener.get_num_on_service_unit_registered(), eq(1));
@@ -1638,13 +1646,15 @@ mod tests {
         assert_that!(listener.get_num_on_service_unit_unregistered(), eq(1));
 
         // Unregister the listener.
-        assert!(service_registry
-            .unregister_service_unit_change_listener_by_topic(
-                &unit_type,
-                &topic_name,
-                binder_status_listener
-            )
-            .is_ok());
+        assert!(
+            service_registry
+                .unregister_service_unit_change_listener_by_topic(
+                    &unit_type,
+                    &topic_name,
+                    binder_status_listener
+                )
+                .is_ok()
+        );
     }
 
     #[test]
@@ -1668,25 +1678,29 @@ mod tests {
         let binder_status_listener = listener.wrap_with_authz();
 
         // Register the listener for the correct topic name.
-        assert!(service_registry
-            .register_service_unit_change_listener_by_topic(
-                &unit_type,
-                &wrong_topic_name,
-                binder_status_listener.clone()
-            )
-            .is_ok());
+        assert!(
+            service_registry
+                .register_service_unit_change_listener_by_topic(
+                    &unit_type,
+                    &wrong_topic_name,
+                    binder_status_listener.clone()
+                )
+                .is_ok()
+        );
 
         // Listener should not be notified because the topic name doesn't match.
         assert_that!(listener.get_num_on_service_unit_registered(), eq(0));
 
         // Unregister the listener.
-        assert!(service_registry
-            .unregister_service_unit_change_listener_by_topic(
-                &unit_type,
-                &wrong_topic_name,
-                binder_status_listener
-            )
-            .is_ok());
+        assert!(
+            service_registry
+                .unregister_service_unit_change_listener_by_topic(
+                    &unit_type,
+                    &wrong_topic_name,
+                    binder_status_listener
+                )
+                .is_ok()
+        );
     }
 
     #[test]
@@ -1708,24 +1722,28 @@ mod tests {
         let binder_status_listener = listener.wrap_with_authz();
 
         // Register the listener for the correct topic name.
-        assert!(service_registry
-            .register_service_unit_change_listener_by_topic(
-                &unit_type,
-                &topic_name,
-                binder_status_listener.clone()
-            )
-            .is_ok());
+        assert!(
+            service_registry
+                .register_service_unit_change_listener_by_topic(
+                    &unit_type,
+                    &topic_name,
+                    binder_status_listener.clone()
+                )
+                .is_ok()
+        );
 
         // Listener should not be notified because the topic name doesn't match.
         assert_that!(listener.get_num_on_service_unit_registered(), eq(0));
 
         // Unregister the listener.
-        assert!(service_registry
-            .unregister_service_unit_change_listener_by_topic(
-                &unit_type,
-                &topic_name,
-                binder_status_listener
-            )
-            .is_ok());
+        assert!(
+            service_registry
+                .unregister_service_unit_change_listener_by_topic(
+                    &unit_type,
+                    &topic_name,
+                    binder_status_listener
+                )
+                .is_ok()
+        );
     }
 }

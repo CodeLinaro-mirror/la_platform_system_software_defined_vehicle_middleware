@@ -78,9 +78,9 @@ fn check(
 
 #[cfg(test)]
 mod tests {
-    use crate::mesh::sd_certificate_claims::subject_name_from_vm_name;
     use crate::mesh::AuthenticatedCsr;
-    use coset::{iana::EllipticCurve, CoseKeyBuilder, CoseSign1};
+    use crate::mesh::sd_certificate_claims::subject_name_from_vm_name;
+    use coset::{CoseKeyBuilder, CoseSign1, iana::EllipticCurve};
     use crypto_rpc::cert::{build_ec_private_key, public_from_private};
     use hwtrust::rkp::{CsrPayload, CsrV2Builder, CsrV3Builder, KeysToSign, ProtectedData};
     use openssl::pkey::{PKey, Private};

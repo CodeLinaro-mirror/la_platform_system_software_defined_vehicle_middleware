@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use anyhow::Context;
-use openssl::hash::{hash, MessageDigest};
+use openssl::hash::{MessageDigest, hash};
 
 pub(crate) fn sha256(data: &[u8]) -> anyhow::Result<Vec<u8>> {
     let digest_bytes =

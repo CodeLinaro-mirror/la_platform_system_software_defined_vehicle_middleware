@@ -18,16 +18,16 @@ use sdv_sd_mesh_api::discovery::{
 };
 
 use sdv_sd_mesh_api::metadata::{
-    application_metadata::typed_metadata::Metadata as MetadataProto,
-    application_metadata::TypedMetadata as TypedMetadataProto,
     ApplicationMetadata as ApplicationMetadataProto,
     PublisherUnitMetadata as PublisherUnitMetadataProto,
     ServerUnitMetadata as ServerUnitMetadataProto, TransportMetadata as TransportMetadataProto,
+    application_metadata::TypedMetadata as TypedMetadataProto,
+    application_metadata::typed_metadata::Metadata as MetadataProto,
 };
 
 use sdv_sd_mesh_api::identity::{
-    service_identity::EcPublicKey as EcPublicKeyProto, ServiceFqin as ServiceFqinProto,
-    ServiceIdentity as ServiceIdentityProto,
+    ServiceFqin as ServiceFqinProto, ServiceIdentity as ServiceIdentityProto,
+    service_identity::EcPublicKey as EcPublicKeyProto,
 };
 
 use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::{

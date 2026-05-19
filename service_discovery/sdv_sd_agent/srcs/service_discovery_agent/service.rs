@@ -29,14 +29,14 @@ use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::c
 {ApplicationMetadata, TypedMetadata::TypedMetadata};
 
 use sdv_authz::AuthzService;
-use sdv_comms_id::names::TopicName;
 use sdv_comms_id::ServiceFqin;
+use sdv_comms_id::names::TopicName;
 
+use crate::ServiceRegistry;
 use crate::authz::create_authz_filter_for_sud;
 use crate::kv::process_identifier::get_calling_process_identifier;
 use crate::listeners::ServiceUnitChangeListener;
 use crate::unit_type_utils::deprecate_unit_type_owner;
-use crate::ServiceRegistry;
 use async_trait::async_trait;
 use binder::{ExceptionCode, Status};
 use log::{error, warn};
@@ -672,8 +672,8 @@ impl IPrivilegedServiceDiscoveryAgentAsyncServer for ServiceDiscoveryAgentServic
 #[cfg(test)]
 mod test {
     use crate::{
-        kv::ServiceRegistry, service_discovery_agent::service::ServiceUnitDefinition,
-        ServiceDiscoveryAgentService,
+        ServiceDiscoveryAgentService, kv::ServiceRegistry,
+        service_discovery_agent::service::ServiceUnitDefinition,
     };
     use anyhow::anyhow;
     use binder::BinderFeatures;
@@ -683,11 +683,11 @@ mod test {
         ServiceIdentity::{EcPublicKey::EcPublicKey, ServiceIdentity as ServiceIdentityV2},
     };
     use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::{
+        AccessControl::AccessControl,
+        UnitType::UnitType,
         metadata::{
             ApplicationMetadata::ApplicationMetadata, TransportMetadata::TransportMetadata,
         },
-        AccessControl::AccessControl,
-        UnitType::UnitType,
     };
     use google_sdv_service_discovery_discovery::aidl::google::sdv::service_discovery::discovery::{
         IServiceUnitChangeListener::{BnServiceUnitChangeListener, IServiceUnitChangeListener},
@@ -726,11 +726,7 @@ mod test {
 
     impl AuthzEnforcementFlag for TestAuthzEnforcementFlag {
         fn get_enforcement_strategy(&self) -> AuthzStrategy {
-            if self.0 {
-                AuthzStrategy::default()
-            } else {
-                AuthzStrategy::Disabled
-            }
+            if self.0 { AuthzStrategy::default() } else { AuthzStrategy::Disabled }
         }
     }
 
@@ -962,9 +958,11 @@ mod test {
         let invalid_target_identity = get_invalid_target_identity_pid();
         assert!(service_registry.register_identity_v2(caller_identity, None, &CALLER_PID).is_ok());
         assert!(service_registry.register_identity_v2(target_identity, None, &TARGET_PID).is_ok());
-        assert!(service_registry
-            .register_identity_v2(invalid_target_identity, None, &INVALID_TARGET_PID)
-            .is_ok());
+        assert!(
+            service_registry
+                .register_identity_v2(invalid_target_identity, None, &INVALID_TARGET_PID)
+                .is_ok()
+        );
         register_service_units(Arc::clone(&service_registry))?;
 
         let acl_policy_provider: Arc<dyn AclPolicyProvider> =
@@ -1143,9 +1141,9 @@ mod test {
             Ok(None)
         ));
         assert!(sd_agent_service.get_service_unit(&target_fqin, invalid, &CALLER_PID).is_err());
-        assert!(sd_agent_service
-            .get_service_unit(&invalid_target_fqin, allowed, &CALLER_PID)
-            .is_err());
+        assert!(
+            sd_agent_service.get_service_unit(&invalid_target_fqin, allowed, &CALLER_PID).is_err()
+        );
         Ok(())
     }
 
@@ -1168,18 +1166,18 @@ mod test {
             Ok(None)
         ));
         assert!(sd_agent_service.get_service_unit(&target_fqin, invalid, &CALLER_PID).is_err());
-        assert!(sd_agent_service
-            .get_service_unit(&invalid_target_fqin, allowed, &CALLER_PID)
-            .is_err());
-        assert!(sd_agent_service
-            .get_service_unit(&invalid_target_fqin, allowed, &CALLER_PID)
-            .is_err());
+        assert!(
+            sd_agent_service.get_service_unit(&invalid_target_fqin, allowed, &CALLER_PID).is_err()
+        );
+        assert!(
+            sd_agent_service.get_service_unit(&invalid_target_fqin, allowed, &CALLER_PID).is_err()
+        );
         Ok(())
     }
 
     #[test]
-    fn register_unregister_service_unit_change_listener_by_type_authz_disabled_test(
-    ) -> anyhow::Result<()> {
+    fn register_unregister_service_unit_change_listener_by_type_authz_disabled_test()
+    -> anyhow::Result<()> {
         let sd_agent_service = create_sd_agent_service(false)?;
         let suds = Arc::new(Mutex::new(Vec::new()));
         let listener = BnServiceUnitChangeListener::new_binder(
@@ -1220,8 +1218,8 @@ mod test {
     }
 
     #[test]
-    fn register_unregister_service_unit_change_listener_by_type_authz_enforced_test(
-    ) -> anyhow::Result<()> {
+    fn register_unregister_service_unit_change_listener_by_type_authz_enforced_test()
+    -> anyhow::Result<()> {
         let sd_agent_service = create_sd_agent_service(true)?;
         let suds = Arc::new(Mutex::new(Vec::new()));
         let listener = BnServiceUnitChangeListener::new_binder(
@@ -1259,8 +1257,8 @@ mod test {
     }
 
     #[test]
-    fn register_unregister_service_unit_change_listener_by_name_authz_disabled_test(
-    ) -> anyhow::Result<()> {
+    fn register_unregister_service_unit_change_listener_by_name_authz_disabled_test()
+    -> anyhow::Result<()> {
         let sd_agent_service = create_sd_agent_service(false)?;
         let suds = Arc::new(Mutex::new(Vec::new()));
         let listener = BnServiceUnitChangeListener::new_binder(
@@ -1306,8 +1304,8 @@ mod test {
     }
 
     #[test]
-    fn register_unregister_service_unit_change_listener_by_name_authz_enforced_test(
-    ) -> anyhow::Result<()> {
+    fn register_unregister_service_unit_change_listener_by_name_authz_enforced_test()
+    -> anyhow::Result<()> {
         let sd_agent_service = create_sd_agent_service(true)?;
         let suds = Arc::new(Mutex::new(Vec::new()));
         let listener = BnServiceUnitChangeListener::new_binder(

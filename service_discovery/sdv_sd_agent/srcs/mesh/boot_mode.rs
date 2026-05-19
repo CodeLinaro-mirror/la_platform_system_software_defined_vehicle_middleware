@@ -60,7 +60,7 @@ fn check_verified_boot_state(boot_mode: SdvBootMode) -> anyhow::Result<()> {
         None => {
             return Err(anyhow!(
                 "Android system property {SYSTEM_PROP_VERIFIED_BOOT_STATE} not set"
-            ))
+            ));
         }
     };
     Ok(())

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::kv::{process_identifier::get_calling_process_identifier, ServiceRegistry};
+use crate::kv::{ServiceRegistry, process_identifier::get_calling_process_identifier};
 use async_trait::async_trait;
 use google_sdv_ca::aidl::google::sdv::ca::{
     IAuthoritiesListener::IAuthoritiesListener,
@@ -26,10 +26,10 @@ use google_sdv_ca::binder::{Status, StatusCode};
 use itertools::Itertools;
 use openssl::{
     pkey::{PKey, Private, Public},
-    x509::{X509Req, X509},
+    x509::{X509, X509Req},
 };
 
-use anyhow::{bail, Context};
+use anyhow::{Context, bail};
 use crypto_rpc::cert::{build_leaf_certificate, chain_root_to_leaf, verify_request};
 use log::{debug, error, info, warn};
 use sdv_comms_id::ServiceFqin;
@@ -377,7 +377,7 @@ impl DisabledCAService {
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
-    use anyhow::{anyhow, ensure, Context};
+    use anyhow::{Context, anyhow, ensure};
     use std::time::Duration;
 
     const TEST_TIMEOUT: Duration = Duration::from_secs(3);
@@ -665,11 +665,7 @@ mod tests {
 
         mock_listener.expect_onAuthoritiesChanged().times(3).returning(move |_| {
             let count = notification_count_clone.fetch_add(1, Ordering::SeqCst);
-            if count < 2 {
-                Ok(())
-            } else {
-                Err(Status::from(StatusCode::DEAD_OBJECT))
-            }
+            if count < 2 { Ok(()) } else { Err(Status::from(StatusCode::DEAD_OBJECT)) }
         });
 
         let mock_listener_service: Strong<dyn IAuthoritiesListener> =

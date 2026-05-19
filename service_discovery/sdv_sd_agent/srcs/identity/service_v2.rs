@@ -26,13 +26,13 @@ use google_sdv_identity::aidl::google::sdv::identity::{
 
 use crate::identity::id_gen::SidGenerator;
 use crate::identity::lazy_identity_verifier::{IdentityVerifierProvider, LazyIdentityVerifier};
+use crate::kv::ServiceRegistry;
 use crate::kv::death_watcher::{self, DeathWatcher};
 use crate::kv::process_identifier::get_calling_process_identifier;
-use crate::kv::ServiceRegistry;
 use crate::mesh::VvmConfig;
 use native_services_names::NativeServicesNames;
 
-use sdv_comms_id::{names::VmName, ServiceFqin};
+use sdv_comms_id::{ServiceFqin, names::VmName};
 
 use anyhow::anyhow;
 use anyhow::ensure;
@@ -288,7 +288,7 @@ mod tests {
     use super::*;
     use crate::identity::lazy_identity_verifier::MockIdentityVerifierProvider;
     use crate::kv::ServiceRegistry;
-    use crate::mesh::vvm_config::{create_test_uds_ca_pub, VmConfig};
+    use crate::mesh::vvm_config::{VmConfig, create_test_uds_ca_pub};
 
     use binder::{BinderFeatures, Strong};
     use std::default::Default;
@@ -469,9 +469,11 @@ mod tests {
     fn verify_fqin_for_process_fails_for_unknown_native_service_uid() -> anyhow::Result<()> {
         let identity_manager = create_identity_manager_for_test()?;
         let process_identifier = ProcessIdentifierAidl { pid: 1, uid: get_untrusted_uid() };
-        assert!(identity_manager
-            .verify_fqin_for_process(&process_identifier, &create_test_fqin())
-            .is_err());
+        assert!(
+            identity_manager
+                .verify_fqin_for_process(&process_identifier, &create_test_fqin())
+                .is_err()
+        );
         Ok(())
     }
 
@@ -486,15 +488,17 @@ mod tests {
             serviceInstanceName: "default".to_string(),
         };
         let process_identifier = ProcessIdentifierAidl { pid: 1, uid: update_manager_uid };
-        assert!(identity_manager
-            .verify_fqin_for_process(&process_identifier, &not_update_manager_agent_fqin)
-            .is_err());
+        assert!(
+            identity_manager
+                .verify_fqin_for_process(&process_identifier, &not_update_manager_agent_fqin)
+                .is_err()
+        );
         Ok(())
     }
 
     #[test]
-    fn verify_fqin_for_process_succeeds_for_native_service_and_mock_is_not_called(
-    ) -> anyhow::Result<()> {
+    fn verify_fqin_for_process_succeeds_for_native_service_and_mock_is_not_called()
+    -> anyhow::Result<()> {
         let mut mock_verifier_provider = MockIdentityVerifierProvider::new();
         mock_verifier_provider.expect_get().times(0);
 
@@ -536,9 +540,11 @@ mod tests {
             })?;
         let process_identifier = ProcessIdentifierAidl { pid: 1, uid: 123 };
 
-        assert!(identity_manager
-            .verify_fqin_for_process(&process_identifier, &create_test_fqin())
-            .is_err());
+        assert!(
+            identity_manager
+                .verify_fqin_for_process(&process_identifier, &create_test_fqin())
+                .is_err()
+        );
 
         Ok(())
     }

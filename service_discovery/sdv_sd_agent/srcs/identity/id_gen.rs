@@ -14,7 +14,7 @@
 
 use crate::mesh::VvmConfig;
 use crate::sha256::sha256;
-use anyhow::{bail, Context};
+use anyhow::{Context, bail};
 use sdv_comms_id::ServiceFqin;
 use std::time::{Duration, Instant};
 
@@ -178,7 +178,7 @@ fn calculate_local_vm_index(vvm_config: &VvmConfig) -> anyhow::Result<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mesh::vvm_config::{create_test_uds_ca_pub, VmConfig};
+    use crate::mesh::vvm_config::{VmConfig, create_test_uds_ca_pub};
     use std::cell::Cell;
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
     use vvmtruststore::CertificateRevocationList;
@@ -395,10 +395,12 @@ mod tests {
 
         let result = sid_gen.generate_sid(&fqin, &is_sid_taken);
         assert!(result.is_err(), "Expected an error after max retries");
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .contains(&format!("after {MAX_SID_GENERATION_RETRIES} retries")));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains(&format!("after {MAX_SID_GENERATION_RETRIES} retries"))
+        );
         Ok(())
     }
 }
