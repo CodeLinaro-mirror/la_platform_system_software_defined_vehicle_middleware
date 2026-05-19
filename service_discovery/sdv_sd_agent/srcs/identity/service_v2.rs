@@ -14,8 +14,6 @@
 
 use google_sdv_identity::aidl::google::sdv::identity::IIdentityAgent::IIdentityAgentAsyncServer as IIdentityAgentV2AsyncServer;
 use google_sdv_identity::binder::{ExceptionCode, Interface, Result as BinderResult};
-use google_sdv_privileged_identity::aidl::google::sdv::privileged::identity::IPrivilegedIdentityAgent::IPrivilegedIdentityAgentAsyncServer as IPrivilegedIdentityAgentAsyncServer;
-use google_sdv_privileged_identity::binder::Result as GatewayBinderResult;
 
 use google_sdv_identity::aidl::google::sdv::identity::{
     ProcessIdentifier::ProcessIdentifier as ProcessIdentifierAidl,
@@ -100,16 +98,6 @@ impl IdentityAgentV2 {
             sid_gen: SidGenerator::try_new(vvm_config)?,
             self_vm_name,
         })
-    }
-
-    pub(crate) fn new_shallow_copy(source: &IdentityAgentV2) -> Self {
-        IdentityAgentV2 {
-            service_registry: source.service_registry.clone(),
-            identity_verifier: Box::new(LazyIdentityVerifier::default()),
-            native_services_names: source.native_services_names.clone(),
-            sid_gen: source.sid_gen.clone(),
-            self_vm_name: source.self_vm_name.clone(),
-        }
     }
 
     fn create_identity(
@@ -244,42 +232,6 @@ impl IIdentityAgentV2AsyncServer for IdentityAgentV2 {
         process_identifier: &ProcessIdentifierAidl,
     ) -> BinderResult<Option<ServiceIdentityV2Aidl>> {
         Ok(self.service_registry.find_identity_by_process_identifier(process_identifier))
-    }
-}
-
-// TODO: b/496533927 - call SD directly from Apps on IVI as well and remove this interface.
-#[allow(non_snake_case)] // generated AIDL interface
-#[async_trait]
-impl IPrivilegedIdentityAgentAsyncServer for IdentityAgentV2 {
-    #[instrument(
-        name = "sd::IPrivilegedIdentityAgentAsyncServer::createIdentityForProcess",
-        skip_all
-    )]
-    async fn createIdentityForProcess(
-        &self,
-        pub_key: &EcPublicKeyAidl,
-        provided_fqin: &ServiceFqinV2Aidl,
-        client_binder: &SpIBinder,
-        process_identifier: &ProcessIdentifierAidl,
-    ) -> GatewayBinderResult<ServiceIdentityV2Aidl> {
-        // On IVI, the SDV Gateway calls this interface on behalf of an Android App using the
-        // process identifier of that app.
-        self.verify_fqin_for_process(process_identifier, provided_fqin).map_err(|err| {
-            error!("Rejecting registration of FQIN {provided_fqin:?} for {process_identifier:?} ({err})");
-            Status::new_exception_str(ExceptionCode::SECURITY, Some(err.to_string()))
-        })?;
-
-        let new_identity = self.create_identity(pub_key, provided_fqin)?;
-
-        match self.service_registry.register_identity_v2(
-            new_identity.clone(),
-            Some(Box::new(DeathWatcherImpl::new(client_binder.clone()))),
-            process_identifier,
-        ) {
-            Ok(None) => Ok(new_identity),
-            Ok(Some(existing_identity)) => Ok(existing_identity),
-            Err(_) => Err(Status::new_service_specific_error(-1, None)),
-        }
     }
 }
 

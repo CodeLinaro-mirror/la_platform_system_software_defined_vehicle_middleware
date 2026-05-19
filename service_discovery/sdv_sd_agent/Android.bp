@@ -32,8 +32,6 @@ rust_defaults {
         "google.sdv.init_open_dice-rust",
         "google.sdv.mesh-status-V1-rust",
         "google.sdv.mesh.provisioning-V1-rust",
-        "google.sdv.privileged.identity-V2-rust",
-        "google.sdv.privileged.service_discovery-V2-rust",
         "google.sdv.service_discovery.common-V2-rust",
         "google.sdv.service_discovery.discovery-V2-rust",
         "google.sdv.vpm-V1-rust",

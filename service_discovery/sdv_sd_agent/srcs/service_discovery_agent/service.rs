@@ -23,7 +23,6 @@ use google_sdv_service_discovery_discovery::aidl::google::sdv::service_discovery
 
 use google_sdv_identity::aidl::google::sdv::identity::ProcessIdentifier::ProcessIdentifier;
 use google_sdv_identity::aidl::google::sdv::identity::ServiceFqin::ServiceFqin as AidlServiceFqin;
-use google_sdv_privileged_service_discovery::aidl::google::sdv::privileged::service_discovery::IPrivilegedServiceDiscoveryAgent::IPrivilegedServiceDiscoveryAgentAsyncServer;
 use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::UnitType::UnitType;
 use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::metadata::ApplicationMetadata::
 {ApplicationMetadata, TypedMetadata::TypedMetadata};
@@ -544,128 +543,6 @@ impl IServiceDiscoveryAgentAsyncServer for ServiceDiscoveryAgentService {
         _listener: &binder::Strong<dyn ITopicFetchListener>,
     ) -> binder::Result<()> {
         unimplemented!()
-    }
-}
-
-#[allow(non_snake_case)] // generated AIDL interface
-#[async_trait]
-impl IPrivilegedServiceDiscoveryAgentAsyncServer for ServiceDiscoveryAgentService {
-    #[instrument(
-        name = "sd::IPrivilegedServiceDiscoveryAgent::fetchServiceUnitsByTypeForProcess",
-        skip_all
-    )]
-    async fn fetchServiceUnitsByTypeForProcess(
-        &self,
-        unit_type: &UnitType,
-        listener: &binder::Strong<dyn IServiceUnitFetchListener>,
-        process_identifier: &ProcessIdentifier,
-    ) -> binder::Result<()> {
-        let unit_type: UnitType = deprecate_unit_type_owner(unit_type.clone());
-
-        self.fetch_service_units_by_type(&unit_type, listener, process_identifier)
-    }
-
-    #[instrument(
-        name = "sd::IPrivilegedServiceDiscoveryAgent::fetchServiceUnitsByNameForProcess",
-        skip_all
-    )]
-    async fn fetchServiceUnitsByNameForProcess(
-        &self,
-        query: &UnitNameParameters,
-        listener: &binder::Strong<dyn IServiceUnitFetchListener>,
-        process_identifier: &ProcessIdentifier,
-    ) -> binder::Result<()> {
-        self.fetch_service_units_by_name(query, listener, process_identifier)
-    }
-
-    #[instrument(name = "sd::IPrivilegedServiceDiscoveryAgent::getServiceUnitForProcess", skip_all)]
-    async fn getServiceUnitForProcess(
-        &self,
-        fqin: &AidlServiceFqin,
-        service_unit_name: &str,
-        process_identifier: &ProcessIdentifier,
-    ) -> binder::Result<Option<ServiceUnitDefinition>> {
-        self.get_service_unit(fqin, service_unit_name, process_identifier)
-    }
-
-    #[instrument(
-        name = "sd::IPrivilegedServiceDiscoveryAgent::registerServiceUnitChangeListenerByTypeForProcess",
-        skip_all
-    )]
-    async fn registerServiceUnitChangeListenerByTypeForProcess(
-        &self,
-        unit_type: &UnitType,
-        listener: &binder::Strong<dyn IServiceUnitChangeListener>,
-        process_identifier: &ProcessIdentifier,
-    ) -> binder::Result<()> {
-        let unit_type: UnitType = deprecate_unit_type_owner(unit_type.clone());
-
-        self.register_service_unit_change_listener_by_type(&unit_type, listener, process_identifier)
-    }
-
-    #[instrument(
-        name = "sd::IPrivilegedServiceDiscoveryAgent::unregisterServiceUnitChangeListenerByTypeForProcess",
-        skip_all
-    )]
-    async fn unregisterServiceUnitChangeListenerByTypeForProcess(
-        &self,
-        unit_type: &UnitType,
-        listener: &binder::Strong<dyn IServiceUnitChangeListener>,
-        process_identifier: &ProcessIdentifier,
-    ) -> binder::Result<()> {
-        let unit_type: UnitType = deprecate_unit_type_owner(unit_type.clone());
-
-        self.unregister_service_unit_change_listener_by_type(
-            &unit_type,
-            listener,
-            process_identifier,
-        )
-    }
-
-    #[instrument(
-        name = "sd::IPrivilegedServiceDiscoveryAgent::registerServiceUnitChangeListenerByNameForProcess",
-        skip_all
-    )]
-    async fn registerServiceUnitChangeListenerByNameForProcess(
-        &self,
-        unit_name_params: &UnitNameParameters,
-        listener: &binder::Strong<dyn IServiceUnitChangeListener>,
-        process_identifier: &ProcessIdentifier,
-    ) -> binder::Result<()> {
-        self.register_service_unit_change_listener_by_name(
-            unit_name_params,
-            listener,
-            process_identifier,
-        )
-    }
-
-    #[instrument(
-        name = "sd::IPrivilegedServiceDiscoveryAgent::unregisterServiceUnitChangeListenerByNameForProcess",
-        skip_all
-    )]
-    async fn unregisterServiceUnitChangeListenerByNameForProcess(
-        &self,
-        unit_name_params: &UnitNameParameters,
-        listener: &binder::Strong<dyn IServiceUnitChangeListener>,
-        process_identifier: &ProcessIdentifier,
-    ) -> binder::Result<()> {
-        self.unregister_service_unit_change_listener_by_name(
-            unit_name_params,
-            listener,
-            process_identifier,
-        )
-    }
-
-    #[instrument(
-        name = "sd::IPrivilegedServiceDiscoveryAgent::unregisterServiceUnitChangeListenerForProcess",
-        skip_all
-    )]
-    async fn unregisterServiceUnitChangeListenerForProcess(
-        &self,
-        _listener: &binder::Strong<dyn IServiceUnitChangeListener>,
-        process_identifier: &ProcessIdentifier,
-    ) -> binder::Result<()> {
-        self.unregister_service_unit_change_listener(_listener, process_identifier)
     }
 }
 

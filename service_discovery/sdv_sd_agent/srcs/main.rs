@@ -89,15 +89,6 @@ use google_sdv_authz::aidl::google::sdv::authz::IAuthzService::{
     BnAuthzService, BpAuthzService, IAuthzService,
 };
 
-use google_sdv_privileged_service_discovery::aidl::google::sdv::privileged::service_discovery::IPrivilegedServiceDiscoveryAgent::{
-    IPrivilegedServiceDiscoveryAgent, BpPrivilegedServiceDiscoveryAgent, BnPrivilegedServiceDiscoveryAgent};
-
-use google_sdv_privileged_service_discovery::aidl::google::sdv::privileged::service_discovery::IPrivilegedServiceRegistrationAgent::{
-    IPrivilegedServiceRegistrationAgent, BpPrivilegedServiceRegistrationAgent, BnPrivilegedServiceRegistrationAgent};
-
-use google_sdv_privileged_identity::aidl::google::sdv::privileged::identity::IPrivilegedIdentityAgent::{
-    IPrivilegedIdentityAgent, BpPrivilegedIdentityAgent, BnPrivilegedIdentityAgent};
-
 static LOG_TAG: &str = "SdvServiceManagerServer";
 
 macro_rules! register_binder_ipc_server {
@@ -176,56 +167,6 @@ fn register_authz_service(authz_service: Arc<AuthzService>) -> Result<()> {
     Ok(())
 }
 
-fn register_privileged_identity_agent(identity_agent: IdentityAgentV2) -> Result<()> {
-    let descriptor = <BpPrivilegedIdentityAgent as IPrivilegedIdentityAgent>::get_descriptor()
-        .to_owned()
-        + "/default";
-    let service =
-        BnPrivilegedIdentityAgent::new_async_binder(identity_agent, binder_rt(), binder_features());
-    binder::add_service(&descriptor, service.as_binder()).with_context(|| {
-        "Couldn't register Binder Server for SDV SD IPrivilegedIdentityAgent".to_string()
-    })?;
-    Ok(())
-}
-
-fn register_privileged_service_discovery_agent(
-    service_registry: Arc<ServiceRegistry>,
-    authz_service: Arc<AuthzService>,
-) -> Result<()> {
-    let descriptor =
-        <BpPrivilegedServiceDiscoveryAgent as IPrivilegedServiceDiscoveryAgent>::get_descriptor()
-            .to_owned()
-            + "/default";
-    let service = BnPrivilegedServiceDiscoveryAgent::new_async_binder(
-        ServiceDiscoveryAgentService::new(service_registry, authz_service),
-        binder_rt(),
-        binder_features(),
-    );
-    binder::add_service(&descriptor, service.as_binder()).with_context(|| {
-        "Couldn't register Binder Server for SDV SD IPrivilegedServiceDiscoveryAgent".to_string()
-    })?;
-    Ok(())
-}
-
-fn register_privileged_service_registration_agent(
-    service_registry: Arc<ServiceRegistry>,
-    authz_service: Arc<AuthzService>,
-) -> Result<()> {
-    let descriptor =
-        <BpPrivilegedServiceRegistrationAgent as IPrivilegedServiceRegistrationAgent>::get_descriptor()
-            .to_owned()
-            + "/default";
-    let service = BnPrivilegedServiceRegistrationAgent::new_async_binder(
-        ServiceRegistrationAgent::new(service_registry, authz_service),
-        binder_rt(),
-        binder_features(),
-    );
-    binder::add_service(&descriptor, service.as_binder()).with_context(|| {
-        "Couldn't register Binder Server for SDV SD IPrivilegedServiceRegistrationAgent".to_string()
-    })?;
-    Ok(())
-}
-
 #[inline]
 fn binder_rt() -> binder_tokio::TokioRuntime<tokio::runtime::Runtime> {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -285,7 +226,7 @@ fn run_binder_servers(
     info!("Mesh status service running...");
 
     let identity_agent = IdentityAgentV2::new(service_registry.clone(), &vvm_config)?;
-    let identity_agent_copy = IdentityAgentV2::new_shallow_copy(&identity_agent);
+
     register_binder_ipc_server!(identity::IdentityAgent: {
         identity_agent
     })?;
@@ -302,15 +243,6 @@ fn run_binder_servers(
 
     register_authz_service(authz_service.clone())?;
     info!("SDV IAuthzService running...");
-
-    register_privileged_identity_agent(identity_agent_copy)?;
-    info!("SDV IPrivilegedIdentityAgent running...");
-
-    register_privileged_service_discovery_agent(service_registry.clone(), authz_service.clone())?;
-    info!("SDV IPrivilegedServiceDiscoveryAgent running...");
-
-    register_privileged_service_registration_agent(service_registry.clone(), authz_service)?;
-    info!("SDV IPrivilegedServiceRegistrationAgent running...");
 
     Ok(())
 }

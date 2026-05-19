@@ -22,7 +22,6 @@ use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::c
     ApplicationMetadata, TypedMetadata::TypedMetadata};
 use google_sdv_service_discovery_discovery::aidl::google::sdv::service_discovery::discovery::IServiceRegistrationAgent::IServiceRegistrationAgentAsyncServer;
 use google_sdv_identity::aidl::google::sdv::identity::ProcessIdentifier::ProcessIdentifier;
-use google_sdv_privileged_service_discovery::aidl::google::sdv::privileged::service_discovery::IPrivilegedServiceRegistrationAgent::IPrivilegedServiceRegistrationAgentAsyncServer as IPrivilegedServiceRegistrationAgentAsyncServer;
 
 use crate::kv::ServiceRegistry;
 use crate::kv::process_identifier::get_calling_process_identifier;
@@ -229,37 +228,6 @@ impl IServiceRegistrationAgentAsyncServer for ServiceRegistrationAgent {
             service_unit_name,
             &get_calling_process_identifier(),
         )
-    }
-}
-
-#[allow(non_snake_case)] // generated AIDL interface
-#[async_trait]
-impl IPrivilegedServiceRegistrationAgentAsyncServer for ServiceRegistrationAgent {
-    #[instrument(name = "sd::IServiceRegistrationAgent::registerServiceUnitForProcess", skip_all)]
-    async fn registerServiceUnitForProcess(
-        &self,
-        service_unit_name: &str,
-        unit_type: &UnitTypeAidl,
-        acls: &AccessControl,
-        app_metadata: &ApplicationMetadata,
-        process_identifier: &ProcessIdentifier,
-    ) -> binder::Result<RegistrationTokenV2> {
-        self.register_service_unit_for_process(
-            service_unit_name,
-            unit_type,
-            acls,
-            app_metadata,
-            process_identifier,
-        )
-    }
-
-    #[instrument(name = "sd::IServiceRegistrationAgent::unregisterServiceUnitForProcess", skip_all)]
-    async fn unregisterServiceUnitForProcess(
-        &self,
-        service_unit_name: &str,
-        process_identifier: &ProcessIdentifier,
-    ) -> binder::Result<()> {
-        self.unregister_service_unit_for_process(service_unit_name, process_identifier)
     }
 }
 
