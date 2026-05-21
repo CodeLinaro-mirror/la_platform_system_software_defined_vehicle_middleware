@@ -63,43 +63,6 @@ public:
     using ListenerCallback =
             std::function<sdv::SdvStatusCode(std::optional<ServiceUnitChangeEvent>)>;
 
-    // One-time callback to receive result of listener creation, when using Create*Async.
-    using CreateCallback = std::function<void(CreateResult)>;
-
-    /**
-     * Non-Blocking
-     *
-     * Create a listener for Service Units matching the given Unit Type.
-     *
-     * Parameters:
-     *    [IN] unit_type: UnitType of desired Service Units.
-     *    [IN] listener_cb: Callback to receive notifications of matching service unit changes.
-     *    [IN] create_cb: Callback to receive result of the listener creation.
-     *
-     * Return value:
-     *    None; completion_cb will be invoked exactly once with a ServiceUnitChangeListener,
-     *    or a non-Ok SdvStatus if an error was encountered.
-     */
-    static void CreateByTypeAsync(const ctx::Context& context, const UnitType& unit_type,
-                                  ListenerCallback listener_cb, CreateCallback create_cb);
-
-    /**
-     * Non-Blocking
-     *
-     * Create a listener for Service Units matching the given Unit Type.
-     *
-     * Parameters:
-     *    [IN] unit_name_args: UnitNameDiscoveryArgs to match Service Units against.
-     *    [IN] listener_cb: Callback to receive notifications of matching service unit changes.
-     *
-     * Return value:
-     *    A future for an SdvResult containing either a ServiceUnitChangeListener, or a non-OK
-     *    SdvStatus if an error was encountered.
-     */
-    static std::future<CreateResult> CreateByTypeFuture(const ctx::Context& context,
-                                                        const UnitType& unit_type,
-                                                        ListenerCallback listener_cb);
-
     /**
      * Blocking.
      *
@@ -115,41 +78,6 @@ public:
      */
     static CreateResult CreateByType(const ctx::Context& context, const UnitType& unit_type,
                                      ListenerCallback listener_cb);
-
-    /**
-     * Non-Blocking
-     *
-     * Create a listener for Service Units matching the given Unit Name criteria.
-     *
-     * Parameters:
-     *    [IN] unit_name_args: UnitNameDiscoveryArgs to match Service Units against.
-     *    [IN] listener_cb: Callback to receive notifications of matching service unit changes.
-     *    [IN] create_cb: Callback to receive result of the listener creation.
-     *
-     * Return value:
-     *    None; completion_cb will be invoked exactly once with a ServiceUnitChangeListener,
-     *    or a non-Ok SdvStatus if an error was encountered.
-     */
-    static void CreateByNameAsync(const ctx::Context& context,
-                                  const UnitNameDiscoveryArgs& unit_name_args,
-                                  ListenerCallback listener_cb, CreateCallback create_cb);
-
-    /**
-     * Non-Blocking
-     *
-     * Create a listener for Service Units matching the given Unit Name criteria.
-     *
-     * Parameters:
-     *    [IN] unit_name_args: UnitNameDiscoveryArgs to match Service Units against.
-     *    [IN] listener_cb: Callback to receive notifications of matching service unit changes.
-     *
-     * Return value:
-     *    A future for an SdvResult containing either a ServiceUnitChangeListener, or a non-OK
-     *    SdvStatus if an error was encountered.
-     */
-    static std::future<CreateResult> CreateByNameFuture(const ctx::Context& context,
-                                                        const UnitNameDiscoveryArgs& unit_name_args,
-                                                        ListenerCallback listener_cb);
 
     /**
      * Blocking.
@@ -172,10 +100,9 @@ private:
     ServiceUnitChangeListener() = delete;
     ServiceUnitChangeListener(const ctx::Context&, ASDV_ServiceUnitChangeListenerHandle*);
 
-    // Internal implementation for Create*Async methods.
     template <auto AbiFunc, typename... OtherParams>
-    static void CreateAsync(const ctx::Context& context, ListenerCallback listener_cb,
-                            CreateCallback create_cb, OtherParams... other_params);
+    static CreateResult Create(const ctx::Context& context, ListenerCallback listener_cb,
+                               OtherParams... other_params);
 
     ctx::Context context_;
     ASDV_ServiceUnitChangeListenerHandle* handle_;

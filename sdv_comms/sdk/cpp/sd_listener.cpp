@@ -73,21 +73,10 @@ static ServiceUnitChangeEvent::Type _ConvertEventType(
     return type_map.at(abi_event_type);
 }
 
-// Common implementation for CreateByTypeAsync and CreateByNameAsync.
-//
-// The two Create...Async methods differ only in the ABI function they call and in the
-// parameter passed as unit match criteria; this function implements all the common
-// logic and takes the ABI function and the other parameter types as template parameters
-//
-// An alternate approach would have been to define a UnitCriteria type for clients that
-// is effectively a std::variant of UnitType and UnitNameDiscoveryArgs.  But we haven't
-// done that in other places in the C++ or Rust SDK, and given the possibility that we
-// define such an abstraction in the Comms core and expose it in the ABI, doing it in
-// the SDK seems like a mistake.
 template <auto AbiFunc, typename... OtherParams>
-void ServiceUnitChangeListener::CreateAsync(const ctx::Context& context,
-                                            ListenerCallback listener_cb, CreateCallback create_cb,
-                                            OtherParams... other_params) {
+ServiceUnitChangeListener::CreateResult ServiceUnitChangeListener::Create(
+        const ctx::Context& context, ServiceUnitChangeListener::ListenerCallback listener_cb,
+        OtherParams... other_params) {
     static const auto _ConvertEvent = [](ASDV_ServiceUnitChangeEvent* abi_event) {
         ASDV_ServiceUnitChangeEventType abi_event_type;
         auto status = ASDV_ServiceUnitChangeEvent_getEventType(abi_event, &abi_event_type);
@@ -101,70 +90,33 @@ void ServiceUnitChangeListener::CreateAsync(const ctx::Context& context,
 
         return ServiceUnitChangeEvent{event_type, ServiceUnitDefinition(sud_handle)};
     };
-    auto listener_abi_cb = MakeRepeatedABICallback<_ConvertEvent>(std::move(listener_cb));
-    // Listener VTable is always second to last.
+    auto listener_abi_cb =
+            [cb = std::move(listener_cb)](
+                    std::optional<ASDV_ServiceUnitChangeEvent*> val) -> sdv_status_t {
+        auto status = val ? cb(_ConvertEvent(*val)) : cb(std::nullopt);
+        return static_cast<sdv_status_t>(status);
+    };
     auto listener_vtable = MakeRepeatedVTable<AbiFunc, -2>(std::move(listener_abi_cb));
 
-    // Can't use MakeOnceABICallback because we need Context to construct ServiceUnitChangeListener,
-    // and therefore a static function can't construct it from ASDV_ServiceUnitChangeListener*.
-    //
-    // Note copy-capture of create_cb since it may be called directly below.
-    auto completion_abi_cb = [context, create_cb](ASDV_ServiceUnitChangeListenerHandle* handle,
-                                                  sdv_status_t status) {
-        if (status != ASDV_STATUS_OK) {
-            create_cb(unexpected(SdvStatus(status)));
-            return;
-        }
-        create_cb(ServiceUnitChangeListener(context, handle));
-    };
-    // Completion vtable is always last.
-    auto completion_vtable = MakeOnceVTable<AbiFunc, -1>(std::move(completion_abi_cb));
-
-    auto status = AbiFunc(context.ToABIPtr(), other_params..., listener_vtable, completion_vtable);
-    if (status != ASDV_STATUS_OK) {
-        create_cb(unexpected(SdvStatus(status)));
+    auto res =
+            MakeSynchronousAbiCall<AbiFunc>(context.ToABIPtr(), other_params..., listener_vtable);
+    if (!res.has_value()) {
+        return unexpected(res.error());
     }
-}
-
-void ServiceUnitChangeListener::CreateByTypeAsync(
-        const ctx::Context& context, const UnitType& unit_type, ListenerCallback listener_cb,
-        std::function<void(sdv::SdvResult<ServiceUnitChangeListener>)> completion_cb) {
-    CreateAsync<ASDV_ServiceDiscoveryManager_registerServiceUnitChangeListenerByType>(
-            context, std::move(listener_cb), std::move(completion_cb), ToFFI(unit_type));
-}
-
-std::future<ServiceUnitChangeListener::CreateResult> ServiceUnitChangeListener::CreateByTypeFuture(
-        const ctx::Context& context, const UnitType& unit_type, ListenerCallback listener_cb) {
-    auto [result_future, result_cb] = MakeFutureSatisfyingCallback<CreateResult>();
-    CreateByTypeAsync(context, unit_type, std::move(listener_cb), std::move(result_cb));
-    return std::move(result_future);
+    return ServiceUnitChangeListener(context, res.value());
 }
 
 ServiceUnitChangeListener::CreateResult ServiceUnitChangeListener::CreateByType(
         const ctx::Context& context, const UnitType& unit_type, ListenerCallback listener_cb) {
-    return CreateByTypeFuture(context, unit_type, std::move(listener_cb)).get();
-}
-
-void ServiceUnitChangeListener::CreateByNameAsync(const ctx::Context& context,
-                                                  const UnitNameDiscoveryArgs& unit_name_args,
-                                                  ListenerCallback listener_cb,
-                                                  CreateCallback create_cb) {
-    CreateAsync<ASDV_ServiceDiscoveryManager_registerServiceUnitChangeListenerByName>(
-            context, std::move(listener_cb), std::move(create_cb), ToFFI(unit_name_args));
-}
-
-std::future<ServiceUnitChangeListener::CreateResult> ServiceUnitChangeListener::CreateByNameFuture(
-        const ctx::Context& context, const UnitNameDiscoveryArgs& unit_name_args,
-        ListenerCallback listener_cb) {
-    auto [result_future, result_cb] = MakeFutureSatisfyingCallback<CreateResult>();
-    CreateByNameAsync(context, unit_name_args, std::move(listener_cb), std::move(result_cb));
-    return std::move(result_future);
+    return Create<ASDV_ServiceDiscoveryManager_registerServiceUnitChangeListenerByType>(
+            context, std::move(listener_cb), ToFFI(unit_type));
 }
 
 ServiceUnitChangeListener::CreateResult ServiceUnitChangeListener::CreateByName(
         const ctx::Context& context, const UnitNameDiscoveryArgs& unit_name_args,
         ListenerCallback listener_cb) {
-    return CreateByNameFuture(context, unit_name_args, std::move(listener_cb)).get();
+    return Create<ASDV_ServiceDiscoveryManager_registerServiceUnitChangeListenerByName>(
+            context, std::move(listener_cb), ToFFI(unit_name_args));
 }
 
 }  // namespace sdv_comms::sd

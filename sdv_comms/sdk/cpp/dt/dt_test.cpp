@@ -19,6 +19,8 @@
 #include <sdv/unit_registration.h>
 #include <sdv/unit_type.h>
 
+#include <libsdv_comms_dt.h>
+
 #include <chrono>
 #include <future>
 #include <memory>
@@ -125,44 +127,6 @@ dt::HistoryReader _MakeTestHistoryReader(const ctx::Context& context,
     return std::move(hr_result.value());
 }
 
-TEST(Publisher, CreateAsyncSuccess) {
-    auto context = _MakeTestContext();
-    auto unit_reg_args = _MakeTestUnitRegArgs(99, 64, 20);
-
-    // Wrapping promise in shared_ptr for copyability.
-    auto result_promise = std::make_shared<std::promise<SdvResult<Publisher>>>();
-    auto result_future = result_promise->get_future();
-    Publisher::CreateAsync(context, std::move(unit_reg_args),
-                           [result_promise](SdvResult<Publisher> result) {
-                               result_promise->set_value(std::move(result));
-                           });
-    ASSERT_EQ(result_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-    auto result = result_future.get();
-    ASSERT_TRUE(result.has_value());
-
-    auto pub_md_out = result.value().GetMetadata();
-    ASSERT_TRUE(pub_md_out.IsValid());
-    EXPECT_EQ(pub_md_out.GetVersion(), 99U);
-    EXPECT_EQ(pub_md_out.GetMessageSize(), 64U);
-    EXPECT_EQ(pub_md_out.GetMessageCount(), 20U);
-}
-
-TEST(Publisher, CreateFutureSuccess) {
-    auto context = _MakeTestContext();
-    auto unit_reg_args = _MakeTestUnitRegArgs(98, 32, 40);
-
-    auto result_future = Publisher::CreateFuture(context, std::move(unit_reg_args));
-    ASSERT_EQ(result_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-    auto result = result_future.get();
-    ASSERT_TRUE(result.has_value());
-
-    auto pub_md_out = result.value().GetMetadata();
-    ASSERT_TRUE(pub_md_out.IsValid());
-    EXPECT_EQ(pub_md_out.GetVersion(), 98U);
-    EXPECT_EQ(pub_md_out.GetMessageSize(), 32U);
-    EXPECT_EQ(pub_md_out.GetMessageCount(), 40U);
-}
-
 TEST(Publisher, CreateBlockingSuccess) {
     auto context = _MakeTestContext();
     auto unit_reg_args = _MakeTestUnitRegArgs(97, 16, 80);
@@ -198,47 +162,6 @@ TEST(Publisher, InvalidArgumentChecks) {
     EXPECT_FALSE(original.GetMetadata().IsValid());
     EXPECT_EQ(original.WriteMessages(buffer, sizeof(buffer)).error().getStatusCode(),
               SdvStatusCode::kInvalidArgument);
-}
-
-TEST(Subscriber, CreateAsyncSuccess) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 96, 16, 64);
-
-    // Wrapping promise in shared_ptr for copyability.
-    auto result_promise = new std::promise<SdvResult<Subscriber>>();
-    auto result_future = result_promise->get_future();
-    Subscriber::CreateAsync(context, unit_id, Subscriber::CreateOptions(),
-                            [result_promise](SdvResult<Subscriber> result) {
-                                result_promise->set_value(std::move(result));
-                                delete result_promise;
-                            });
-    ASSERT_EQ(result_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-    auto result = result_future.get();
-    ASSERT_TRUE(result.has_value());
-
-    // Verify correct metadata.
-    auto pub_md = result.value().GetMetadata();
-    ASSERT_TRUE(pub_md.IsValid());
-    // EXPECT_EQ(pub_md.GetVersion(), 96U);
-    EXPECT_EQ(pub_md.GetMessageSize(), 16U);
-    EXPECT_EQ(pub_md.GetMessageCount(), 64U);
-}
-
-TEST(Subscriber, CreateFutureSuccess) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 95, 64, 16);
-
-    auto result_future = Subscriber::CreateFuture(context, unit_id, Subscriber::CreateOptions());
-    ASSERT_EQ(result_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-    auto result = result_future.get();
-    ASSERT_TRUE(result.has_value());
-
-    // Verify correct metadata.
-    auto pub_md = result.value().GetMetadata();
-    ASSERT_TRUE(pub_md.IsValid());
-    // EXPECT_EQ(pub_md.GetVersion(), 95U);
-    EXPECT_EQ(pub_md.GetMessageSize(), 64U);
-    EXPECT_EQ(pub_md.GetMessageCount(), 16U);
 }
 
 TEST(Subscriber, CreateBlockingSuccess) {
@@ -484,48 +407,6 @@ TEST(PublisherSubscriber, DISABLED_NotificationHandlerTerminatesOnPublisherDestr
     EXPECT_EQ(recorder->GetEvent(0), std::nullopt);
 }
 
-TEST(HistoryReader, CreateAsyncSuccess) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 96, 16, 64);
-
-    // Wrapping promise in shared_ptr for copyability.
-    auto result_promise = new std::promise<SdvResult<HistoryReader>>();
-    auto result_future = result_promise->get_future();
-    HistoryReader::CreateAsync(context, unit_id,
-                               /* history_size = */ 10,
-                               [result_promise](SdvResult<HistoryReader> result) {
-                                   result_promise->set_value(std::move(result));
-                                   delete result_promise;
-                               });
-    ASSERT_EQ(result_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-    auto result = result_future.get();
-    ASSERT_TRUE(result.has_value());
-
-    // Verify correct metadata.
-    auto pub_md = result.value().GetMetadata();
-    ASSERT_TRUE(pub_md.IsValid());
-    // EXPECT_EQ(pub_md.GetVersion(), 96U);
-    EXPECT_EQ(pub_md.GetMessageSize(), 16U);
-    EXPECT_EQ(pub_md.GetMessageCount(), 64U);
-}
-
-TEST(HistoryReader, CreateFutureSuccess) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 95, 64, 16);
-
-    auto result_future = HistoryReader::CreateFuture(context, unit_id, /* history_size = */ 10);
-    ASSERT_EQ(result_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-    auto result = result_future.get();
-    ASSERT_TRUE(result.has_value());
-
-    // Verify correct metadata.
-    auto pub_md = result.value().GetMetadata();
-    ASSERT_TRUE(pub_md.IsValid());
-    // EXPECT_EQ(pub_md.GetVersion(), 95U);
-    EXPECT_EQ(pub_md.GetMessageSize(), 64U);
-    EXPECT_EQ(pub_md.GetMessageCount(), 16U);
-}
-
 TEST(HistoryReader, CreateBlockingSuccess) {
     auto context = _MakeTestContext();
     auto [unit_id, pub] = _MakeTestPublisher(context, 94, 199, 300);
@@ -611,49 +492,6 @@ TEST(PublisherHistoryReader, ReadWhenNothingAvailable) {
     auto read_result = sub.ReadMessages(sub_buf, sizeof(sub_buf));
     EXPECT_TRUE(read_result.has_value());
     EXPECT_EQ(read_result.value(), 0U);
-}
-
-TEST(InstantReader, GetLastMessageMessageAsync) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 94, 8, 100);
-
-    uint8_t pub_buf[] = {0xd, 0xe, 0xa, 0xd, 0xb, 0xe, 0xe, 0xf};
-    auto write_result = pub.WriteMessages(pub_buf, sizeof(pub_buf));
-    ASSERT_TRUE(write_result.has_value());
-    EXPECT_EQ(write_result.value(), 1U);
-
-    auto result_promise = std::make_shared<std::promise<InstantReader::Result>>();
-    auto result_future = result_promise->get_future();
-    InstantReader::GetLastMessageAsync(context, unit_id,
-                                       [result_promise](InstantReader::Result result) {
-                                           result_promise->set_value(std::move(result));
-                                       });
-
-    ASSERT_EQ(result_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-    auto result = result_future.get();
-    ASSERT_TRUE(result.has_value());
-    auto message = result.value();
-    ASSERT_EQ(message.size(), sizeof(pub_buf));
-    EXPECT_EQ(memcmp(pub_buf, message.data(), sizeof(pub_buf)), 0);
-}
-
-TEST(InstantReader, GetLastMessageMessageFuture) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 94, 8, 100);
-
-    uint8_t pub_buf[] = {0xd, 0xe, 0xa, 0xd, 0xb, 0xe, 0xe, 0xf};
-    auto write_result = pub.WriteMessages(pub_buf, sizeof(pub_buf));
-    ASSERT_TRUE(write_result.has_value());
-    EXPECT_EQ(write_result.value(), 1U);
-
-    auto result_future = InstantReader::GetLastMessageFuture(context, unit_id);
-
-    ASSERT_EQ(result_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-    auto result = result_future.get();
-    ASSERT_TRUE(result.has_value());
-    auto message = result.value();
-    ASSERT_EQ(message.size(), sizeof(pub_buf));
-    EXPECT_EQ(memcmp(pub_buf, message.data(), sizeof(pub_buf)), 0);
 }
 
 TEST(PublisherInstantReader, GetLastMessageMessageBlocking) {

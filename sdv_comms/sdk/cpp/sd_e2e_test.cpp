@@ -180,43 +180,6 @@ auto _SetupTestData(const std::string& name_suffix) {
     return std::make_tuple(context, std::move(pub_specs), std::move(publishers));
 }
 
-TEST(ServiceDiscoveryManager, GetUnitAsyncSuccess) {
-    auto [context, pub_specs, publishers] = _SetupTestData("getunitasyncsuccess");
-
-    auto sdm = ServiceDiscoveryManager(context);
-
-    // Wrapping promise in shared_ptr for copyability.
-    auto result_promise = std::make_shared<std::promise<ServiceUnitResult>>();
-    auto result_future = result_promise->get_future();
-
-    sdm.GetUnitAsync(context.GetSelfFqin().value(), pub_specs[0].unit_name,
-                     [result_promise](auto result) {
-                         result_promise->set_value(std::move(result));
-                     });
-
-    ASSERT_EQ(result_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-    auto result = result_future.get();
-
-    ASSERT_TRUE(result.has_value());
-    auto sud = result.value();
-
-    pub_specs[0].ValidateServiceUnitDefinition(context, sud);
-}
-
-TEST(ServiceDiscoveryManager, GetUnitFutureSuccess) {
-    auto [context, pub_specs, publishers] = _SetupTestData("getunitfuturesuccess");
-
-    auto sdm = ServiceDiscoveryManager(context);
-
-    auto result_future = sdm.GetUnitFuture(context.GetSelfFqin().value(), pub_specs[0].unit_name);
-    ASSERT_EQ(result_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-    auto result = result_future.get();
-    ASSERT_TRUE(result.has_value());
-    auto sud = result.value();
-
-    pub_specs[0].ValidateServiceUnitDefinition(context, sud);
-}
-
 TEST(ServiceDiscoveryManager, GetUnitBlockingSuccess) {
     auto [context, pub_specs, publishers] = _SetupTestData("getunitblockingsuccess");
 
@@ -237,66 +200,6 @@ TEST(ServiceDiscoveryManager, GetUnitNoneFound) {
     auto result = sdm.GetUnit(context.GetSelfFqin().value(), "unknownunitname");
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().getStatusCode(), sdv::SdvStatusCode::kNotFound);
-}
-
-TEST(ServiceDiscoveryManager, ListUnitsByTypeAsyncSuccess) {
-    auto [context, pub_specs, publishers] = _SetupTestData("listbytypeasyncsuccess");
-    auto sdm = ServiceDiscoveryManager(context);
-
-    // Wrapping promise in shared_ptr for copyability.
-    auto result_promise = std::make_shared<std::promise<ServiceUnitListResult>>();
-    auto result_future = result_promise->get_future();
-
-    auto unit_type_1 = sd::UnitType::FromString(pub_specs[0].unit_type).value();
-    sdm.ListUnitsByTypeAsync(unit_type_1, [result_promise](auto result) {
-        result_promise->set_value(std::move(result));
-    });
-    ASSERT_EQ(result_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-    auto result = result_future.get();
-
-    ASSERT_TRUE(result.has_value());
-    auto sud_list = result.value();
-    EXPECT_EQ(sud_list.size(), 2U);
-
-    std::unordered_set<std::string> found_unit_names;
-    for (const auto& sud : sud_list) {
-        std::string unit_name(sud.GetUnitIdentifier().unit_name());
-        auto pub_spec_iter =
-                std::find_if(pub_specs.begin(), pub_specs.end(),
-                             [&](const auto& spec) { return spec.unit_name == unit_name; });
-        ASSERT_NE(pub_spec_iter, pub_specs.end());
-        pub_spec_iter->ValidateServiceUnitDefinition(context, sud);
-        found_unit_names.emplace(unit_name);
-    }
-    EXPECT_TRUE(found_unit_names.contains(pub_specs[0].unit_name));
-    EXPECT_TRUE(found_unit_names.contains(pub_specs[1].unit_name));
-}
-
-TEST(ServiceDiscoveryManager, ListUnitsByTypeFutureSuccess) {
-    auto [context, pub_specs, publishers] = _SetupTestData("listbytypefuturesuccess");
-    auto sdm = ServiceDiscoveryManager(context);
-
-    auto unit_type_1 = sd::UnitType::FromString(pub_specs[0].unit_type).value();
-    auto result_future = sdm.ListUnitsByTypeFuture(unit_type_1);
-    ASSERT_EQ(result_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-    auto result = result_future.get();
-
-    ASSERT_TRUE(result.has_value());
-    auto sud_list = result.value();
-    EXPECT_EQ(sud_list.size(), 2U);
-
-    std::unordered_set<std::string> found_unit_names;
-    for (const auto& sud : sud_list) {
-        std::string unit_name(sud.GetUnitIdentifier().unit_name());
-        auto pub_spec_iter =
-                std::find_if(pub_specs.begin(), pub_specs.end(),
-                             [&](const auto& spec) { return spec.unit_name == unit_name; });
-        ASSERT_NE(pub_spec_iter, pub_specs.end());
-        pub_spec_iter->ValidateServiceUnitDefinition(context, sud);
-        found_unit_names.emplace(unit_name);
-    }
-    EXPECT_TRUE(found_unit_names.contains(pub_specs[0].unit_name));
-    EXPECT_TRUE(found_unit_names.contains(pub_specs[1].unit_name));
 }
 
 TEST(ServiceDiscoveryManager, ListUnitsByTypeBlockingSuccess) {
@@ -334,72 +237,6 @@ TEST(ServiceDiscoveryManager, ListUnitsByTypeNoneFound) {
     // Get back "success" with empty list.
     ASSERT_TRUE(result.has_value());
     EXPECT_TRUE(result.value().empty());
-}
-
-TEST(ServiceDiscoveryManager, ListUnitsByNameAsyncSuccess) {
-    auto [context, pub_specs, publishers] = _SetupTestData("listbynameasyncsuccess");
-    auto sdm = ServiceDiscoveryManager(context);
-
-    // Wrapping promise in shared_ptr for copyability.
-    auto result_promise = std::make_shared<std::promise<ServiceUnitListResult>>();
-    auto result_future = result_promise->get_future();
-
-    auto unda = UnitNameDiscoveryArgs::Create("com.legoog.sdv", "WindowManager");
-    ASSERT_TRUE(unda.has_value());
-    sdm.ListUnitsByNameAsync(unda.value(), [result_promise](auto result) {
-        result_promise->set_value(std::move(result));
-    });
-    ASSERT_EQ(result_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-    auto result = result_future.get();
-
-    ASSERT_TRUE(result.has_value());
-    auto sud_list = result.value();
-    EXPECT_GE(sud_list.size(), 3U);
-
-    std::unordered_set<std::string> found_unit_names;
-    for (const auto& sud : sud_list) {
-        std::string unit_name(sud.GetUnitIdentifier().unit_name());
-        auto pub_spec_iter =
-                std::find_if(pub_specs.begin(), pub_specs.end(),
-                             [&](const auto& spec) { return spec.unit_name == unit_name; });
-        if (pub_spec_iter != pub_specs.end()) {
-            pub_spec_iter->ValidateServiceUnitDefinition(context, sud);
-            found_unit_names.emplace(unit_name);
-        }
-    }
-    EXPECT_TRUE(found_unit_names.contains(pub_specs[0].unit_name));
-    EXPECT_TRUE(found_unit_names.contains(pub_specs[1].unit_name));
-    EXPECT_TRUE(found_unit_names.contains(pub_specs[2].unit_name));
-}
-
-TEST(ServiceDiscoveryManager, ListUnitsByNameFutureSuccess) {
-    auto [context, pub_specs, publishers] = _SetupTestData("listbynamefuturesuccess");
-    auto sdm = ServiceDiscoveryManager(context);
-
-    auto unda = UnitNameDiscoveryArgs::Create("com.legoog.sdv", "WindowManager");
-    ASSERT_TRUE(unda.has_value());
-    auto result_future = sdm.ListUnitsByNameFuture(unda.value());
-    ASSERT_EQ(result_future.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-    auto result = result_future.get();
-
-    ASSERT_TRUE(result.has_value());
-    auto sud_list = result.value();
-    EXPECT_GE(sud_list.size(), 3U);
-
-    std::unordered_set<std::string> found_unit_names;
-    for (const auto& sud : sud_list) {
-        std::string unit_name(sud.GetUnitIdentifier().unit_name());
-        auto pub_spec_iter =
-                std::find_if(pub_specs.begin(), pub_specs.end(),
-                             [&](const auto& spec) { return spec.unit_name == unit_name; });
-        if (pub_spec_iter != pub_specs.end()) {
-            pub_spec_iter->ValidateServiceUnitDefinition(context, sud);
-            found_unit_names.emplace(unit_name);
-        }
-    }
-    EXPECT_TRUE(found_unit_names.contains(pub_specs[0].unit_name));
-    EXPECT_TRUE(found_unit_names.contains(pub_specs[1].unit_name));
-    EXPECT_TRUE(found_unit_names.contains(pub_specs[2].unit_name));
 }
 
 TEST(ServiceDiscoveryManager, ListUnitsByNameBlockingSuccess) {

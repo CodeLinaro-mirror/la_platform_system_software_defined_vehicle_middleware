@@ -29,12 +29,10 @@ using sdv::SdvStatusCode;
 
 namespace sdv_comms::dt {
 
-void InstantReader::GetLastMessageAsync(const ctx::Context& context,
-                                        const id::UnitIdentifier& unit_id,
-                                        std::function<void(InstantReader::Result)> callback) {
+InstantReader::Result InstantReader::GetLastMessage(const ctx::Context& context,
+                                                    const id::UnitIdentifier& unit_id) {
     if (!context.IsValid()) {
-        callback(unexpected<SdvStatus>(SdvStatusCode::kInvalidArgument));
-        return;
+        return unexpected<SdvStatus>(SdvStatusCode::kInvalidArgument);
     }
 
     // NOTE: This vector gets move-captured in a lambda.  If we ever *copy* that lambda rather than
@@ -49,35 +47,17 @@ void InstantReader::GetLastMessageAsync(const ctx::Context& context,
     // Get pointer to data before we move-capture the owning vector in the lambda below.
     void* result_buffer = result_bytes.data();
 
-    // Can't use MakeOnceABICallback because we need the result_bytes vector which isn't statically
-    // derivable from the length value the ABI passes back.
-    auto abi_cb = [cb = std::move(callback),
-                   rb = std::move(result_bytes)](uint32_t result_length,
-                                                 sdv_status_t status) mutable {
-        if (status != ASDV_STATUS_OK) {
-            cb(unexpected(SdvStatus(status)));
-            return;
-        }
-
-        rb.resize(result_length);
-        cb(std::move(rb));
-    };
-    auto vtable = MakeOnceVTable<ASDV_GetLastPublicationMessage, 4>(std::move(abi_cb));
-
-    ASDV_GetLastPublicationMessage(context.ToABIPtr(), ToFFI(unit_id), result_buffer,
-                                   ASDV_MaxInstantReadMessageSize, vtable);
-}
-
-std::future<InstantReader::Result> InstantReader::GetLastMessageFuture(
-        const ctx::Context& context, const id::UnitIdentifier& unit_id) {
-    auto [result_future, callback] = MakeFutureSatisfyingCallback<Result>();
-    GetLastMessageAsync(context, unit_id, std::move(callback));
-    return std::move(result_future);
-}
-
-InstantReader::Result InstantReader::GetLastMessage(const ctx::Context& context,
-                                                    const id::UnitIdentifier& unit_id) {
-    return GetLastMessageFuture(context, unit_id).get();
+    // ASDV_GetLastPublicationMessage copies the data into the provided buffer and then returns the
+    // length of the data copied via the callback.
+    auto res =
+            MakeSynchronousAbiCall<ASDV_GetLastPublicationMessage>(context.ToABIPtr(),
+                                                                   ToFFI(unit_id), result_buffer,
+                                                                   ASDV_MaxInstantReadMessageSize);
+    if (!res.has_value()) {
+        return unexpected(res.error());
+    }
+    result_bytes.resize(res.value());
+    return result_bytes;
 }
 
 }  // namespace sdv_comms::dt

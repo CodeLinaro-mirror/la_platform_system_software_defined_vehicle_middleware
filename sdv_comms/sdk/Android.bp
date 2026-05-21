@@ -177,6 +177,7 @@ cc_defaults {
     header_libs: [
         // keep-sorted start
         "libsdv_comms_ctx_hdrs",
+        "libsdv_comms_dt_hdrs",
         "libsdv_comms_id_hdrs",
         "libsdv_comms_sd_hdrs",
         "libsdv_status_hdrs",
