@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "sd_lookup_impl.hpp"
+
 #include "service_unit_definition_impl.hpp"
 
 #include <android-base/logging.h>
@@ -27,16 +29,12 @@
 #include <callback_helpers.hpp>
 #include <ffi_helpers.hpp>
 
+namespace sdv_comms::sd {
+
 using android::base::unexpected;
 using sdv::SdvResult;
 using sdv::SdvStatus;
 using sdv::SdvStatusCode;
-
-namespace sdv_comms::sd {
-
-// ServiceDiscoveryManager implementation
-
-ServiceDiscoveryManager::ServiceDiscoveryManager(const ctx::Context& context) : context_(context) {}
 
 // ServiceUnitListAccumulator is a helper for the ListUnits*Async methods.
 //
@@ -198,30 +196,30 @@ auto MakeAccumulatorAndCallback() {
 
 }  // namespace
 
-ServiceUnitListResult ServiceDiscoveryManager::ListUnitsByType(const UnitType& unit_type) const {
+ServiceUnitListResult ListUnitsByType(const ctx::Context& context, const UnitType& unit_type) {
     auto [acc, callback] = MakeAccumulatorAndCallback();
     auto vtable = MakeRepeatedVTable<ASDV_ServiceDiscoveryManager_listUnitsByType, 2>(callback);
-    auto status = ASDV_ServiceDiscoveryManager_listUnitsByType(context_.ToABIPtr(),
+    auto status = ASDV_ServiceDiscoveryManager_listUnitsByType(context.ToABIPtr(),
                                                                &unit_type.AsAbiStruct(), vtable);
     acc->ReportAbiFuncStatus(status);
     return acc->GetResult();
 }
 
-ServiceUnitListResult ServiceDiscoveryManager::ListUnitsByName(
-        const UnitNameDiscoveryArgs& unit_name_args) const {
+ServiceUnitListResult ListUnitsByName(const ctx::Context& context,
+                                      const UnitNameDiscoveryArgs& unit_name_args) {
     auto [acc, callback] = MakeAccumulatorAndCallback();
     auto vtable = MakeRepeatedVTable<ASDV_ServiceDiscoveryManager_listUnitsByName, 2>(callback);
     auto status =
-            ASDV_ServiceDiscoveryManager_listUnitsByName(context_.ToABIPtr(),
+            ASDV_ServiceDiscoveryManager_listUnitsByName(context.ToABIPtr(),
                                                          &unit_name_args.AsAbiStruct(), vtable);
     acc->ReportAbiFuncStatus(status);
     return acc->GetResult();
 }
 
-ServiceUnitResult ServiceDiscoveryManager::GetUnit(const id::ServiceFqin& fqin,
-                                                   const std::string& unit_name) const {
+ServiceUnitResult GetUnit(const ctx::Context& context, const id::ServiceFqin& fqin,
+                          const std::string& unit_name) {
     auto res =
-            MakeSynchronousAbiCall<ASDV_ServiceDiscoveryManager_getUnit>(context_.ToABIPtr(),
+            MakeSynchronousAbiCall<ASDV_ServiceDiscoveryManager_getUnit>(context.ToABIPtr(),
                                                                          &fqin.AsAbiStruct(),
                                                                          (const unsigned char*)
                                                                                  unit_name.c_str());

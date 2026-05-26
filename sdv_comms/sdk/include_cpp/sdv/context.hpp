@@ -15,25 +15,11 @@
 
 #include "identity.hpp"
 
-#include <sdv/status.h>
-
-#include <memory>
+#include <sdv/status.hpp>
 
 struct ASDV_Context;
 
 namespace sdv_comms {
-
-// Forward declarations for friendship.
-namespace dt {
-class HistoryReader;
-class InstantReader;
-class Publisher;
-class Subscriber;
-}  // namespace dt
-namespace sd {
-class ServiceDiscoveryManager;
-class ServiceUnitChangeListener;
-}  // namespace sd
 
 namespace ctx {
 
@@ -59,8 +45,8 @@ public:
     // Create a new context around a handle.
     static SdvResult<Context> Create(const ASDV_Context* _Nonnull handle);
 
-    // Create a new context for testing / sample purposes only.
-    static Context CreateForTest(const id::ServiceFqin& fqin);
+    // Create a new context for the given FQIN.
+    static SdvResult<Context> Create(const id::ServiceFqin& fqin);
 
     // Test whether the Context contains a reference to a valid internal object.
     bool IsValid() const;
@@ -96,18 +82,11 @@ public:
      */
     SdvResult<id::ServicePublicKey> GetPublicKey() const;
 
-private:
-    friend dt::HistoryReader;
-    friend dt::InstantReader;
-    friend dt::Publisher;
-    friend dt::Subscriber;
-    friend sd::ServiceDiscoveryManager;
-    friend sd::ServiceUnitChangeListener;
+    const ASDV_Context* _Nonnull ToABIPtr() const;
 
+private:
     // No default construction
     Context() = delete;
-
-    const ASDV_Context* _Nonnull ToABIPtr() const;
 
     // Pointer to internal implementation.
     const ASDV_Context* _Nonnull handle_;

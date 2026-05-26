@@ -40,10 +40,18 @@ class HistoryReader;
 class Publisher;
 class Subscriber;
 }  // namespace dt
+
 namespace sd {
 
 // Forward declarations for friends.
 class UnitRegistrationArgs;
+
+// Forward declaration for ServiceUnit*Result aliases.
+struct ServiceUnitDefinition;
+
+// Result types for one-time lookup functions in SdvComms.
+using ServiceUnitListResult = sdv::SdvResult<std::vector<ServiceUnitDefinition>>;
+using ServiceUnitResult = sdv::SdvResult<ServiceUnitDefinition>;
 
 /*  Defines a Unit Type.
  *

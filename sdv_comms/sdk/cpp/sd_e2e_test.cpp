@@ -16,6 +16,9 @@
 
 #include "callback_helpers.hpp"
 #include "ffi_helpers.hpp"
+#include "sd_listener_impl.hpp"
+#include "sd_lookup_impl.hpp"
+#include "sdv_comms_impl.hpp"
 
 #include <android-base/logging.h>
 #include <binder/ProcessState.h>
@@ -30,8 +33,6 @@
 #include <unordered_set>
 
 #include <sdv/dt_publisher.hpp>
-#include <sdv/sd_listener.hpp>
-#include <sdv/sd_lookup.hpp>
 
 namespace sdv_comms::sd::test {
 
@@ -51,6 +52,10 @@ ctx::Context _TestContext() {
     }();
 
     return ctx::Context::Create(ctx_ffi).value();
+}
+
+std::unique_ptr<SdvComms> _TestComms() {
+    return std::make_unique<SdvCommsImpl>(_TestContext());
 }
 
 id::UnitIdentifier _MakeUnitIdentifier(const ctx::Context& context, const std::string& unit_name) {
@@ -152,13 +157,12 @@ std::vector<_PublisherSpec> _TestPublisherSpecs(const std::string& name_suffix) 
                                                       .app_metadata = {33, 34}}};
 }
 
-// ServiceDiscoveryManager tests
+// ServiceDiscovery tests
 
-// Set up a context and set of publishers that ServiceDiscoveryManager tests will
+// Set up a context and set of publishers that ServiceDiscovery tests will
 // work against.
 auto _SetupTestData(const std::string& name_suffix) {
     auto context = _TestContext();
-    auto sdm = ServiceDiscoveryManager(context);
 
     auto pub_specs = _TestPublisherSpecs(name_suffix);
 
@@ -169,34 +173,32 @@ auto _SetupTestData(const std::string& name_suffix) {
     return std::make_tuple(context, std::move(pub_specs), std::move(publishers));
 }
 
-TEST(ServiceDiscoveryManager, GetUnitBlockingSuccess) {
+TEST(ServiceDiscovery, GetUnitBlockingSuccess) {
+    auto comms = _TestComms();
     auto [context, pub_specs, publishers] = _SetupTestData("getunitblockingsuccess");
 
-    auto sdm = ServiceDiscoveryManager(context);
-
-    auto result = sdm.GetUnit(context.GetSelfFqin().value(), pub_specs[0].unit_name);
+    auto result = comms->GetUnit(context.GetSelfFqin().value(), pub_specs[0].unit_name);
     ASSERT_TRUE(result.has_value());
     auto sud = result.value();
 
     pub_specs[0].ValidateServiceUnitDefinition(context, sud);
 }
 
-TEST(ServiceDiscoveryManager, GetUnitNoneFound) {
+TEST(ServiceDiscovery, GetUnitNoneFound) {
+    auto comms = _TestComms();
     auto [context, pub_specs, publishers] = _SetupTestData("getunitnonefound");
 
-    auto sdm = ServiceDiscoveryManager(context);
-
-    auto result = sdm.GetUnit(context.GetSelfFqin().value(), "unknownunitname");
+    auto result = comms->GetUnit(context.GetSelfFqin().value(), "unknownunitname");
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().getStatusCode(), sdv::SdvStatusCode::kNotFound);
 }
 
-TEST(ServiceDiscoveryManager, ListUnitsByTypeBlockingSuccess) {
+TEST(ServiceDiscovery, ListUnitsByTypeBlockingSuccess) {
+    auto comms = _TestComms();
     auto [context, pub_specs, publishers] = _SetupTestData("listbytypeblockingsuccess");
-    auto sdm = ServiceDiscoveryManager(context);
 
     auto unit_type_1 = sd::UnitType::FromString(pub_specs[0].unit_type).value();
-    auto result = sdm.ListUnitsByType(unit_type_1);
+    auto result = comms->ListUnitsByType(unit_type_1);
 
     ASSERT_TRUE(result.has_value());
     auto sud_list = result.value();
@@ -216,25 +218,25 @@ TEST(ServiceDiscoveryManager, ListUnitsByTypeBlockingSuccess) {
     EXPECT_TRUE(found_unit_names.contains(pub_specs[1].unit_name));
 }
 
-TEST(ServiceDiscoveryManager, ListUnitsByTypeNoneFound) {
+TEST(ServiceDiscovery, ListUnitsByTypeNoneFound) {
+    auto comms = _TestComms();
     auto [context, pub_specs, publishers] = _SetupTestData("listbytypenonefound");
-    auto sdm = ServiceDiscoveryManager(context);
 
     auto unit_type = sd::UnitType::FromString(std::string(kSampleUnitType1Str) + "x").value();
-    auto result = sdm.ListUnitsByType(unit_type);
+    auto result = comms->ListUnitsByType(unit_type);
 
     // Get back "success" with empty list.
     ASSERT_TRUE(result.has_value());
     EXPECT_TRUE(result.value().empty());
 }
 
-TEST(ServiceDiscoveryManager, ListUnitsByNameBlockingSuccess) {
+TEST(ServiceDiscovery, ListUnitsByNameBlockingSuccess) {
+    auto comms = _TestComms();
     auto [context, pub_specs, publishers] = _SetupTestData("listbynameblockingsuccess");
-    auto sdm = ServiceDiscoveryManager(context);
 
     auto unda = UnitNameDiscoveryArgs::Create("com.legoog.sdv", "WindowManager");
     ASSERT_TRUE(unda.has_value());
-    auto result = sdm.ListUnitsByName(unda.value());
+    auto result = comms->ListUnitsByName(unda.value());
     ASSERT_TRUE(result.has_value());
     auto sud_list = result.value();
     EXPECT_GE(sud_list.size(), 3U);
@@ -255,13 +257,13 @@ TEST(ServiceDiscoveryManager, ListUnitsByNameBlockingSuccess) {
     EXPECT_TRUE(found_unit_names.contains(pub_specs[2].unit_name));
 }
 
-TEST(ServiceDiscoveryManager, ListUnitsByNameNoneFound) {
+TEST(ServiceDiscovery, ListUnitsByNameNoneFound) {
+    auto comms = _TestComms();
     auto [context, pub_specs, publishers] = _SetupTestData("listbynamenonefound");
-    auto sdm = ServiceDiscoveryManager(context);
 
     auto unda = UnitNameDiscoveryArgs::Create("com.legoog.sdv", "WindowManager", "bob");
     ASSERT_TRUE(unda.has_value());
-    auto result = sdm.ListUnitsByName(unda.value());
+    auto result = comms->ListUnitsByName(unda.value());
 
     // Get back "success" with empty list.
     ASSERT_TRUE(result.has_value());
@@ -272,6 +274,7 @@ TEST(ServiceDiscoveryManager, ListUnitsByNameNoneFound) {
 
 TEST(ServiceUnitChangeListener, ListenByTypeSuccess) {
     android::ProcessState::self()->startThreadPool();
+    auto comms = _TestComms();
     auto context = _TestContext();
     auto pub_specs = _TestPublisherSpecs("listenbytypesuccess");
 
@@ -283,7 +286,7 @@ TEST(ServiceUnitChangeListener, ListenByTypeSuccess) {
     // Create listener
     auto unit_type_1 = sd::UnitType::FromString(pub_specs[0].unit_type).value();
     auto listener_result =
-            ServiceUnitChangeListener::CreateByType(context, unit_type_1, std::move(callback));
+            comms->CreateServiceUnitChangeListenerByType(unit_type_1, std::move(callback));
     ASSERT_TRUE(listener_result.has_value());
     auto listener = std::move(listener_result.value());
 
@@ -309,7 +312,7 @@ TEST(ServiceUnitChangeListener, ListenByTypeSuccess) {
     ASSERT_FALSE(recorder->WaitForNthEvent(3));
 
     // Stop the listener and check that we see the terminal event.
-    listener.Stop();
+    listener->Stop();
     ASSERT_TRUE(recorder->WaitForNthEvent(3));
     auto ev2 = recorder->GetEvent(2);
     EXPECT_FALSE(ev2);
@@ -319,6 +322,7 @@ TEST(ServiceUnitChangeListener, ListenByTypeSuccess) {
 
 TEST(ServiceUnitChangeListener, ListenByNameSuccess) {
     android::ProcessState::self()->startThreadPool();
+    auto comms = _TestComms();
     auto context = _TestContext();
     auto pub_specs = _TestPublisherSpecs("listenbynamesuccess");
 
@@ -329,8 +333,7 @@ TEST(ServiceUnitChangeListener, ListenByNameSuccess) {
 
     // Create listener
     auto unda = UnitNameDiscoveryArgs::Create("com.legoog.sdv", "WindowManager").value();
-    auto listener_result =
-            ServiceUnitChangeListener::CreateByName(context, unda, std::move(callback));
+    auto listener_result = comms->CreateServiceUnitChangeListenerByName(unda, std::move(callback));
     ASSERT_TRUE(listener_result.has_value());
     auto listener = std::move(listener_result.value());
 
@@ -363,7 +366,7 @@ TEST(ServiceUnitChangeListener, ListenByNameSuccess) {
     pub_specs[1].ValidateServiceUnitDefinition(context, ev1->unit_definition);
 
     // Stop the listener and check that we see the terminal event.
-    listener.Stop();
+    listener->Stop();
     ASSERT_TRUE(recorder->WaitForNthEvent(initial_event_count + 2));
     auto ev2 = recorder->GetEvent(initial_event_count + 1);
     EXPECT_FALSE(ev2);
