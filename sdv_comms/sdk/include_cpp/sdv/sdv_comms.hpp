@@ -19,6 +19,9 @@
 #include <string>
 #include <vector>
 
+#include <sdv/dt_publisher.hpp>
+#include <sdv/dt_subscriber.hpp>
+#include <sdv/identity.hpp>
 #include <sdv/sd_common.hpp>
 #include <sdv/sd_listener.hpp>
 #include <sdv/status.hpp>
@@ -75,9 +78,9 @@ public:
             sd::ServiceUnitChangeListener::ListenerCallback listener_cb) = 0;
 
     /**
-     * Blocking.
-     *
      * Find Service Units matching the given Unit Type.
+     *
+     * Blocking.
      *
      * Parameters:
      *    [IN] unit_type: UnitType of desired Service Units.
@@ -120,11 +123,58 @@ public:
      */
     virtual sd::ServiceUnitResult GetUnit(const id::ServiceFqin& fqin,
                                           const std::string& unit_name) const = 0;
+
+    /**
+     * Registers and creates a new DataTunnel publication with the provided
+     * UnitRegistrationArgs.
+     *
+     * Blocking.
+     *
+     * Parameters:
+     *    [IN] unit_reg_args: Unit registration arguments of the new publication;
+     *                        Ownership of this object is passed to the Publisher.
+     *
+     * Return value:
+     *    SdvResult containing either a Publisher or a non-OK SdvStatus.
+     */
+    virtual CreateResult<dt::Publisher> CreatePublisher(sd::UnitRegistrationArgs unit_reg_args) = 0;
+
+    /**
+     * Subscribes to a publication specified in unit_id and creates
+     * a DataTunnel subscription. Creating more than one Subscriber instance for
+     * the same UnitIdentifier will create independent objects with separate
+     * subscription related resources.
+     *
+     * Remote blocking.
+     *
+     * Parameters:
+     *    [IN] unit_id: UnitIdentifier of the publication to subscribe to
+     *    [IN] options: See Subscriber::CreateOptions struct for details.
+     *
+     * Return value:
+     *    SdvResult containing either a Subscriber or a non-OK SdvStatus.
+     */
+    virtual CreateResult<dt::Subscriber> CreateSubscriber(
+            const id::UnitIdentifier& unit_id,
+            dt::Subscriber::CreateOptions options = dt::Subscriber::CreateOptions{}) = 0;
 };
 
-// Factory function to create a new SdvComms instance.
-// This is a temporary workaround and will be replaced by a function that gets a reference to the
-// singleton SdvComms instance that client code will use instead of Context.
-std::unique_ptr<SdvComms> CreateSdvComms(const ctx::Context& context);
+/**
+ * Get a (non-owning) pointer to a singleton SdvComms instance for the current process,
+ * initializing and registering this process's identity if necessary.
+ *
+ * It's okay to call this multiple times per process, but note:
+ *  - Calling a second time with a different FQIN than the first will result in error.
+ *  - If the function returns an error on the first call, it will continue to error on
+ *    all subsequent calls.
+ *
+ * Parameters:
+ *    [IN] fqin: FQIN to associate with this SdvComms instance when registering.
+ *
+ * Return value:
+ *    An SdvResult containing either a reference to the singleton SdvComms instance, or a
+ *    non-OK SdvStatus if an error was encountered.
+ */
+sdv::SdvResult<std::reference_wrapper<SdvComms>> GetSdvComms(const id::ServiceFqin& fqin);
 
 }  // namespace sdv_comms

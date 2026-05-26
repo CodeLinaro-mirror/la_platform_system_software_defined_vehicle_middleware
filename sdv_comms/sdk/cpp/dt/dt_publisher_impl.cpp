@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "dt_publisher_impl.hpp"
+
 #include <android-base/logging.h>
 
 #include <libsdv_comms_dt.h>
@@ -22,40 +24,32 @@
 
 #include <callback_helpers.hpp>
 #include <ffi_helpers.hpp>
-#include <sdv/dt_publisher.hpp>
 #include <sdv/sd_common.hpp>
 #include <sdv/sd_registration.hpp>
 #include <sdv/status.hpp>
+
+namespace sdv_comms::dt {
 
 using android::base::unexpected;
 using sdv::SdvResult;
 using sdv::SdvStatus;
 using sdv::SdvStatusCode;
 
-namespace sdv_comms::dt {
+PublisherImpl::PublisherImpl(ASDV_PublicationHandle* handle) : handle_(handle) {
+    CHECK(handle_);
+}
 
-Publisher::Publisher(ASDV_PublicationHandle* handle) : handle_(handle) {}
-
-Publisher::~Publisher() {
-    if (handle_) {
-        ASDV_DestroyPublication(handle_);
-        handle_ = nullptr;
+PublisherImpl::~PublisherImpl() {
+    CHECK(handle_);
+    auto status = ASDV_DestroyPublication(handle_);
+    if (status != ASDV_STATUS_OK) {
+        LOG(ERROR) << "ASDV_DestroyPublication on Publisher destruction failed with status "
+                   << SdvStatus(status);
     }
 }
 
-Publisher::Publisher(Publisher&& o) : handle_(o.handle_) {
-    // Taking ownership
-    o.handle_ = nullptr;
-}
-
-bool Publisher::IsValid() const {
-    return (handle_ != nullptr);
-}
-
-using CreateResult = Publisher::CreateResult;
-
-CreateResult Publisher::Create(const ctx::Context& context,
-                               sd::UnitRegistrationArgs unit_reg_args) {
+sdv::SdvResult<std::unique_ptr<Publisher>> PublisherImpl::Create(
+        const ctx::Context& context, sd::UnitRegistrationArgs unit_reg_args) {
     if (!context.ToABIPtr()) {
         return unexpected<SdvStatus>(SdvStatusCode::kInvalidArgument);
     }
@@ -64,14 +58,14 @@ CreateResult Publisher::Create(const ctx::Context& context,
     if (!res.has_value()) {
         return unexpected(res.error());
     }
-    return Publisher(res.value());
+    if (!res.value()) {
+        LOG(ERROR) << "ASDV_CreatePublication returned null handle!";
+        return unexpected<SdvStatus>(SdvStatusCode::kInternal);
+    }
+    return std::unique_ptr<Publisher>(new PublisherImpl(res.value()));
 }
 
-sd::PublisherUnitMetadata Publisher::GetMetadata() const {
-    if (!IsValid()) {
-        LOG(ERROR) << "GetMetadata() called on invalid Publisher; returning invalid result.";
-        return sd::PublisherUnitMetadata(nullptr);
-    }
+sd::PublisherUnitMetadata PublisherImpl::GetMetadata() const {
     auto result = sd::PublisherUnitMetadata::Create();
 
     auto status = ASDV_GetPublisherUnitMetadata(handle_, ToFFIMutable(result));
@@ -84,8 +78,9 @@ sd::PublisherUnitMetadata Publisher::GetMetadata() const {
     return result;
 }
 
-SdvResult<uint32_t> Publisher::WriteMessages(const void* messages, uint32_t buffer_size) {
-    if (!IsValid() || !messages || !buffer_size) {
+SdvResult<uint32_t> PublisherImpl::WriteMessages(const void* _Nonnull messages,
+                                                 uint32_t buffer_size) {
+    if (!messages || !buffer_size) {
         return unexpected<SdvStatus>(SdvStatusCode::kInvalidArgument);
     }
     uint32_t written = 0;

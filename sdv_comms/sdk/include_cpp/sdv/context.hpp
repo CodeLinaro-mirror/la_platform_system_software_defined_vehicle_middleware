@@ -13,8 +13,7 @@
 // limitations under the License.
 #pragma once
 
-#include "identity.hpp"
-
+#include <sdv/identity.hpp>
 #include <sdv/status.hpp>
 
 struct ASDV_Context;

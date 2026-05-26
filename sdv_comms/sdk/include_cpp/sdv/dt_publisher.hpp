@@ -13,16 +13,8 @@
 // limitations under the License.
 #pragma once
 
-#include <functional>
-#include <future>
-
-#include <sdv/context.hpp>
-#include <sdv/identity.hpp>
 #include <sdv/sd_common.hpp>
-#include <sdv/sd_registration.hpp>
 #include <sdv/status.hpp>
-
-struct ASDV_PublicationHandle;
 
 namespace sdv_comms::dt {
 
@@ -32,33 +24,7 @@ namespace sdv_comms::dt {
  */
 class Publisher {
 public:
-    // Moveable, not copyable.
-    Publisher(Publisher&&);
-    Publisher(const Publisher&) = delete;
-
-    // Destructor automatically unsubscribes and cleans up underlying record.
-    ~Publisher();
-
-    // Test whether an instance contains a valid reference.
-    // An instance will become invalid when moved-from.
-    bool IsValid() const;
-
-    using CreateResult = sdv::SdvResult<Publisher>;
-
-    /**
-     * Remote blocking.
-     * Registers and creates a new DataTunnel publication with the provided
-     * UnitRegistrationArgs.
-     *
-     * Parameters:
-     *    [IN] context: Reference to the local SDV Comm Stack Context object
-     *    [IN] unit_reg_args: Unit registration arguments of the new publication;
-     *                        Ownership of this object is passed to the Publisher.
-     *
-     * Return value:
-     *    SdvResult containing either a valid Publisher or a non-OK SdvStatus.
-     */
-    static CreateResult Create(const ctx::Context& context, sd::UnitRegistrationArgs unit_reg_args);
+    virtual ~Publisher() = default;
 
     /**
      * Non blocking.
@@ -70,7 +36,7 @@ public:
      * Return value:
      *    Copy of publisher's PublisherUnitMetadata, !IsValid() on error.
      */
-    sd::PublisherUnitMetadata GetMetadata() const;
+    virtual sd::PublisherUnitMetadata GetMetadata() const = 0;
 
     /**
      * Non blocking.
@@ -84,13 +50,8 @@ public:
      *    SdvResult that contains SdvStatus of the method call and, if method
      *    succeeded, the number of messages that been written to the publication.
      */
-    SdvResult<uint32_t> WriteMessages(const void* _Nonnull messages, uint32_t buffer_size);
-
-private:
-    explicit Publisher(ASDV_PublicationHandle* _Nullable);
-    Publisher() = delete;
-
-    ASDV_PublicationHandle* _Nullable handle_ = nullptr;
+    virtual sdv::SdvResult<uint32_t> WriteMessages(const void* _Nonnull messages,
+                                                   uint32_t buffer_size) = 0;
 };
 
 }  // namespace sdv_comms::dt
