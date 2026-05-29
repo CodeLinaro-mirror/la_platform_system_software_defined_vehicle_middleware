@@ -16,26 +16,25 @@
 
 //! Middleware Factory Traits
 use crate::{
+    ByteBuffersStream, SubscribeOptions, TypeName, UnitQuery,
     pubsub_traits::{Publication, Publish, Subscribe},
     rpc_traits::{ClientTransport, ServerTransport},
     types::{Availability, ClientAttributes, ClientOptions, PublisherAttributes, ServerAttributes},
-    ByteBuffersStream, SubscribeOptions, TypeName, UnitQuery,
 };
 use async_trait::async_trait;
 use futures::Stream;
-use mockall::automock;
 use sdv_comms::rpc::{RpcMethod, UnaryRpcMethod};
 use sdv_status_rs::SdvResult;
 use std::{collections::HashMap, pin::Pin, sync::Arc};
 
 /// The Communicate trait needs to be implemented by a comms stack adapters to enable
 /// ServiceBundles to communicate with each other using pub/sub.
+#[cfg_attr(test, mockall::automock)]
 #[async_trait]
-#[automock]
 pub trait Communicate: Send + Sync {
     /// Create an object implementing Publish with the specified attributes.
     async fn create_publish(&self, attributes: &PublisherAttributes)
-        -> SdvResult<Box<dyn Publish>>;
+    -> SdvResult<Box<dyn Publish>>;
 
     /// Look for a publication with the attributes specified in UnitQuery.
     #[allow(useless_deprecated)]

@@ -18,18 +18,18 @@
 
 /// User-facing Middleware Pub/Sub APIs
 mod pubsub;
-pub use pubsub::{observe, History, InstantReader, Publisher, Subscriber};
+pub use pubsub::{History, InstantReader, Publisher, Subscriber, observe};
 
 /// User-facing Middleware RPC APIs
 mod rpc;
 pub use rpc::{
-    call_client_streaming_method, call_method, call_server_streaming_method, MethodMapBuilder,
+    MethodMapBuilder, call_client_streaming_method, call_method, call_server_streaming_method,
 };
 
 /// Middleware Pub/Sub Traits
 mod pubsub_traits;
 pub use pubsub_traits::{
-    ByteBuffersStream, InstantRead, MockPublish, Publication, Publish, ReadHistory, Subscribe,
+    ByteBuffersStream, InstantRead, Publication, Publish, ReadHistory, Subscribe,
 };
 
 /// Middleware RPC Traits
@@ -38,7 +38,7 @@ pub use rpc_traits::{ClientTransport, RpcClient, ServerTransport};
 
 /// Middleware Factory Traits
 mod communicate;
-pub use communicate::{Communicate, MockCommunicate};
+pub use communicate::Communicate;
 
 /// Middleware Types for Discovery and Registration
 mod types;

@@ -32,7 +32,6 @@ rust_defaults {
         "libsdv_status_rs",
         "libsdv_comms_rs",
         "libsdv_proto_reflection_rs",
-        "libmockall",
         "libsdv_proto_utils",
     ],
     proc_macros: [
