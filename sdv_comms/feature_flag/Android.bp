@@ -1,0 +1,42 @@
+// Copyright (C) 2026 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+    default_team: "trendy_team_automotive",
+    default_visibility: ["//system/software_defined_vehicle/middleware:__subpackages__"],
+}
+
+aconfig_declarations {
+    name: "sdv_rpc_flags",
+    package: "com.android.sdv.rpc.flags",
+    srcs: ["rpc_flags.aconfig"],
+    // The feature flag will be used by `libsdv_comms_rs` which is in /system_ext.
+    container: "system_ext",
+}
+
+rust_aconfig_library {
+    name: "libsdv_rpc_flags_rust",
+    crate_name: "sdv_rpc_flags_rust",
+    aconfig_declarations: "sdv_rpc_flags",
+    // Configure feature flag for the scenario of multi-container libraries
+    // (go/android-flag-containers#multi-container-libraries) because `libsdv_comms_rs`
+    // has local copies in each partition and apex.
+    product_available: true,
+    vendor_available: true,
+    apex_available: [
+        "//apex_available:platform",
+        "//apex_available:anyapex",
+    ],
+}

@@ -1,0 +1,9 @@
+package: "com.android.sdv.rpc.flags"
+container: "system_ext"
+
+flag {
+  name: "rpc_ffi"
+  namespace: "car_sdv"
+  description: "This flag controls the introduction of SDV FFI library and its use in Comms SDK"
+  bug: "517248527"
+}
