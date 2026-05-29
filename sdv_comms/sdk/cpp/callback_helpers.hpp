@@ -32,21 +32,27 @@ namespace sdv_comms {
 
 // Templated func/clear functions for an ABI VTable defined by DEFINE_ONCE_CALLBACK.
 //
-// ValueType is the type of the value passed as the second parameter of to func.
+// ValueType is the type of the value passed as the second parameter to the Func callback.
+// It must be default-constructible.
 //
-// These expect cb_data to be a pointer to std::function that takes the ValueType and
-// status code. (i.e. second and third parameters to VTable::func).
+// These expect cb_data to be a pointer to std::promise<sdv::SdvResult<ValueType>>.
 template <typename ValueType>
 struct OnceTrampoline {
-    using CallbackType = std::function<void(ValueType, sdv_status_t)>;
+    using ResultType = sdv::SdvResult<ValueType>;
+    using PromiseType = std::promise<ResultType>;
+
     static void Func(void* cb_data_as_void, ValueType value, sdv_status_t status) {
         if (!cb_data_as_void) {
             LOG(ERROR) << "Got OnceTrampoline::Func() called with null cb_data!";
             return;
         }
-        CallbackType* callback = reinterpret_cast<CallbackType*>(cb_data_as_void);
-        (*callback)(value, status);
-        delete callback;
+        PromiseType* promise = static_cast<PromiseType*>(cb_data_as_void);
+        if (status != ASDV_STATUS_OK) {
+            promise->set_value(android::base::unexpected(sdv::SdvStatus(status)));
+        } else {
+            promise->set_value(value);
+        }
+        delete promise;
     }
 
     static void Clear(void* cb_data_as_void) {
@@ -54,8 +60,9 @@ struct OnceTrampoline {
             LOG(ERROR) << "Got OnceTrampoline::Clear() called with null cb_data!";
             return;
         }
-        CallbackType* callback = reinterpret_cast<CallbackType*>(cb_data_as_void);
-        delete callback;
+        PromiseType* promise = static_cast<PromiseType*>(cb_data_as_void);
+        promise->set_value(android::base::unexpected(sdv::SdvStatus(ASDV_STATUS_UNKNOWN)));
+        delete promise;
     }
 };
 
@@ -79,7 +86,7 @@ struct RepeatedTrampoline {
             LOG(ERROR) << "Got RepeatedTrampoline::Func() called with null cb_data!";
             return ASDV_STATUS_INVALID_ARGUMENT;
         }
-        CallbackType* callback = reinterpret_cast<CallbackType*>(cb_data_as_void);
+        CallbackType* callback = static_cast<CallbackType*>(cb_data_as_void);
         return (*callback)(value);
     }
 
@@ -88,7 +95,7 @@ struct RepeatedTrampoline {
             LOG(ERROR) << "Got RepeatedTrampoline::Clear() called with null cb_data!";
             return;
         }
-        CallbackType* callback = reinterpret_cast<CallbackType*>(cb_data_as_void);
+        CallbackType* callback = static_cast<CallbackType*>(cb_data_as_void);
         // Fire callback with nullopt to signal termination.
         (*callback)(std::nullopt);
         delete callback;
@@ -114,6 +121,8 @@ struct nth_param_type<R (*)(A...), N> {
 };
 
 // Get type of VTable struct from specified parameter of ABI function.
+// A negative ArgIndex counts backwards from the last parameter, e.g. -1 is
+// the last parameter, -2 is the second to last parameter, etc.
 template <auto AbiFunc, int ArgIndex>
 using VTableTypeForAbiFuncArg = nth_param_type<decltype(AbiFunc), ArgIndex>::type;
 
@@ -121,63 +130,48 @@ using VTableTypeForAbiFuncArg = nth_param_type<decltype(AbiFunc), ArgIndex>::typ
 template <typename VTableType>
 using ValueTypeForVTable = nth_param_type<decltype(VTableType::func), 1>::type;
 
-// Make a callback suitable for passing to MakeOnceVTable, by using the provided
-// AbiValueConverter (must be a static function or captureless lambda) to convert
-// an ABI value type to an SDK type consumed by inner_cb.
-template <auto AbiValueConverter, typename InnerCallbackType>
-auto MakeOnceABICallback(InnerCallbackType inner_cb) {
-    using AbiValueType = nth_param_type<decltype(+AbiValueConverter), 0>::type;
-    using OuterCallbackType = OnceTrampoline<AbiValueType>::CallbackType;
-    return OuterCallbackType(
-            [cb = std::move(inner_cb)](AbiValueType val, sdv_status_t status) mutable {
-                if (status != ASDV_STATUS_OK) {
-                    cb(android::base::unexpected(sdv::SdvStatus(status)));
-                    return;
-                }
-                cb(AbiValueConverter(val));
-            });
-}
-
-// Make VTable for a one-time callback for a specific ABI function parameter.
+// Helper template to synchronously execute a FFI/ABI function that returns a single
+// result via asynchronous callback.  Sets up vtable with promise-resolving callback
+// and waits for the associated future.
+//
+// The result vtable must be the ABI function's last parameter.
 //
 // Template parameters:
-//   AbiFunc: An ABI function that provides an async response.
-//   VTableArgIdx: Index of the VTable argument that will be used to deliver
-//                 the async response.
-//   CallbackType: (Normally inferred) Type of the provided callback.  In
-//                 practice this must be something that can be converted
-//                 to std::function<void(AbiValueType, std_status_t)>, but
-//                 making the callback as a whole the type parameter allows
-//                 callers to pass a lambda that hasn't yet been function-wrapped.
-//
-// Function Parameters:
-//   callback: Callback that takes an ABI value of the type the VTable will provide.
-template <auto AbiFunc, int VTableArgIdx, typename CallbackType>
-auto MakeOnceVTable(CallbackType callback) {
-    using VTableType = VTableTypeForAbiFuncArg<AbiFunc, VTableArgIdx>;
+//   AbiFunc: An ABI function pointer to be executed.
+//   Args: Parameter types to pass to the ABI function.
+template <auto AbiFunc, typename... Args>
+auto MakeSynchronousAbiCall(Args&&... args) {
+    // VTable for a one-shot async result is always the last parameter.
+    constexpr int kOnceVTableArgIdx = -1;
+    using VTableType = VTableTypeForAbiFuncArg<AbiFunc, kOnceVTableArgIdx>;
     using AbiValueType = ValueTypeForVTable<VTableType>;
-    // Trampoline type that will provide func and clear and defines CallbackType.
-    using Trampoline = OnceTrampoline<AbiValueType>;
+    using TrampolineType = OnceTrampoline<AbiValueType>;
+    using PromiseType = typename TrampolineType::PromiseType;
+    using ResultType = typename TrampolineType::ResultType;
 
-    // SAFETY: We don't use a smart pointer here but expect the client to pass this to
-    // an ABI function that guarantees that Trampoline::Clear is eventually called.
-    auto cb_data = new Trampoline::CallbackType(std::move(callback));
+    // SAFETY: We make this the .cb_data of a vtable that we expect the caller to pass to
+    // an ABI function that is guaranteed to eventually call func or clear, either of which
+    // will resolve and then delete the promise.
+    PromiseType* promise = new PromiseType();
+    auto result_future = promise->get_future();
 
-    return VTableType{.func = &Trampoline::Func, .clear = &Trampoline::Clear, .cb_data = cb_data};
-};
+    VTableType completion_vtable{.func = &TrampolineType::Func,
+                                 .clear = &TrampolineType::Clear,
+                                 .cb_data = promise};
 
-// Make a callback suitable for passing to MakeRepeatedVTable, by using the provided
-// AbiValueConverter (must be a static function or captureless lambda) to convert
-// an ABI value type to an SDK type consumed by inner_cb.
-template <auto AbiValueConverter, typename InnerCallbackType>
-auto MakeRepeatedABICallback(InnerCallbackType inner_cb) {
-    using AbiValueType = nth_param_type<decltype(+AbiValueConverter), 0>::type;
-    using OuterCallbackType = RepeatedTrampoline<AbiValueType>::CallbackType;
-    return OuterCallbackType(
-            [cb = std::move(inner_cb)](std::optional<AbiValueType> val) -> sdv_status_t {
-                auto status = val ? cb(AbiValueConverter(*val)) : cb(std::nullopt);
-                return static_cast<sdv_status_t>(status);
-            });
+    if constexpr (std::is_void_v<decltype(AbiFunc(std::forward<Args>(args)...,
+                                                  completion_vtable))>) {
+        AbiFunc(std::forward<Args>(args)..., completion_vtable);
+    } else {
+        auto status = AbiFunc(std::forward<Args>(args)..., completion_vtable);
+        if (status != ASDV_STATUS_OK) {
+            // If the ABI function failed synchronously return that error.  We won't
+            // leak the promise because the ABI guarantees that either OnceCallback::Func
+            // or OnceCallback::Clear will be called.
+            return ResultType(android::base::unexpected(sdv::SdvStatus(status)));
+        }
+    }
+    return result_future.get();
 }
 
 // Builds and returns a VTable that will invoke a repeated callback.
@@ -194,26 +188,6 @@ auto MakeRepeatedVTable(CallbackType callback) {
     auto cb_data = new Trampoline::CallbackType(std::move(callback));
 
     return VTableType{.func = &Trampoline::Func, .clear = &Trampoline::Clear, .cb_data = cb_data};
-}
-
-// Builds a callback that will resolve a future and returns it and the future to be satisfied.
-// ValueType must be movable.
-template <typename ValueType>
-inline std::pair<std::future<ValueType>, std::function<void(ValueType)>>
-MakeFutureSatisfyingCallback() {
-    // Wrap move-only promise in shared_ptr so that the lambda below is copyable, as
-    // required by std::function.
-    // We do not need to synchronize access to the promise, as it's only accessed via
-    // the get_future call below and a single call to set_value when the callback runs.
-    auto result_promise = std::make_shared<std::promise<ValueType>>();
-
-    // Take future from promise now so we don't need to hold on to the promise itself.
-    auto fut = result_promise->get_future();
-
-    auto callback = [rp = std::move(result_promise)](ValueType value) {
-        rp->set_value(std::move(value));
-    };
-    return {std::move(fut), std::move(callback)};
 }
 
 // Meant to support testing of SDK APIs that create repeated callbacks, this

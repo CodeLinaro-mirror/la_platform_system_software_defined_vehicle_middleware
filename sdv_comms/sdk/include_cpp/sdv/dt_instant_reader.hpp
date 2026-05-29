@@ -29,40 +29,6 @@ public:
     using Result = sdv::SdvResult<Message>;
 
     /**
-     * Non-blocking.
-     * Retrieves the last published message in the specified publication without
-     * subscribing to it, or returns an error if the publication is empty.
-     *
-     * Parameters:
-     *    [IN] context: Reference to the local SDV Comm Stack Context object
-     *    [IN] unit_id: Unit Identifier of the publication to read data from
-     *    [IN] callback: Callback to receive the async read result.
-     *
-     * Return value:
-     *    None; callback will be invoked exactly once with an SdvResult that
-     *    contains SdvStatus of the method call and, if method succeeded, the
-     *    last Message of the specified publication.
-     */
-    static void GetLastMessageAsync(const ctx::Context& context, const id::UnitIdentifier& unit_id,
-                                    std::function<void(Result)> callback);
-
-    /**
-     * Non-blocking.
-     * Retrieves the last published message in the specified publication without
-     * subscribing to it, or returns an error if the publication is empty.
-     *
-     * Parameters:
-     *    [IN] context: Reference to the local SDV Comm Stack Context object
-     *    [IN] unit_id: Unit Identifier of the publication to read data from
-     *
-     * Return value:
-     *    Future for SdvResult that contains SdvStatus of the method call and,
-     *    if method succeeded, the last Message of the specified publication.
-     */
-    static std::future<Result> GetLastMessageFuture(const ctx::Context& context,
-                                                    const id::UnitIdentifier& unit_id);
-
-    /**
      * Remote blocking.
      * Retrieves the last published message in the specified publication without
      * subscribing to it, or returns an error if the publication is empty.

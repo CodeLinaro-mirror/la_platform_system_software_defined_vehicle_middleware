@@ -46,43 +46,6 @@ public:
     using CreateResult = sdv::SdvResult<Publisher>;
 
     /**
-     * Non-blocking.
-     * Registers and creates a new DataTunnel publication with the provided
-     * UnitRegistrationArgs.
-     *
-     * NOTE: The callback must not block or engage in long-running computation.
-     *
-     * Parameters:
-     *    [IN] context: Reference to the local SDV Comm Stack Context object
-     *    [IN] unit_reg_args: Unit registration arguments of the new publication;
-     *                        Ownership of this object is passed to the Publisher.
-     *    [IN] callback: Callback to receive the async create result.
-     *
-     * Return value:
-     *    None; Callback will be invoked exactly once with SdvResult containing
-     *    either a valid Publisher or a non-OK SdvStatus.
-     */
-    static void CreateAsync(const ctx::Context& context, sd::UnitRegistrationArgs unit_reg_args,
-                            std::function<void(CreateResult)> callback);
-
-    /**
-     * Non-blocking.
-     * Registers and creates a new DataTunnel publication with the provided
-     * UnitRegistrationArgs.
-     *
-     * Parameters:
-     *    [IN] context: Reference to the local SDV Comm Stack Context object
-     *    [IN] unit_reg_args: Unit registration arguments of the new publication;
-     *                        Ownership of this object is passed to the Publisher.
-     *
-     * Return value:
-     *    Future for SdvResult that will contain either a valid Publisher or a
-     *    non-OK SdvStatus.
-     */
-    static std::future<CreateResult> CreateFuture(const ctx::Context& context,
-                                                  sd::UnitRegistrationArgs unit_reg_args);
-
-    /**
      * Remote blocking.
      * Registers and creates a new DataTunnel publication with the provided
      * UnitRegistrationArgs.

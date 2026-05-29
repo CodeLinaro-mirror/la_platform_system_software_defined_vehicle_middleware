@@ -53,26 +53,14 @@ bool HistoryReader::IsValid() const {
 
 using CreateResult = HistoryReader::CreateResult;
 
-void HistoryReader::CreateAsync(const ctx::Context& context, const id::UnitIdentifier& unit_id,
-                                const uint32_t history_size,
-                                std::function<void(CreateResult)> callback) {
-    static const auto _ReaderFromHandle = [](ASDV_HistoryHandle* h) { return HistoryReader(h); };
-    auto abi_cb = MakeOnceABICallback<_ReaderFromHandle>(std::move(callback));
-    auto vtable = MakeOnceVTable<ASDV_SubscribeToHistory, 3>(std::move(abi_cb));
-    ASDV_SubscribeToHistory(context.ToABIPtr(), ToFFI(unit_id), history_size, vtable);
-}
-
-std::future<CreateResult> HistoryReader::CreateFuture(const ctx::Context& context,
-                                                      const id::UnitIdentifier& unit_id,
-                                                      const uint32_t history_size) {
-    auto [result_future, callback] = MakeFutureSatisfyingCallback<CreateResult>();
-    CreateAsync(context, unit_id, history_size, std::move(callback));
-    return std::move(result_future);
-}
-
 CreateResult HistoryReader::Create(const ctx::Context& context, const id::UnitIdentifier& uid,
                                    const uint32_t history_size) {
-    return CreateFuture(context, uid, history_size).get();
+    auto res = MakeSynchronousAbiCall<ASDV_SubscribeToHistory>(context.ToABIPtr(), ToFFI(uid),
+                                                               history_size);
+    if (!res.has_value()) {
+        return unexpected(res.error());
+    }
+    return HistoryReader(res.value());
 }
 
 sd::PublisherUnitMetadata HistoryReader::GetMetadata() const {

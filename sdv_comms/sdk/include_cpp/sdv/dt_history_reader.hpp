@@ -45,51 +45,6 @@ public:
     using CreateResult = sdv::SdvResult<HistoryReader>;
 
     /**
-     * Non-blocking.
-     * Subscribes to a publication specified in unit_id and creates a "history_size"
-     * aggregator for the publication.
-     * Creating more than one HistoryReader instances for the same ServiceUnitIdentity
-     * will create independent objects with separate buffers and a subscription related
-     * resources.
-     *
-     * NOTE: The callback must not block or engage in long-running computation.
-     *
-     * Parameters:
-     *    [IN] context: Reference to the local SDV Comm Stack Context object
-     *    [IN] unit_id: Unit Identifier of the publication to subscribe
-     *    [IN] history_size: Depth of the history aggregator in messages
-     *    [IN] callback: Callback to receive the async create result.
-     *
-     * Return value:
-     *    None; Callback will be invoked exactly once with SdvResult containing
-     *    either a valid HistoryReader or a non-OK SdvStatus.
-     */
-    static void CreateAsync(const ctx::Context& context, const id::UnitIdentifier& unit_id,
-                            const uint32_t history_size,
-                            std::function<void(CreateResult)> callback);
-
-    /**
-     * Non-blocking.
-     * Subscribes to a publication specified in unit_id and creates a "history_size"
-     * aggregator for the publication.
-     * Creating more than one HistoryReader instances for the same ServiceUnitIdentity
-     * will create independent objects with separate buffers and a subscription related
-     * resources.
-     *
-     * Parameters:
-     *    [IN] context: Reference to the local SDV Comm Stack Context object
-     *    [IN] unit_id: Unit Identifier of the publication to subscribe
-     *    [IN] history_size: Depth of the history aggregator in messages
-     *
-     * Return value:
-     *    Future for SdvResult that will contain either a valid HistoryReader or
-     *    a non-OK SdvStatus.
-     */
-    static std::future<CreateResult> CreateFuture(const ctx::Context& context,
-                                                  const id::UnitIdentifier& unit_id,
-                                                  const uint32_t history_size);
-
-    /**
      * Remote blocking.
      * Subscribes to a publication specified in unit_id and creates a "history_size"
      * aggregator for the publication.

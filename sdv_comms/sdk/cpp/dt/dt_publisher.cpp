@@ -54,28 +54,17 @@ bool Publisher::IsValid() const {
 
 using CreateResult = Publisher::CreateResult;
 
-void Publisher::CreateAsync(const ctx::Context& context, sd::UnitRegistrationArgs unit_reg_args,
-                            std::function<void(CreateResult)> callback) {
-    if (!context.ToABIPtr()) {
-        callback(unexpected<SdvStatus>(SdvStatusCode::kInvalidArgument));
-        return;
-    }
-    static const auto _PubFromHandle = [](ASDV_PublicationHandle* h) { return Publisher(h); };
-    auto abi_cb = MakeOnceABICallback<_PubFromHandle>(std::move(callback));
-    auto vtable = MakeOnceVTable<ASDV_CreatePublication, 2>(std::move(abi_cb));
-    ASDV_CreatePublication(context.ToABIPtr(), unit_reg_args.ReleaseABIPtr(), vtable);
-}
-
-std::future<CreateResult> Publisher::CreateFuture(const ctx::Context& context,
-                                                  sd::UnitRegistrationArgs unit_reg_args) {
-    auto [result_future, callback] = MakeFutureSatisfyingCallback<CreateResult>();
-    CreateAsync(context, std::move(unit_reg_args), std::move(callback));
-    return std::move(result_future);
-}
-
 CreateResult Publisher::Create(const ctx::Context& context,
                                sd::UnitRegistrationArgs unit_reg_args) {
-    return CreateFuture(context, std::move(unit_reg_args)).get();
+    if (!context.ToABIPtr()) {
+        return unexpected<SdvStatus>(SdvStatusCode::kInvalidArgument);
+    }
+    auto res = MakeSynchronousAbiCall<ASDV_CreatePublication>(context.ToABIPtr(),
+                                                              unit_reg_args.ReleaseABIPtr());
+    if (!res.has_value()) {
+        return unexpected(res.error());
+    }
+    return Publisher(res.value());
 }
 
 sd::PublisherUnitMetadata Publisher::GetMetadata() const {

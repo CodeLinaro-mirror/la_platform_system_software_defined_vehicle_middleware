@@ -54,48 +54,6 @@ public:
     using CreateResult = sdv::SdvResult<Subscriber>;
 
     /**
-     * Non-blocking.
-     * Subscribes to a publication specified in unit_id and creates
-     * a DataTunnel subscription. Creating more than one Subscriber instances for
-     * the same UnitIdentifier will create independent objects with separate
-     * subscription related resources.
-     *
-     * NOTE: The callback must not block or engage in long-running computation.
-     *
-     * Parameters:
-     *    [IN] context: Reference to the local SDV Comm Stack Context object
-     *    [IN] unit_id: UnitIdentifier of the publication to subscribe to
-     *    [IN] options: See CreateOptions struct above for details.
-     *    [IN] callback: Callback that will be invoked with Create result.
-     *
-     * Return value:
-     *    None; Callback will be invoked exactly once with SdvResult containing
-     *    either a valid Publisher or a non-OK SdvStatus.
-     */
-    static void CreateAsync(const ctx::Context& context, const id::UnitIdentifier& unit_id,
-                            CreateOptions options, std::function<void(CreateResult)> callback);
-
-    /**
-     * Non-blocking.
-     * Subscribes to a publication specified in unit_id and creates
-     * a DataTunnel subscription. Creating more than one Subscriber instances for
-     * the same UnitIdentifier will create independent objects with separate
-     * subscription related resources.
-     *
-     * Parameters:
-     *    [IN] context: Reference to the local SDV Comm Stack Context object
-     *    [IN] unit_id: UnitIdentifier of the publication to subscribe to
-     *    [IN] options: See Subscriber::Options struct for details.
-     *
-     * Return value:
-     *    Future for SdvResult that will contain a valid Subscriber or a non-OK
-     *    SdvStatus.
-     */
-    static std::future<CreateResult> CreateFuture(const ctx::Context& context,
-                                                  const id::UnitIdentifier& unit_id,
-                                                  CreateOptions options);
-
-    /**
      * Remote blocking.
      * Subscribes to a publication specified in unit_id and creates
      * a DataTunnel subscription. Creating more than one Subscriber instances for

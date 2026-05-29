@@ -20,6 +20,7 @@
 #include <sdv/unit_type.h>
 
 #include <atomic>
+#include <future>
 
 #include <callback_helpers.hpp>
 #include <ffi_helpers.hpp>
@@ -36,50 +37,49 @@ namespace sdv_comms::sd {
 
 ServiceDiscoveryManager::ServiceDiscoveryManager(const ctx::Context& context) : context_(context) {}
 
-namespace {
-
 // ServiceUnitListAccumulator is a helper for the ListUnits*Async methods.
 //
 // The listUnitsBy* ABI functions return their results using a repeated callback,
-// but we give C++ SDK clients APIs taking a once callback that delivers all results
-// in a single call, since C++ does not provide a convenient way to "iterate" over a
-// finite list of asynchronously-arriving results.
+// but we return a single synchronous result to C++ SDK clients since there is no
+// convenient "iterate over a finite list of asynchronously-arriving results"
+// primitive in standard C++.
 //
 // This class does two things to enable that:
 //
-// - Collects ServiceUnitDefinition instances provided by the repeated callback the
-//   underlying ABI functions fire, then delivers all SDUs to the client in a single
-//   execution of a client-provided callback when the ABI callback gets called with
-//   nullopt (indicating clear() received).
+// - Collects ServiceUnitDefinition instances provided by the repeated callback fired
+//   by the underlying ABI functions, then delivers all SUDs to the client as a
+//   synchronous result once when the ABI callback gets called with nullopt
+//   (indicating clear() received).
 //
-// - Enables routing of failures returned by ABI function to the client callback (as
-//   happens with other C++ APIs that take once callbacks).
+// - Enables return of failure statuses from ABI functions to the client (as happens
+//   with other C++ APIs that take once callbacks).
 //
-//   If we get the final ABI callback from the ABI with no SDUs reported, it could
+//   If we get the final ABI callback from the ABI with no SUDs reported, it could
 //   be because of an error, or because there were no matching service units.  To
 //   distinguish those two situations we need the status returned by the ABI function.
 //
-//   So to send a result to the client callback, we reach one of two states;
+//   So to return a result to the client, we reach one of two states;
 //     - (success) Got final callback from ABI *and* ABI function returned OK status.
 //     - (failure) ABI function returned non-OK status.
 //
-//   This class tracks which of these conditions have been met and only sends the client
-//   callback when we transition to one of those states.
-//
-//   The alternative here would be to return the status from the ABI function as the
-//   return value of the ListUnits*Async methods, and always fire the client callback
-//   with a non-error result, but then the client would have to deal with the race
-//   between the callback and the function return.  Better to take care of it for them.
+//   This class tracks which of these conditions have been met and only returns the
+//   result to the client when we transition to one of those states.
 class ServiceUnitListAccumulator {
 public:
-    explicit ServiceUnitListAccumulator(std::function<void(ServiceUnitListResult)> client_cb) :
-          client_callback_(std::move(client_cb)) {}
+    ServiceUnitListAccumulator() = default;
+
+    ServiceUnitListResult GetResult() { return promise_.get_future().get(); }
 
     // Called on each firing of the ABI Callback.
-    SdvStatusCode HandleAbiCallback(std::optional<ServiceUnitDefinition> sud) {
-        if (sud) {
-            sud_results_.emplace_back(std::move(*sud));
-            return sdv::SdvStatusCode::kOk;
+    sdv_status_t HandleAbiCallback(std::optional<ASDV_ServiceUnitDefinition*> abi_sud) {
+        if (abi_sud) {
+            if (!*abi_sud) {
+                LOG(ERROR) << "Null ServiceUnitDefinition pointer returned from "
+                           << "ASDV_ServiceDiscoveryManager_listUnits.";
+                return ASDV_STATUS_INVALID_ARGUMENT;
+            }
+            sud_results_.emplace_back(ServiceUnitDefinition::FromABIPtr(*abi_sud));
+            return ASDV_STATUS_OK;
         }
 
         // Got nullopt signalling end of results.  Need to check if we already got an OK
@@ -94,25 +94,25 @@ public:
             LOG(ERROR) << "ServiceUnitListAccumulator got multiple clears.";
         }
 
-        // If we already had OK status then we just met all requirements to pass success result to
-        // the client.
+        // If we already had OK status then we just met all requirements to pass
+        // success result to the client.
         //
-        // We check that the previous state was exactly kGotOkStatus (instead of using bitwise-and
-        // to see if it was set without considering other bits), so that we don't fire the client
-        // callback multiple times in the event of a programming error that causes us to get
-        // multiple clear() calls.
+        // We check that the previous state was exactly kGotOkStatus (instead of using
+        // bitwise-and to see if it was set without considering other bits), so that
+        // we don't resolve the promise multiple times in the event of a programming error
+        // that causes us to get multiple clear() calls.
         if (previous_state == kGotOkStatus) {
-            client_callback_(std::move(sud_results_));
+            promise_.set_value(std::move(sud_results_));
         }
 
-        return sdv::SdvStatusCode::kOk;
+        return ASDV_STATUS_OK;
     }
 
     // Called after the ABI function returns.
     void ReportAbiFuncStatus(sdv_status_t status) {
         if (status != ASDV_STATUS_OK) {
             // Don't need to check for the terminal callback on bad status.
-            client_callback_(unexpected(SdvStatus(status)));
+            promise_.set_value(unexpected(SdvStatus(status)));
             return;
         }
 
@@ -129,26 +129,26 @@ public:
         // result to the client.
         //
         // We check that the previous state was exactly kGotTerminalCallback (instead of using
-        // bitwise-and to see if it was set without considering other bits), so that we don't fire
-        // the client callback multiple times in the event ReportAbiFuncStatus is mistakenly
-        // called multiple times..
+        // bitwise-and to see if it was set without considering other bits), so that we don't
+        // resolve the promise multiple times in the event ReportAbiFuncStatus is mistakenly called
+        // multiple times.
         if (previous_state == kGotTerminalCallback) {
-            client_callback_(std::move(sud_results_));
+            promise_.set_value(std::move(sud_results_));
         }
     }
 
     ~ServiceUnitListAccumulator() {
         if (!sud_results_.empty()) {
             // If we get to this state, it means that we somehow got Func callbacks
-            // providing SDUs, but the ABI function returned an error so we sent that
-            // error to the client callback instead of the results.
+            // providing SUDs, but the ABI function returned an error so we resolved
+            // the promise with the error instead of the results.
             LOG(ERROR) << "ServiceUnitListAccumulator destroyed with unreported results.";
         }
     }
 
 private:
     std::vector<ServiceUnitDefinition> sud_results_;  // Build result here.
-    std::function<void(ServiceUnitListResult)> client_callback_;
+    std::promise<ServiceUnitListResult> promise_;
 
     // Completion state tracking.
     //
@@ -173,95 +173,48 @@ private:
     std::atomic<uint32_t> completion_state_ = 0;
 };
 
-// Construct an accumulator that will fire the given client_cb on termination, and
-// also construct a callback suitable for passing to the ABI as a vtable that
-// will forward to the accumulator.
-auto MakeAccumulatorAndCallback(std::function<void(ServiceUnitListResult)> client_cb) {
-    // shared_ptr so we can capture accumulator in std::function and share it between
-    // the callback and the calling code.
-    auto acc = std::make_shared<ServiceUnitListAccumulator>(std::move(client_cb));
+namespace {
 
-    // Callback to be passed to ABI func via vtable.
-    std::function<sdv::SdvStatusCode(std::optional<ServiceUnitDefinition>)> acc_cb =
-            [acc](auto sud) { return acc->HandleAbiCallback(std::move(sud)); };
-
-    return std::make_pair(std::move(acc), std::move(acc_cb));
+auto MakeAccumulatorAndCallback() {
+    auto acc = std::make_shared<ServiceUnitListAccumulator>();
+    auto callback = [acc](std::optional<ASDV_ServiceUnitDefinition*> val) -> sdv_status_t {
+        return acc->HandleAbiCallback(val);
+    };
+    return std::make_pair(acc, callback);
 }
 
 }  // namespace
 
-void ServiceDiscoveryManager::ListUnitsByTypeAsync(
-        const UnitType& unit_type,
-        std::function<void(ServiceUnitListResult)> client_callback) const {
-    auto [acc, acc_cb] = MakeAccumulatorAndCallback(std::move(client_callback));
-    auto abi_cb = MakeRepeatedABICallback<ServiceUnitDefinition::FromABIPtr>(std::move(acc_cb));
-    auto vtable =
-            MakeRepeatedVTable<ASDV_ServiceDiscoveryManager_listUnitsByType, 2>(std::move(abi_cb));
+ServiceUnitListResult ServiceDiscoveryManager::ListUnitsByType(const UnitType& unit_type) const {
+    auto [acc, callback] = MakeAccumulatorAndCallback();
+    auto vtable = MakeRepeatedVTable<ASDV_ServiceDiscoveryManager_listUnitsByType, 2>(callback);
     auto status = ASDV_ServiceDiscoveryManager_listUnitsByType(context_.ToABIPtr(),
                                                                ToFFI(unit_type), vtable);
     acc->ReportAbiFuncStatus(status);
-}
-
-std::future<ServiceUnitListResult> ServiceDiscoveryManager::ListUnitsByTypeFuture(
-        const UnitType& unit_type) const {
-    auto [result_future, callback] = MakeFutureSatisfyingCallback<ServiceUnitListResult>();
-    ListUnitsByTypeAsync(unit_type, std::move(callback));
-    return std::move(result_future);
-}
-
-ServiceUnitListResult ServiceDiscoveryManager::ListUnitsByType(const UnitType& unit_type) const {
-    return ListUnitsByTypeFuture(unit_type).get();
-}
-
-void ServiceDiscoveryManager::ListUnitsByNameAsync(
-        const UnitNameDiscoveryArgs& unit_name_args,
-        std::function<void(ServiceUnitListResult)> client_callback) const {
-    auto [acc, acc_cb] = MakeAccumulatorAndCallback(std::move(client_callback));
-    auto abi_cb = MakeRepeatedABICallback<ServiceUnitDefinition::FromABIPtr>(std::move(acc_cb));
-    auto vtable =
-            MakeRepeatedVTable<ASDV_ServiceDiscoveryManager_listUnitsByName, 2>(std::move(abi_cb));
-    auto status = ASDV_ServiceDiscoveryManager_listUnitsByName(context_.ToABIPtr(),
-                                                               ToFFI(unit_name_args), vtable);
-    acc->ReportAbiFuncStatus(status);
-}
-
-std::future<ServiceUnitListResult> ServiceDiscoveryManager::ListUnitsByNameFuture(
-        const UnitNameDiscoveryArgs& unit_name_args) const {
-    auto [result_future, callback] = MakeFutureSatisfyingCallback<ServiceUnitListResult>();
-    ListUnitsByNameAsync(unit_name_args, std::move(callback));
-    return std::move(result_future);
+    return acc->GetResult();
 }
 
 ServiceUnitListResult ServiceDiscoveryManager::ListUnitsByName(
         const UnitNameDiscoveryArgs& unit_name_args) const {
-    return ListUnitsByNameFuture(unit_name_args).get();
-}
-
-void ServiceDiscoveryManager::GetUnitAsync(const id::ServiceFqin& fqin,
-                                           const std::string& unit_name,
-                                           std::function<void(ServiceUnitResult)> callback) const {
-    // Note copy rather than move callback since we may call it below on error.
-    auto abi_cb = MakeOnceABICallback<ServiceUnitDefinition::FromABIPtr>(callback);
-    auto vtable = MakeOnceVTable<ASDV_ServiceDiscoveryManager_getUnit, 3>(std::move(abi_cb));
-    auto status =
-            ASDV_ServiceDiscoveryManager_getUnit(context_.ToABIPtr(), ToFFI(fqin),
-                                                 (const unsigned char*)unit_name.c_str(), vtable);
-    if (status != ASDV_STATUS_OK) {
-        // ABI won't call func() on failure, so fire the callback ourselves with the error.
-        callback(unexpected(SdvStatus(status)));
-    }
-}
-
-std::future<ServiceUnitResult> ServiceDiscoveryManager::GetUnitFuture(
-        const id::ServiceFqin& fqin, const std::string& unit_name) const {
-    auto [result_future, callback] = MakeFutureSatisfyingCallback<ServiceUnitResult>();
-    GetUnitAsync(fqin, unit_name, std::move(callback));
-    return std::move(result_future);
+    auto [acc, callback] = MakeAccumulatorAndCallback();
+    auto vtable = MakeRepeatedVTable<ASDV_ServiceDiscoveryManager_listUnitsByName, 2>(callback);
+    auto status = ASDV_ServiceDiscoveryManager_listUnitsByName(context_.ToABIPtr(),
+                                                               ToFFI(unit_name_args), vtable);
+    acc->ReportAbiFuncStatus(status);
+    return acc->GetResult();
 }
 
 ServiceUnitResult ServiceDiscoveryManager::GetUnit(const id::ServiceFqin& fqin,
                                                    const std::string& unit_name) const {
-    return GetUnitFuture(fqin, unit_name).get();
+    auto res =
+            MakeSynchronousAbiCall<ASDV_ServiceDiscoveryManager_getUnit>(context_.ToABIPtr(),
+                                                                         ToFFI(fqin),
+                                                                         (const unsigned char*)
+                                                                                 unit_name.c_str());
+    if (!res.has_value()) {
+        return unexpected(res.error());
+    }
+    return ServiceUnitDefinition(res.value());
 }
 
 }  // namespace sdv_comms::sd

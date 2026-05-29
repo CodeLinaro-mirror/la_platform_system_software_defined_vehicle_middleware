@@ -60,32 +60,19 @@ uint64_t OptionsToFlags(const Subscriber::CreateOptions& opts) {
 
 using CreateResult = Subscriber::CreateResult;
 
-void Subscriber::CreateAsync(const ctx::Context& context, const id::UnitIdentifier& unit_id,
-                             Subscriber::CreateOptions options,
-                             std::function<void(CreateResult)> callback) {
-    if (!context.ToABIPtr()) {
-        callback(unexpected<SdvStatus>(SdvStatusCode::kInvalidArgument));
-        return;
-    }
-    static const auto _SubFromHandle = [](ASDV_SubscriptionHandle* h) { return Subscriber(h); };
-    auto abi_cb = MakeOnceABICallback<_SubFromHandle>(std::move(callback));
-    auto vtable = MakeOnceVTable<ASDV_SubscribeToPublication, 3>(std::move(abi_cb));
-    ASDV_SubscribeToPublication(context.ToABIPtr(), ToFFI(unit_id), OptionsToFlags(options),
-                                vtable);
-}
-
-std::future<CreateResult> Subscriber::CreateFuture(const ctx::Context& context,
-                                                   const id::UnitIdentifier& unit_id,
-                                                   Subscriber::CreateOptions options) {
-    auto [result_future, callback] = MakeFutureSatisfyingCallback<CreateResult>();
-    CreateAsync(context, unit_id, options, std::move(callback));
-    return std::move(result_future);
-}
-
 SdvResult<Subscriber> Subscriber::Create(const ctx::Context& context,
                                          const id::UnitIdentifier& unit_id,
                                          Subscriber::CreateOptions options) {
-    return CreateFuture(context, unit_id, options).get();
+    if (!context.ToABIPtr()) {
+        return unexpected<SdvStatus>(SdvStatusCode::kInvalidArgument);
+    }
+    auto res =
+            MakeSynchronousAbiCall<ASDV_SubscribeToPublication>(context.ToABIPtr(), ToFFI(unit_id),
+                                                                OptionsToFlags(options));
+    if (!res.has_value()) {
+        return unexpected(res.error());
+    }
+    return Subscriber(res.value());
 }
 
 sd::PublisherUnitMetadata Subscriber::GetMetadata() const {
@@ -143,7 +130,11 @@ SdvStatus Subscriber::SetNotificationHandler(Subscriber::NotificationCallback ca
         }
         return NotificationType::Unknown;
     };
-    auto abi_cb = MakeRepeatedABICallback<_ConvertNotification>(std::move(callback));
+    auto abi_cb =
+            [cb = std::move(callback)](std::optional<ASDV_NotificationType> val) -> sdv_status_t {
+        auto status = val ? cb(_ConvertNotification(*val)) : cb(std::nullopt);
+        return static_cast<sdv_status_t>(status);
+    };
     auto vtable = MakeRepeatedVTable<ASDV_SetNotificationHandler, 1>(std::move(abi_cb));
     return SdvStatus(ASDV_SetNotificationHandler(handle_, vtable, min_interval_ms));
 }
