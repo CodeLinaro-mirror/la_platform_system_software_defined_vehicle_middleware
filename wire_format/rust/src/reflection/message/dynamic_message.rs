@@ -14,9 +14,9 @@
 
 use std::collections::HashMap;
 
+use protobuf::MessageFull;
 use protobuf::rt::WireType;
 use protobuf::well_known_types::any::Any;
-use protobuf::MessageFull;
 
 use crate::reflection::codec::api::protobuf::IProtobufWriter;
 use crate::reflection::codec::api::protobuf::RpcWriter as ProtobufWriter;
@@ -75,14 +75,14 @@ impl DynamicMessage {
     ) -> Result<(), MergeError> {
         if self.get_full_name().ne(other_dynamic_message.get_full_name()) {
             return Err(MergeError {
-                    message_name: self.get_full_name().to_owned(),
-                    field_number: 0,
-                    source: anyhow::anyhow!(
-                        "Attempting to merge messages with different names: Self is {:?}, other is {:?}",
-                        self.get_full_name(),
-                        other_dynamic_message.get_full_name()
-                    ),
-                });
+                message_name: self.get_full_name().to_owned(),
+                field_number: 0,
+                source: anyhow::anyhow!(
+                    "Attempting to merge messages with different names: Self is {:?}, other is {:?}",
+                    self.get_full_name(),
+                    other_dynamic_message.get_full_name()
+                ),
+            });
         }
         for (field_number, other_message_field) in other_dynamic_message.fields {
             self.merge_field(field_number, other_message_field)?;
@@ -196,7 +196,11 @@ impl SingularField {
                 .merge(*other_dynamic_message)
                 .map_err(|source| anyhow::anyhow!("{}", source)),
             (self_singular_field, other_singular_field) => {
-                anyhow::bail!("Attempting to merge singular fields of different types: Self is {:?}, other is {:?}", self_singular_field.get_type_string(), other_singular_field.get_type_string())
+                anyhow::bail!(
+                    "Attempting to merge singular fields of different types: Self is {:?}, other is {:?}",
+                    self_singular_field.get_type_string(),
+                    other_singular_field.get_type_string()
+                )
             }
         }
     }
@@ -398,37 +402,45 @@ mod tests {
     #[test]
     fn test_merge_message_field_succeeds() {
         let mut message_field_one = DynamicMessage::new("test_submessage".to_owned());
-        assert!(message_field_one
-            .add_field(
-                1,
-                DynamicMessageField::Singular(SingularField::Simple(SimpleField::Bool(true)))
-            )
-            .is_ok());
-        assert!(message_field_one
-            .add_field(
-                2,
-                DynamicMessageField::Repeated(RepeatedField::Simple(SimpleRepeatedField::Float(
-                    vec![1.0, 2.0, 3.0,]
-                ))),
-            )
-            .is_ok());
+        assert!(
+            message_field_one
+                .add_field(
+                    1,
+                    DynamicMessageField::Singular(SingularField::Simple(SimpleField::Bool(true)))
+                )
+                .is_ok()
+        );
+        assert!(
+            message_field_one
+                .add_field(
+                    2,
+                    DynamicMessageField::Repeated(RepeatedField::Simple(
+                        SimpleRepeatedField::Float(vec![1.0, 2.0, 3.0,])
+                    )),
+                )
+                .is_ok()
+        );
         assert_eq!(message_field_one.num_fields(), 2);
 
         let mut message_field_two = DynamicMessage::new("test_submessage".to_owned());
-        assert!(message_field_two
-            .add_field(
-                1,
-                DynamicMessageField::Singular(SingularField::Simple(SimpleField::Bool(false)))
-            )
-            .is_ok());
-        assert!(message_field_two
-            .add_field(
-                2,
-                DynamicMessageField::Repeated(RepeatedField::Simple(SimpleRepeatedField::Float(
-                    vec![10.0, 20.0, 30.0,]
-                ))),
-            )
-            .is_ok());
+        assert!(
+            message_field_two
+                .add_field(
+                    1,
+                    DynamicMessageField::Singular(SingularField::Simple(SimpleField::Bool(false)))
+                )
+                .is_ok()
+        );
+        assert!(
+            message_field_two
+                .add_field(
+                    2,
+                    DynamicMessageField::Repeated(RepeatedField::Simple(
+                        SimpleRepeatedField::Float(vec![10.0, 20.0, 30.0,])
+                    )),
+                )
+                .is_ok()
+        );
         assert_eq!(message_field_two.num_fields(), 2);
 
         let message_field_one =

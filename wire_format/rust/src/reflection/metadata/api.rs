@@ -16,6 +16,7 @@
 
 /// APIs for building reflection metadata
 pub mod protobuf {
+    pub use crate::reflection::metadata::builder::MessageMetadataBuilder;
     pub use crate::reflection::metadata::error::MetadataBuildError;
     pub use crate::reflection::metadata::field_type::ProtobufSimpleType;
     pub use crate::reflection::metadata::map::MapKeyType;

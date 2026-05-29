@@ -138,96 +138,96 @@ fn parse_simple_repeated_value(
         ProtobufSimpleType::Double => {
             if wire_type != WireType::Fixed64 {
                 anyhow::bail!(
-                        "Unexpected wire type, expected fixed64 wire type for double, found {wire_type:?}"
-                    )
+                    "Unexpected wire type, expected fixed64 wire type for double, found {wire_type:?}"
+                )
             }
             SimpleRepeatedField::Double(vec![reader.read_double()?])
         }
         ProtobufSimpleType::Float => {
             if wire_type != WireType::Fixed32 {
                 anyhow::bail!(
-                        "Unexpected wire type, expected fixed32 wire type for float, found {wire_type:?}"
-                    )
+                    "Unexpected wire type, expected fixed32 wire type for float, found {wire_type:?}"
+                )
             }
             SimpleRepeatedField::Float(vec![reader.read_float()?])
         }
         ProtobufSimpleType::Int32 => {
             if wire_type != WireType::Varint {
                 anyhow::bail!(
-                        "Unexpected wire type, expected varint wire type for int32, found {wire_type:?}"
-                    )
+                    "Unexpected wire type, expected varint wire type for int32, found {wire_type:?}"
+                )
             }
             SimpleRepeatedField::Int32(vec![reader.read_int32()?])
         }
         ProtobufSimpleType::Int64 => {
             if wire_type != WireType::Varint {
                 anyhow::bail!(
-                        "Unexpected wire type, expected varint wire type for int64, found {wire_type:?}"
-                    )
+                    "Unexpected wire type, expected varint wire type for int64, found {wire_type:?}"
+                )
             }
             SimpleRepeatedField::Int64(vec![reader.read_int64()?])
         }
         ProtobufSimpleType::Uint32 => {
             if wire_type != WireType::Varint {
                 anyhow::bail!(
-                        "Unexpected wire type, expected varint wire type for uint32, found {wire_type:?}"
-                    )
+                    "Unexpected wire type, expected varint wire type for uint32, found {wire_type:?}"
+                )
             }
             SimpleRepeatedField::Uint32(vec![reader.read_uint32()?])
         }
         ProtobufSimpleType::Uint64 => {
             if wire_type != WireType::Varint {
                 anyhow::bail!(
-                        "Unexpected wire type, expected varint wire type for uint64, found {wire_type:?}"
-                    )
+                    "Unexpected wire type, expected varint wire type for uint64, found {wire_type:?}"
+                )
             }
             SimpleRepeatedField::Uint64(vec![reader.read_uint64()?])
         }
         ProtobufSimpleType::Sint32 => {
             if wire_type != WireType::Varint {
                 anyhow::bail!(
-                        "Unexpected wire type, expected varint wire type for sint32, found {wire_type:?}"
-                    )
+                    "Unexpected wire type, expected varint wire type for sint32, found {wire_type:?}"
+                )
             }
             SimpleRepeatedField::Sint32(vec![reader.read_sint32()?])
         }
         ProtobufSimpleType::Sint64 => {
             if wire_type != WireType::Varint {
                 anyhow::bail!(
-                        "Unexpected wire type, expected varint wire type for sint64, found {wire_type:?}"
-                    )
+                    "Unexpected wire type, expected varint wire type for sint64, found {wire_type:?}"
+                )
             }
             SimpleRepeatedField::Sint64(vec![reader.read_sint64()?])
         }
         ProtobufSimpleType::Fixed32 => {
             if wire_type != WireType::Fixed32 {
                 anyhow::bail!(
-                        "Unexpected wire type, expected fixed32 wire type for fixed32, found {wire_type:?}"
-                    )
+                    "Unexpected wire type, expected fixed32 wire type for fixed32, found {wire_type:?}"
+                )
             }
             SimpleRepeatedField::Fixed32(vec![reader.read_fixed32()?])
         }
         ProtobufSimpleType::Fixed64 => {
             if wire_type != WireType::Fixed64 {
                 anyhow::bail!(
-                        "Unexpected wire type, expected fixed64 wire type for fixed64, found {wire_type:?}"
-                    )
+                    "Unexpected wire type, expected fixed64 wire type for fixed64, found {wire_type:?}"
+                )
             }
             SimpleRepeatedField::Fixed64(vec![reader.read_fixed64()?])
         }
         ProtobufSimpleType::Sfixed32 => {
             if wire_type != WireType::Fixed32 {
                 anyhow::bail!(
-                        "Unexpected wire type, expected fixed32 wire type for sfixed32, found {wire_type:?}"
-                    )
+                    "Unexpected wire type, expected fixed32 wire type for sfixed32, found {wire_type:?}"
+                )
             }
             SimpleRepeatedField::Sfixed32(vec![reader.read_sfixed32()?])
         }
         ProtobufSimpleType::Sfixed64 => {
             if wire_type != WireType::Fixed64 {
                 anyhow::bail!(
-                        "Unexpected wire type, expected fixed64 wire type for sfixed64, found {wire_type:?}"
-                    )
+                    "Unexpected wire type, expected fixed64 wire type for sfixed64, found {wire_type:?}"
+                )
             }
             SimpleRepeatedField::Sfixed64(vec![reader.read_sfixed64()?])
         }
@@ -250,16 +250,16 @@ fn parse_simple_repeated_value(
         ProtobufSimpleType::String => {
             if wire_type != WireType::LengthDelimited {
                 anyhow::bail!(
-                        "Unexpected wire type, expected length delimited wire type for string, found {wire_type:?}"
-                    )
+                    "Unexpected wire type, expected length delimited wire type for string, found {wire_type:?}"
+                )
             }
             SimpleRepeatedField::String(vec![reader.read_string()?])
         }
         ProtobufSimpleType::Bytes => {
             if wire_type != WireType::LengthDelimited {
                 anyhow::bail!(
-                        "Unexpected wire type, expected length delimited wire type for bytes, found {wire_type:?}"
-                    )
+                    "Unexpected wire type, expected length delimited wire type for bytes, found {wire_type:?}"
+                )
             }
             SimpleRepeatedField::Bytes(vec![reader.read_bytes()?])
         }
