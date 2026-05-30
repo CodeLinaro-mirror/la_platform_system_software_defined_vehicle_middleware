@@ -66,9 +66,9 @@ SdvResult<Subscriber> Subscriber::Create(const ctx::Context& context,
     if (!context.ToABIPtr()) {
         return unexpected<SdvStatus>(SdvStatusCode::kInvalidArgument);
     }
-    auto res =
-            MakeSynchronousAbiCall<ASDV_SubscribeToPublication>(context.ToABIPtr(), ToFFI(unit_id),
-                                                                OptionsToFlags(options));
+    auto res = MakeSynchronousAbiCall<ASDV_SubscribeToPublication>(context.ToABIPtr(),
+                                                                   &unit_id.AsAbiStruct(),
+                                                                   OptionsToFlags(options));
     if (!res.has_value()) {
         return unexpected(res.error());
     }

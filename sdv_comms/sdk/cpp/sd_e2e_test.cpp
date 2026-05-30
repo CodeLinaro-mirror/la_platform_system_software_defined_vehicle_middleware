@@ -44,9 +44,8 @@ ctx::Context _TestContext() {
     static const ASDV_Context* ctx_ffi = []() {
         auto fqin_result = id::ServiceFqin::FromString(kSampleFqinStr);
         CHECK(fqin_result.has_value());
-        auto fqin = fqin_result.value();
-
-        const ASDV_Context* ctx_ffi = ASDV_Context_temporaryCreate(ToFFI(fqin));
+        const ASDV_Context* ctx_ffi =
+                ASDV_Context_temporaryCreate(&fqin_result.value().AsAbiStruct());
         CHECK(ctx_ffi);
         return ctx_ffi;
     }();

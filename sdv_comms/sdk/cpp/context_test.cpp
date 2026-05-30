@@ -33,7 +33,7 @@ TEST(Context, CreateAndVerifyIdentifiers) {
     auto fqin = id::ServiceFqin::FromString(kSampleFqinStr).value();
 
     // Create temporary ASDV_Context to test the wrapper.
-    const ASDV_Context* ctx_ffi = ASDV_Context_temporaryCreate(ToFFI(fqin));
+    const ASDV_Context* ctx_ffi = ASDV_Context_temporaryCreate(&fqin.AsAbiStruct());
 
     auto context_result = Context::Create(ctx_ffi);
     ASSERT_TRUE(context_result.has_value());

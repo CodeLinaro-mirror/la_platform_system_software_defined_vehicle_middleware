@@ -189,7 +189,7 @@ ServiceUnitListResult ServiceDiscoveryManager::ListUnitsByType(const UnitType& u
     auto [acc, callback] = MakeAccumulatorAndCallback();
     auto vtable = MakeRepeatedVTable<ASDV_ServiceDiscoveryManager_listUnitsByType, 2>(callback);
     auto status = ASDV_ServiceDiscoveryManager_listUnitsByType(context_.ToABIPtr(),
-                                                               ToFFI(unit_type), vtable);
+                                                               &unit_type.AsAbiStruct(), vtable);
     acc->ReportAbiFuncStatus(status);
     return acc->GetResult();
 }
@@ -198,8 +198,9 @@ ServiceUnitListResult ServiceDiscoveryManager::ListUnitsByName(
         const UnitNameDiscoveryArgs& unit_name_args) const {
     auto [acc, callback] = MakeAccumulatorAndCallback();
     auto vtable = MakeRepeatedVTable<ASDV_ServiceDiscoveryManager_listUnitsByName, 2>(callback);
-    auto status = ASDV_ServiceDiscoveryManager_listUnitsByName(context_.ToABIPtr(),
-                                                               ToFFI(unit_name_args), vtable);
+    auto status =
+            ASDV_ServiceDiscoveryManager_listUnitsByName(context_.ToABIPtr(),
+                                                         &unit_name_args.AsAbiStruct(), vtable);
     acc->ReportAbiFuncStatus(status);
     return acc->GetResult();
 }
@@ -208,7 +209,7 @@ ServiceUnitResult ServiceDiscoveryManager::GetUnit(const id::ServiceFqin& fqin,
                                                    const std::string& unit_name) const {
     auto res =
             MakeSynchronousAbiCall<ASDV_ServiceDiscoveryManager_getUnit>(context_.ToABIPtr(),
-                                                                         ToFFI(fqin),
+                                                                         &fqin.AsAbiStruct(),
                                                                          (const unsigned char*)
                                                                                  unit_name.c_str());
     if (!res.has_value()) {

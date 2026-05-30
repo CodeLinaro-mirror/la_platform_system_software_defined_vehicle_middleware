@@ -68,10 +68,6 @@ static const char* kTooLongUnitName = "UnitNameWith128symbolsintotal235456789012
 static const char kLongestSdvVmName[] = "vm-has-31-symbols-9012345678901";
 static const char kTooLongSdvVmName[] = "vm-has-32-symbols-90123456789012";
 
-TEST(UnitType, AppropriatelySized) {
-    ASSERT_EQ(sizeof(UnitType), sizeof(ASDV_UnitType));
-}
-
 TEST(UnitType, FromStringSucceedsWithValidString) {
     auto unit_type_result = UnitType::FromString(kSampleUnitTypeString);
     ASSERT_TRUE(unit_type_result.has_value());
@@ -81,9 +77,9 @@ TEST(UnitType, FromStringSucceedsWithValidString) {
     EXPECT_EQ(unit_type.unit_type_name(), kSampleUnitTypeName);
 
     // Check wrapped record since that's what gets passed into ABI functions.
-    const ASDV_UnitType* unit_type_ffi = ToFFI(unit_type);
-    EXPECT_STREQ((const char*)unit_type_ffi->sdv_package_name, kSampleSdvPackageName);
-    EXPECT_STREQ((const char*)unit_type_ffi->unit_type_name, kSampleUnitTypeName);
+    const ASDV_UnitType& unit_type_abi = unit_type.AsAbiStruct();
+    EXPECT_STREQ((const char*)unit_type_abi.sdv_package_name, kSampleSdvPackageName);
+    EXPECT_STREQ((const char*)unit_type_abi.unit_type_name, kSampleUnitTypeName);
 }
 
 TEST(UnitType, FromStringSucceedsOnLongestPossibleString) {
@@ -96,9 +92,9 @@ TEST(UnitType, FromStringSucceedsOnLongestPossibleString) {
     EXPECT_EQ(unit_type.unit_type_name(), kLongestUnitTypeName);
 
     // Check wrapped record since that's what gets passed into ABI functions.
-    const ASDV_UnitType* unit_type_ffi = ToFFI(unit_type);
-    EXPECT_STREQ((const char*)unit_type_ffi->sdv_package_name, kLongestSdvPackageName);
-    EXPECT_STREQ((const char*)unit_type_ffi->unit_type_name, kLongestUnitTypeName);
+    const ASDV_UnitType& unit_type_abi = unit_type.AsAbiStruct();
+    EXPECT_STREQ((const char*)unit_type_abi.sdv_package_name, kLongestSdvPackageName);
+    EXPECT_STREQ((const char*)unit_type_abi.unit_type_name, kLongestUnitTypeName);
 }
 
 TEST(UnitType, FromStringSucceedsWithSubpackage) {
@@ -165,9 +161,9 @@ TEST(UnitType, CreateSucceeds) {
     EXPECT_EQ(unit_type.unit_type_name(), kSampleUnitTypeName);
 
     // Check wrapped record since that's what gets passed into ABI functions.
-    const ASDV_UnitType* unit_type_ffi = ToFFI(unit_type);
-    EXPECT_STREQ((const char*)unit_type_ffi->sdv_package_name, kSampleSdvPackageName);
-    EXPECT_STREQ((const char*)unit_type_ffi->unit_type_name, kSampleUnitTypeName);
+    const ASDV_UnitType& unit_type_abi = unit_type.AsAbiStruct();
+    EXPECT_STREQ((const char*)unit_type_abi.sdv_package_name, kSampleSdvPackageName);
+    EXPECT_STREQ((const char*)unit_type_abi.unit_type_name, kSampleUnitTypeName);
 }
 
 TEST(UnitType, CreateSucceedsForLongest) {
@@ -180,9 +176,9 @@ TEST(UnitType, CreateSucceedsForLongest) {
     EXPECT_EQ(unit_type.unit_type_name(), kLongestUnitTypeName);
 
     // Check wrapped record since that's what gets passed into ABI functions.
-    const ASDV_UnitType* unit_type_ffi = ToFFI(unit_type);
-    EXPECT_STREQ((const char*)unit_type_ffi->sdv_package_name, kLongestSdvPackageName);
-    EXPECT_STREQ((const char*)unit_type_ffi->unit_type_name, kLongestUnitTypeName);
+    const ASDV_UnitType& unit_type_abi = unit_type.AsAbiStruct();
+    EXPECT_STREQ((const char*)unit_type_abi.sdv_package_name, kLongestSdvPackageName);
+    EXPECT_STREQ((const char*)unit_type_abi.unit_type_name, kLongestUnitTypeName);
 }
 
 TEST(UnitType, CreateFailsForInvalidSdvPackageName) {
@@ -332,10 +328,6 @@ TEST(PublisherUnitMetadata, NotEqual) {
 
 // UnitNameDiscoveryArgs tests
 
-TEST(UnitNameDiscoveryArgs, AppropriatelySized) {
-    ASSERT_EQ(sizeof(UnitNameDiscoveryArgs), sizeof(ASDV_UnitNameDiscoveryArgs));
-}
-
 TEST(UnitNameDiscoveryArgs, CreateSuccess) {
     SdvResult<UnitNameDiscoveryArgs> unda_result =
             UnitNameDiscoveryArgs::Create(kSampleSdvPackageName, kSampleServiceBundleName,
@@ -347,11 +339,11 @@ TEST(UnitNameDiscoveryArgs, CreateSuccess) {
     EXPECT_EQ(unda_result->sdv_vm_name(), kSampleSdvVmName);
 
     // Validate wrapped FFI object since that's going to be used by other SDK code.
-    const ASDV_UnitNameDiscoveryArgs* unda_ffi = ToFFI(unda_result.value());
-    EXPECT_STREQ((const char*)unda_ffi->sdv_package_name, kSampleSdvPackageName);
-    EXPECT_STREQ((const char*)unda_ffi->service_bundle_name, kSampleServiceBundleName);
-    EXPECT_STREQ((const char*)unda_ffi->unit_name, kSampleUnitName);
-    EXPECT_STREQ((const char*)unda_ffi->sdv_vm_name, kSampleSdvVmName);
+    const ASDV_UnitNameDiscoveryArgs& unda_abi = unda_result.value().AsAbiStruct();
+    EXPECT_STREQ((const char*)unda_abi.sdv_package_name, kSampleSdvPackageName);
+    EXPECT_STREQ((const char*)unda_abi.service_bundle_name, kSampleServiceBundleName);
+    EXPECT_STREQ((const char*)unda_abi.unit_name, kSampleUnitName);
+    EXPECT_STREQ((const char*)unda_abi.sdv_vm_name, kSampleSdvVmName);
 }
 
 TEST(UnitNameDiscoveryArgs, CreateSuccessWithoutOptionals) {
@@ -364,11 +356,11 @@ TEST(UnitNameDiscoveryArgs, CreateSuccessWithoutOptionals) {
     EXPECT_EQ(unda_result->sdv_vm_name(), "");
 
     // Validate wrapped FFI object since that's going to be used by other SDK code.
-    const ASDV_UnitNameDiscoveryArgs* unda_ffi = ToFFI(unda_result.value());
-    EXPECT_STREQ((const char*)unda_ffi->sdv_package_name, kSampleSdvPackageName);
-    EXPECT_STREQ((const char*)unda_ffi->service_bundle_name, kSampleServiceBundleName);
-    EXPECT_STREQ((const char*)unda_ffi->unit_name, "");
-    EXPECT_STREQ((const char*)unda_ffi->sdv_vm_name, "");
+    const ASDV_UnitNameDiscoveryArgs& unda_abi = unda_result.value().AsAbiStruct();
+    EXPECT_STREQ((const char*)unda_abi.sdv_package_name, kSampleSdvPackageName);
+    EXPECT_STREQ((const char*)unda_abi.service_bundle_name, kSampleServiceBundleName);
+    EXPECT_STREQ((const char*)unda_abi.unit_name, "");
+    EXPECT_STREQ((const char*)unda_abi.sdv_vm_name, "");
 }
 
 TEST(UnitNameDiscoveryArgs, CreateSuccessWithLongestFieldValues) {
@@ -382,11 +374,11 @@ TEST(UnitNameDiscoveryArgs, CreateSuccessWithLongestFieldValues) {
     EXPECT_EQ(unda_result->sdv_vm_name(), kLongestSdvVmName);
 
     // Validate wrapped FFI object since that's going to be used by other SDK code.
-    const ASDV_UnitNameDiscoveryArgs* unda_ffi = ToFFI(unda_result.value());
-    EXPECT_STREQ((const char*)unda_ffi->sdv_package_name, kLongestSdvPackageName);
-    EXPECT_STREQ((const char*)unda_ffi->service_bundle_name, kLongestServiceBundleName);
-    EXPECT_STREQ((const char*)unda_ffi->unit_name, kLongestUnitName);
-    EXPECT_STREQ((const char*)unda_ffi->sdv_vm_name, kLongestSdvVmName);
+    const ASDV_UnitNameDiscoveryArgs& unda_abi = unda_result.value().AsAbiStruct();
+    EXPECT_STREQ((const char*)unda_abi.sdv_package_name, kLongestSdvPackageName);
+    EXPECT_STREQ((const char*)unda_abi.service_bundle_name, kLongestServiceBundleName);
+    EXPECT_STREQ((const char*)unda_abi.unit_name, kLongestUnitName);
+    EXPECT_STREQ((const char*)unda_abi.sdv_vm_name, kLongestSdvVmName);
 }
 
 TEST(UnitNameDiscoveryArgs, CreateFailsWithTooLongFieldValues) {

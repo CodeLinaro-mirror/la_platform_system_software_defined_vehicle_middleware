@@ -51,7 +51,8 @@ InstantReader::Result InstantReader::GetLastMessage(const ctx::Context& context,
     // length of the data copied via the callback.
     auto res =
             MakeSynchronousAbiCall<ASDV_GetLastPublicationMessage>(context.ToABIPtr(),
-                                                                   ToFFI(unit_id), result_buffer,
+                                                                   &unit_id.AsAbiStruct(),
+                                                                   result_buffer,
                                                                    ASDV_MaxInstantReadMessageSize);
     if (!res.has_value()) {
         return unexpected(res.error());

@@ -56,10 +56,6 @@ const char kTooLongServiceInstanceName[] = "instance-has-47-symbols-901234567890
 
 // ServiceFqin
 
-TEST(ServiceFqin, AppropriatelySized) {
-    ASSERT_EQ(sizeof(ServiceFqin), sizeof(ASDV_ServiceFqin));
-}
-
 // ServiceFqin::FromString
 
 TEST(ServiceFqin, FromStringSuccess) {
@@ -72,11 +68,11 @@ TEST(ServiceFqin, FromStringSuccess) {
     EXPECT_EQ(fqin_result->service_instance_name(), kSampleServiceInstanceName);
 
     // Validate wrapped FFI object since that's going to be used by other SDK code.
-    const ASDV_ServiceFqin* fqin_ffi = ToFFI(fqin_result.value());
-    EXPECT_STREQ((const char*)fqin_ffi->sdv_vm_name, kSampleSdvVmName);
-    EXPECT_STREQ((const char*)fqin_ffi->sdv_package_name, kSampleSdvPackageName);
-    EXPECT_STREQ((const char*)fqin_ffi->service_bundle_name, kSampleServiceBundleName);
-    EXPECT_STREQ((const char*)fqin_ffi->service_instance_name, kSampleServiceInstanceName);
+    const ASDV_ServiceFqin& fqin_abi = fqin_result.value().AsAbiStruct();
+    EXPECT_STREQ((const char*)fqin_abi.sdv_vm_name, kSampleSdvVmName);
+    EXPECT_STREQ((const char*)fqin_abi.sdv_package_name, kSampleSdvPackageName);
+    EXPECT_STREQ((const char*)fqin_abi.service_bundle_name, kSampleServiceBundleName);
+    EXPECT_STREQ((const char*)fqin_abi.service_instance_name, kSampleServiceInstanceName);
 }
 
 TEST(ServiceFqin, FromStringLongestFqin) {
@@ -132,11 +128,11 @@ TEST(ServiceFqin, CreateSuccess) {
     EXPECT_EQ(fqin_result->service_instance_name(), kSampleServiceInstanceName);
 
     // Validate wrapped FFI object since that's going to be used by other SDK code.
-    const ASDV_ServiceFqin* fqin_ffi = ToFFI(fqin_result.value());
-    EXPECT_STREQ((const char*)fqin_ffi->sdv_vm_name, kSampleSdvVmName);
-    EXPECT_STREQ((const char*)fqin_ffi->sdv_package_name, kSampleSdvPackageName);
-    EXPECT_STREQ((const char*)fqin_ffi->service_bundle_name, kSampleServiceBundleName);
-    EXPECT_STREQ((const char*)fqin_ffi->service_instance_name, kSampleServiceInstanceName);
+    const ASDV_ServiceFqin& fqin_abi = fqin_result.value().AsAbiStruct();
+    EXPECT_STREQ((const char*)fqin_abi.sdv_vm_name, kSampleSdvVmName);
+    EXPECT_STREQ((const char*)fqin_abi.sdv_package_name, kSampleSdvPackageName);
+    EXPECT_STREQ((const char*)fqin_abi.service_bundle_name, kSampleServiceBundleName);
+    EXPECT_STREQ((const char*)fqin_abi.service_instance_name, kSampleServiceInstanceName);
 }
 
 TEST(ServiceFqin, CreateLongestFqin) {

@@ -20,7 +20,6 @@
 #include <sdv/unit_registration.h>
 #include <sdv/unit_type.h>
 
-#include <sdv/identity.hpp>
 #include <sdv/sd_common.hpp>
 #include <sdv/sd_lookup.hpp>
 
@@ -38,46 +37,6 @@ inline bool PopulateUCharBufFromString(unsigned char (&dest)[BUF_SIZE], const st
     return true;
 }
 
-inline ASDV_ServiceFqin* ToFFIMutable(id::ServiceFqin& fqin) {
-    return reinterpret_cast<ASDV_ServiceFqin*>(&fqin);
-}
-
-inline const ASDV_ServiceFqin* ToFFI(const id::ServiceFqin& fqin) {
-    return reinterpret_cast<const ASDV_ServiceFqin*>(&fqin);
-}
-
-inline ASDV_ServicePublicKey* ToFFIMutable(id::ServicePublicKey& si) {
-    return reinterpret_cast<ASDV_ServicePublicKey*>(&si);
-}
-
-inline const ASDV_ServicePublicKey* ToFFI(const id::ServicePublicKey& pk) {
-    return reinterpret_cast<const ASDV_ServicePublicKey*>(&pk);
-}
-
-inline ASDV_ServiceIdentity* ToFFIMutable(id::ServiceIdentity& si) {
-    return reinterpret_cast<ASDV_ServiceIdentity*>(&si);
-}
-
-inline const ASDV_ServiceIdentity* ToFFI(const id::ServiceIdentity& si) {
-    return reinterpret_cast<const ASDV_ServiceIdentity*>(&si);
-}
-
-inline ASDV_UnitIdentifier* ToFFIMutable(id::UnitIdentifier& ui) {
-    return reinterpret_cast<ASDV_UnitIdentifier*>(&ui);
-}
-
-inline const ASDV_UnitIdentifier* ToFFI(const id::UnitIdentifier& ui) {
-    return reinterpret_cast<const ASDV_UnitIdentifier*>(&ui);
-}
-
-inline ASDV_UnitType* ToFFIMutable(sd::UnitType& ut) {
-    return reinterpret_cast<ASDV_UnitType*>(&ut);
-}
-
-inline const ASDV_UnitType* ToFFI(const sd::UnitType& ut) {
-    return reinterpret_cast<const ASDV_UnitType*>(&ut);
-}
-
 inline ASDV_ServerUnitMetadata* ToFFIMutable(sd::ServerUnitMetadata& sum) {
     return *reinterpret_cast<ASDV_ServerUnitMetadata**>(&sum);
 }
@@ -92,14 +51,6 @@ inline ASDV_PublisherUnitMetadata* ToFFIMutable(sd::PublisherUnitMetadata& pum) 
 
 inline const ASDV_PublisherUnitMetadata* ToFFI(const sd::PublisherUnitMetadata& pum) {
     return *reinterpret_cast<ASDV_PublisherUnitMetadata* const*>(&pum);
-}
-
-inline ASDV_UnitNameDiscoveryArgs* ToFFIMutable(sd::UnitNameDiscoveryArgs& unda) {
-    return reinterpret_cast<ASDV_UnitNameDiscoveryArgs*>(&unda);
-}
-
-inline const ASDV_UnitNameDiscoveryArgs* ToFFI(const sd::UnitNameDiscoveryArgs& unda) {
-    return reinterpret_cast<const ASDV_UnitNameDiscoveryArgs*>(&unda);
 }
 
 }  // namespace sdv_comms

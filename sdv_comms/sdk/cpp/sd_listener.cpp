@@ -109,14 +109,14 @@ ServiceUnitChangeListener::CreateResult ServiceUnitChangeListener::Create(
 ServiceUnitChangeListener::CreateResult ServiceUnitChangeListener::CreateByType(
         const ctx::Context& context, const UnitType& unit_type, ListenerCallback listener_cb) {
     return Create<ASDV_ServiceDiscoveryManager_registerServiceUnitChangeListenerByType>(
-            context, std::move(listener_cb), ToFFI(unit_type));
+            context, std::move(listener_cb), &unit_type.AsAbiStruct());
 }
 
 ServiceUnitChangeListener::CreateResult ServiceUnitChangeListener::CreateByName(
         const ctx::Context& context, const UnitNameDiscoveryArgs& unit_name_args,
         ListenerCallback listener_cb) {
     return Create<ASDV_ServiceDiscoveryManager_registerServiceUnitChangeListenerByName>(
-            context, std::move(listener_cb), ToFFI(unit_name_args));
+            context, std::move(listener_cb), &unit_name_args.AsAbiStruct());
 }
 
 }  // namespace sdv_comms::sd

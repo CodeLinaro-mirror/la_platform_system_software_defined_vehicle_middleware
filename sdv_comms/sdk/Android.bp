@@ -93,6 +93,11 @@ cc_library {
     exclude_srcs: ["cpp/**/*_test.cpp"],
     defaults: ["sdv@cc_defaults"],
     export_include_dirs: ["include_cpp"],
+    export_header_lib_headers: [
+        "libsdv_comms_ctx_hdrs",
+        "libsdv_comms_id_hdrs",
+        "libsdv_comms_sd_hdrs",
+    ],
     export_shared_lib_headers: ["libsdv_status"],
     export_static_lib_headers: ["libsdv_status_cpp"],
     local_include_dirs: ["cpp"],

@@ -39,7 +39,7 @@ SdvResult<Context> Context::Create(const ASDV_Context* handle) {
 }
 
 Context Context::CreateForTest(const id::ServiceFqin& fqin) {
-    const ASDV_Context* ctx_ptr = ASDV_Context_temporaryCreate(ToFFI(fqin));
+    const ASDV_Context* ctx_ptr = ASDV_Context_temporaryCreate(&fqin.AsAbiStruct());
     CHECK(ctx_ptr);
     return Context(ctx_ptr);
 }
@@ -61,7 +61,7 @@ SdvResult<id::ServiceIdentity> Context::GetSelfIdentity() const {
     if (status != ASDV_STATUS_OK) {
         return unexpected<SdvStatus>((SdvStatusCode)status);
     }
-    return reinterpret_cast<id::ServiceIdentity&>(result);
+    return id::ServiceIdentity::FromAbiStruct(result);
 }
 
 SdvResult<id::ServiceFqin> Context::GetSelfFqin() const {
@@ -73,7 +73,7 @@ SdvResult<id::ServiceFqin> Context::GetSelfFqin() const {
     if (status != ASDV_STATUS_OK) {
         return unexpected<SdvStatus>((SdvStatusCode)status);
     }
-    return reinterpret_cast<id::ServiceFqin&>(result);
+    return id::ServiceFqin::FromAbiStruct(result);
 }
 
 SdvResult<id::ServicePublicKey> Context::GetPublicKey() const {
@@ -81,8 +81,7 @@ SdvResult<id::ServicePublicKey> Context::GetPublicKey() const {
         return unexpected<SdvStatus>(SdvStatusCode::kInvalidArgument);
     }
     ASDV_ServiceIdentity result;
-    auto status =
-            ASDV_Context_getSelfIdentity(reinterpret_cast<const ASDV_Context*>(handle_), &result);
+    auto status = ASDV_Context_getSelfIdentity(handle_, &result);
     if (status != ASDV_STATUS_OK) {
         return unexpected<SdvStatus>((SdvStatusCode)status);
     }

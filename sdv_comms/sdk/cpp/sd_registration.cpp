@@ -71,7 +71,7 @@ SdvStatus UnitRegistrationArgs::SetUnitType(const UnitType& unit_type) {
         return SdvStatus(SdvStatusCode::kInvalidArgument);
     }
 
-    auto status = ASDV_UnitRegistrationArgs_setUnitType(handle_, ToFFI(unit_type));
+    auto status = ASDV_UnitRegistrationArgs_setUnitType(handle_, &unit_type.AsAbiStruct());
     return SdvStatus(status);
 }
 
@@ -143,16 +143,20 @@ UnitType UnitRegistrationArgs::GetUnitType() const {
         return UnitType();
     }
 
-    UnitType result;
-    auto status = ASDV_UnitRegistrationArgs_getUnitType(handle_, ToFFIMutable(result));
+    ASDV_UnitType result;
+    memset(&result, 0, sizeof(result));
+    auto status = ASDV_UnitRegistrationArgs_getUnitType(handle_, &result);
     if (status != ASDV_STATUS_OK) {
         LOG(ERROR) << "ASDV_UnitRegistrationArgs_getUnitType failed with status "
                    << SdvStatus(status) << "; returning invalid value.";
-        // Zero out result on error.
-        memset(&result, 0, sizeof(result));
     }
 
-    return result;
+    auto unit_type = UnitType::FromAbiStruct(result);
+    if (!unit_type.has_value()) {
+        return UnitType();
+    }
+
+    return unit_type.value();
 }
 
 UnitMetadata UnitRegistrationArgs::GetUnitMetadata() const {

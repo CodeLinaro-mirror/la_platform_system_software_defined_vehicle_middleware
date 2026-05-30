@@ -33,46 +33,43 @@ namespace sdv_comms::sd {
 // Check that inline-data wrapper types with match size of wrapped types.
 static_assert(sizeof(UnitType) == sizeof(ASDV_UnitType));
 
-// UnitType implementation
+UnitType::UnitType(const ASDV_UnitType& abi_unit_type) : inner_abi_unit_type_(abi_unit_type) {}
+
+SdvResult<UnitType> UnitType::FromAbiStruct(const ASDV_UnitType& abi_unit_type) {
+    auto status = ASDV_UnitType_validate(&abi_unit_type);
+    if (status != ASDV_STATUS_OK) {
+        return unexpected<SdvStatus>(static_cast<SdvStatusCode>(status));
+    }
+    return UnitType(abi_unit_type);
+}
 
 SdvResult<UnitType> UnitType::FromString(const std::string& unit_type_str) {
-    // Declare result variable and get pointer to wrapped internal type.
-    SdvResult<UnitType> result = UnitType();
-    ASDV_UnitType* result_data = ToFFIMutable(result.value());
-
-    // Call internal function to parse string into result.
-    auto status = ASDV_UnitType_fromString((const unsigned char*)unit_type_str.data(), result_data);
+    ASDV_UnitType abi_unit_type;
+    auto status =
+            ASDV_UnitType_fromString((const unsigned char*)unit_type_str.data(), &abi_unit_type);
     if (status != ASDV_STATUS_OK) {
         return unexpected<SdvStatus>(static_cast<SdvStatusCode>(status));
     }
 
-    return result;
+    // Trust that ABI function returns valid struct on success
+    return UnitType(abi_unit_type);
 }
 
 SdvResult<UnitType> UnitType::Create(const std::string& sdv_package_name,
                                      const std::string& service_bundle_name,
                                      const std::string& unit_type_name) {
-    SdvResult<UnitType> result = UnitType();
-    auto result_data = ToFFIMutable(result.value());
+    ASDV_UnitType abi_unit_type;
+    memset(&abi_unit_type, 0, sizeof(abi_unit_type));
 
     // Copy inputs into result struct, validating length for each.
-    if (!PopulateUCharBufFromString(result_data->sdv_package_name, sdv_package_name) ||
-        !PopulateUCharBufFromString(result_data->service_bundle_name, service_bundle_name) ||
-        !PopulateUCharBufFromString(result_data->unit_type_name, unit_type_name)) {
+    if (!PopulateUCharBufFromString(abi_unit_type.sdv_package_name, sdv_package_name) ||
+        !PopulateUCharBufFromString(abi_unit_type.service_bundle_name, service_bundle_name) ||
+        !PopulateUCharBufFromString(abi_unit_type.unit_type_name, unit_type_name)) {
         return unexpected<SdvStatus>(SdvStatusCode::kInvalidArgument);
     }
 
-    auto status = ASDV_UnitType_validate(result_data);
-    if (status != ASDV_STATUS_OK) {
-        return unexpected<SdvStatus>(static_cast<SdvStatusCode>(status));
-    }
-
-    return result;
-}
-
-bool UnitType::IsValid() const {
-    const auto* data = ToFFI(*this);
-    return (data->sdv_package_name[0] != '\0' && data->unit_type_name[0] != '\0');
+    // FromAbiStruct does comprehensive validation of fields
+    return FromAbiStruct(abi_unit_type);
 }
 
 // The maximum size in bytes (including the NUL (\0) character) for the complete
@@ -87,7 +84,7 @@ std::string UnitType::ToString() const {
     std::string result(kAsdvUnitTypeMaxLength, 0);
     uint32_t buf_size = result.size();
 
-    auto status = ASDV_UnitType_toString(ToFFI(*this), (unsigned char*)result.data(), &buf_size);
+    auto status = ASDV_UnitType_toString(&AsAbiStruct(), (unsigned char*)result.data(), &buf_size);
     if (status == ASDV_STATUS_OK) {
         result.resize(buf_size - 1);  // Returned buf_size includes NUL
     } else {
@@ -98,19 +95,24 @@ std::string UnitType::ToString() const {
 }
 
 std::string_view UnitType::sdv_package_name() const {
-    return (const char*)ToFFI(*this)->sdv_package_name;
+    return (const char*)inner_abi_unit_type_.sdv_package_name;
 }
 
 std::string_view UnitType::service_bundle_name() const {
-    return (const char*)ToFFI(*this)->service_bundle_name;
+    return (const char*)inner_abi_unit_type_.service_bundle_name;
 }
 
 std::string_view UnitType::unit_type_name() const {
-    return (const char*)ToFFI(*this)->unit_type_name;
+    return (const char*)inner_abi_unit_type_.unit_type_name;
 }
 
 UnitType::UnitType() {
-    memset(data_, 0, sizeof(data_));
+    memset(&inner_abi_unit_type_, 0, sizeof(inner_abi_unit_type_));
+}
+
+bool UnitType::IsValid() const {
+    return (inner_abi_unit_type_.sdv_package_name[0] != '\0' &&
+            inner_abi_unit_type_.unit_type_name[0] != '\0');
 }
 
 // ServerUnitMetadata implementation
@@ -302,22 +304,26 @@ ASDV_PublisherUnitMetadata* PublisherUnitMetadata::ToMutableABIPtr() {
 
 // UnitNameDiscoveryArgs implementation
 
-// Check that inline-data wrapper types with match size of wrapped types.
-static_assert(sizeof(UnitNameDiscoveryArgs) == sizeof(ASDV_UnitNameDiscoveryArgs));
+UnitNameDiscoveryArgs::UnitNameDiscoveryArgs() {
+    memset(&inner_abi_unda_, 0, sizeof(inner_abi_unda_));
+}
 
 SdvResult<UnitNameDiscoveryArgs> UnitNameDiscoveryArgs::Create(
         const std::string& sdv_package_name, const std::string& service_bundle_name,
         const std::string& unit_name, const std::string& sdv_vm_name) {
-    // Declare result variable and get pointer to wrapped internal type.
-    SdvResult<UnitNameDiscoveryArgs> result = UnitNameDiscoveryArgs();
-    ASDV_UnitNameDiscoveryArgs* result_data = ToFFIMutable(result.value());
+    UnitNameDiscoveryArgs result;
+    ASDV_UnitNameDiscoveryArgs& abi_unda = result.inner_abi_unda_;
 
     // Validate lengths of component fields (including null terminators) to ensure they'll
     // fit into ASDV_UnitNameDiscoveryArgs fields.
-    if (!PopulateUCharBufFromString(result_data->sdv_package_name, sdv_package_name) ||
-        !PopulateUCharBufFromString(result_data->service_bundle_name, service_bundle_name) ||
-        !PopulateUCharBufFromString(result_data->unit_name, unit_name) ||
-        !PopulateUCharBufFromString(result_data->sdv_vm_name, sdv_vm_name)) {
+    if (!PopulateUCharBufFromString(abi_unda.sdv_package_name, sdv_package_name) ||
+        !PopulateUCharBufFromString(abi_unda.service_bundle_name, service_bundle_name) ||
+        !PopulateUCharBufFromString(abi_unda.unit_name, unit_name) ||
+        !PopulateUCharBufFromString(abi_unda.sdv_vm_name, sdv_vm_name)) {
+        return unexpected<SdvStatus>(SdvStatusCode::kInvalidArgument);
+    }
+
+    if (abi_unda.sdv_package_name[0] == '\0' || abi_unda.service_bundle_name[0] == '\0') {
         return unexpected<SdvStatus>(SdvStatusCode::kInvalidArgument);
     }
 
@@ -326,24 +332,19 @@ SdvResult<UnitNameDiscoveryArgs> UnitNameDiscoveryArgs::Create(
 
 // Component accessors
 std::string_view UnitNameDiscoveryArgs::sdv_package_name() const {
-    return (const char*)ToFFI(*this)->sdv_package_name;
+    return (const char*)inner_abi_unda_.sdv_package_name;
 }
 
 std::string_view UnitNameDiscoveryArgs::service_bundle_name() const {
-    return (const char*)ToFFI(*this)->service_bundle_name;
+    return (const char*)inner_abi_unda_.service_bundle_name;
 }
 
 std::string_view UnitNameDiscoveryArgs::unit_name() const {
-    return (const char*)ToFFI(*this)->unit_name;
+    return (const char*)inner_abi_unda_.unit_name;
 }
 
 std::string_view UnitNameDiscoveryArgs::sdv_vm_name() const {
-    return (const char*)ToFFI(*this)->sdv_vm_name;
-}
-
-UnitNameDiscoveryArgs::UnitNameDiscoveryArgs() {
-    // Suppresses "private field not used" compiler warning.
-    memset(data_, 0, sizeof(data_));
+    return (const char*)inner_abi_unda_.sdv_vm_name;
 }
 
 // InferredMetadata implementation
@@ -434,26 +435,35 @@ bool ServiceUnitDefinition::IsValid() const {
 
 // Returns the UnitIdentifier for the Service Unit.
 id::UnitIdentifier ServiceUnitDefinition::GetUnitIdentifier() const {
-    id::UnitIdentifier result;
-    auto status = ASDV_ServiceUnitDefinition_getUnitIdentifier(handle_, ToFFIMutable(result));
+    ASDV_UnitIdentifier result;
+    auto status = ASDV_ServiceUnitDefinition_getUnitIdentifier(handle_, &result);
     CHECK(status == ASDV_STATUS_OK);
-    return result;
+    auto unit_id = id::UnitIdentifier::FromAbiStruct(result);
+    CHECK(unit_id.has_value()) << "Failed to validate UnitIdentifier retrieved from ABI: "
+                               << unit_id.error();
+    return unit_id.value();
 }
 
 // Returns the UnitIdentifier for the Service Unit.
 UnitType ServiceUnitDefinition::GetUnitType() const {
-    UnitType result;
-    auto status = ASDV_ServiceUnitDefinition_getUnitType(handle_, ToFFIMutable(result));
+    ASDV_UnitType result;
+    auto status = ASDV_ServiceUnitDefinition_getUnitType(handle_, &result);
     CHECK(status == ASDV_STATUS_OK);
-    return result;
+    auto unit_type = UnitType::FromAbiStruct(result);
+    CHECK(unit_type.has_value()) << "Failed to validate UnitType retrieved from ABI: "
+                                 << unit_type.error();
+    return unit_type.value();
 }
 
 // Returns the identity for the bundle that registered the Service Unit.
 id::ServiceIdentity ServiceUnitDefinition::GetServiceBundleIdentity() const {
-    id::ServiceIdentity result;
-    auto status = ASDV_ServiceUnitDefinition_getServiceIdentity(handle_, ToFFIMutable(result));
+    ASDV_ServiceIdentity result;
+    auto status = ASDV_ServiceUnitDefinition_getServiceIdentity(handle_, &result);
     CHECK(status == ASDV_STATUS_OK);
-    return result;
+    auto service_identity = id::ServiceIdentity::FromAbiStruct(result);
+    CHECK(service_identity.has_value()) << "Failed to validate ServiceIdentity retrieved from ABI: "
+                                        << service_identity.error();
+    return service_identity.value();
 }
 
 // Returns the InferredMetadata for the Service Unit.

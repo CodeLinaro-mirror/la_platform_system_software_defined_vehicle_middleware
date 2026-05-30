@@ -53,10 +53,11 @@ bool HistoryReader::IsValid() const {
 
 using CreateResult = HistoryReader::CreateResult;
 
-CreateResult HistoryReader::Create(const ctx::Context& context, const id::UnitIdentifier& uid,
+CreateResult HistoryReader::Create(const ctx::Context& context, const id::UnitIdentifier& unit_id,
                                    const uint32_t history_size) {
-    auto res = MakeSynchronousAbiCall<ASDV_SubscribeToHistory>(context.ToABIPtr(), ToFFI(uid),
-                                                               history_size);
+    auto res =
+            MakeSynchronousAbiCall<ASDV_SubscribeToHistory>(context.ToABIPtr(),
+                                                            &unit_id.AsAbiStruct(), history_size);
     if (!res.has_value()) {
         return unexpected(res.error());
     }
