@@ -30,6 +30,7 @@ use crate::kv::{ServiceRegistry, ServiceUnitEvent};
 use crate::mesh::aidl_to_proto::ToProto;
 use crate::mesh::credentials_checker::CredentialsChecker;
 use crate::mesh::custom_verifier::make_server_credentials;
+use crate::mesh::root_cert_utils;
 use crate::mesh::sd_certificate_claims::SdCertificateClaims;
 use sdv_comms_id::names::VmName;
 use std::str::FromStr;
@@ -37,7 +38,6 @@ use std::str::FromStr;
 use crate::power_state::SimplePowerState;
 
 use crate::mesh::VvmConfig;
-use crypto_rpc::cert::base32_x509_common_name_to_string;
 use std::ops::Mul;
 use std::sync::Arc;
 
@@ -177,9 +177,10 @@ impl LockedMesh {
         ctx: &RpcContext,
         request: ExchangeRootCertsRequest,
     ) -> anyhow::Result<ExchangeRootCertsResponse, RpcStatus> {
-        let ExchangeRootCertsRequest { root_cert, special_fields: _ } = request;
-
-        let vm_name = extract_vm_name_from_root_cert(root_cert.as_slice())?;
+        let (vm_name, root_cert) = {
+            let ExchangeRootCertsRequest { root_cert, special_fields: _ } = request;
+            parse_and_validate_single_root_cert(root_cert.as_slice())?
+        };
 
         let peer_vm_name = extract_vm_name_from_rpc_context(ctx)?;
         if peer_vm_name != vm_name {
@@ -575,27 +576,11 @@ impl MeshManager for MeshManagerService {
     }
 }
 
-fn get_root_cert_vm_name(root_cert_pem: &[u8]) -> anyhow::Result<String> {
-    let root_cert = X509::from_pem(root_cert_pem)?;
-    base32_x509_common_name_to_string(root_cert.subject_name())
-}
-
-fn extract_vm_name_from_root_cert(root_cert: &[u8]) -> Result<VmName, RpcStatus> {
-    let vm_name_str = match get_root_cert_vm_name(root_cert) {
-        Ok(vm_name) => vm_name,
-        Err(error) => {
-            error!("Failed to get VM name from the received PEM-encoded root cert: {error}");
-            return Err(RpcStatus::new(RpcStatusCode::INVALID_ARGUMENT));
-        }
-    };
-
-    match VmName::from_str(&vm_name_str) {
-        Ok(name) => Ok(name),
-        Err(error) => {
-            error!("Received VM name '{vm_name_str}' is not valid: {error}");
-            Err(RpcStatus::new(RpcStatusCode::INVALID_ARGUMENT))
-        }
-    }
+fn parse_and_validate_single_root_cert(root_cert: &[u8]) -> Result<(VmName, Vec<u8>), RpcStatus> {
+    root_cert_utils::parse_and_validate_single_root_cert(root_cert).map_err(|error| {
+        error!("Failed to parse and validate root cert: {error}");
+        RpcStatus::new(RpcStatusCode::INVALID_ARGUMENT)
+    })
 }
 
 fn get_vm_name_from_x509_pem(pem_cert: &str) -> Result<VmName, RpcStatus> {
@@ -1045,6 +1030,120 @@ mod tests {
         )
         .unwrap();
         // There should be no further commands.
+        assert!(ca_command_receiver.is_empty());
+    }
+
+    /// If the MeshManager::ExchangeRootCerts() passes multiple root certs instead of a single one,
+    /// the call should fail.
+    /// This is a regression test for b/515783384.
+    #[test]
+    fn exchange_root_certs_with_multiple_certs_fails() {
+        use crate::mesh::credentials_checker::tests::{
+            SdClaimsBuilder, create_custom_credentials_checker, create_vvmconfig,
+        };
+        use crypto_rpc::cert::build_ec_private_key;
+        use sample_dice_handover::create_random_uds;
+
+        let tokio_runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+        let (ca_command_sender, ca_command_receiver) = tokio::sync::mpsc::unbounded_channel();
+
+        let grace_period_notifier = Arc::new(Notify::new());
+
+        let grace_period_sleeper =
+            Arc::new(FakeGracePeriodSleeper { notify: grace_period_notifier.clone() });
+
+        let locked_mesh = LockedMesh {
+            root_cert: vec![1, 2, 3],
+            ca_command_sender: ca_command_sender.clone(),
+            tokio_runtime: tokio_runtime.clone(),
+            grace_period_sleeper,
+        };
+
+        let (new_client_notifier, _) = broadcast::channel(1);
+
+        let mut vvm_config = create_vvmconfig().unwrap();
+        vvm_config.own_cfg.addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 0);
+        let vvm_config = Arc::new(vvm_config);
+
+        let server_factory = ServerFactoryImpl {
+            mesh_acl_policy_provider: Arc::new(MeshAclPolicyProvider::new(
+                vvm_config.own_cfg.name.clone(),
+                Arc::new(TestSingleVmAclPolicyProvider::new()),
+            )),
+            service_registry: Arc::new(ServiceRegistry::default()),
+            vvm_config: vvm_config.clone(),
+            mesh_mode: MeshMode::Locked(locked_mesh.clone()),
+            new_client_notifier,
+        };
+
+        let env = Arc::new(EnvBuilder::new().build());
+
+        let uds = create_random_uds();
+        let sd_priv: PKey<Private> = build_ec_private_key().unwrap().try_into().unwrap();
+        let auth_csr = AuthenticatedCsr::create().unwrap();
+        let credentials_checker =
+            create_custom_credentials_checker(&uds, (*vvm_config).clone(), &auth_csr.cbor).unwrap();
+
+        let sd_cert: X509 = SdClaimsBuilder::new(&vvm_config.own_cfg.name, &uds, &auth_csr)
+            .with_sd_private_key(&sd_priv)
+            .build()
+            .unwrap()
+            .to_x509(&sd_priv)
+            .unwrap();
+
+        let (_server, bound_port) = server_factory
+            .start_secure(env.clone(), &credentials_checker, &sd_cert, &sd_priv)
+            .unwrap();
+
+        let mut actual_server_addr = vvm_config.own_cfg.addr;
+        actual_server_addr.set_port(bound_port);
+
+        let client_vvm_config = VvmConfig {
+            own_cfg: vvm_config.remote_cfgs[0].clone(),
+            remote_cfgs: vec![vvm_config.own_cfg.clone()],
+            ..(*vvm_config).clone()
+        };
+        let instance2_name = client_vvm_config.own_cfg.name.to_string();
+        let instance2_root_cert_pem = create_root_cert_pem_for_vm(&instance2_name).unwrap();
+
+        let attacker_cert_pem = create_root_cert_pem_for_vm("attacker").unwrap();
+
+        let mut two_certs_pem = instance2_root_cert_pem.clone();
+        // This is the key point: we are appending the PEM encoding of a second X.509 certificate.
+        // to that string.
+        two_certs_pem.extend_from_slice(&attacker_cert_pem);
+
+        let client_sd_priv: PKey<Private> = build_ec_private_key().unwrap().try_into().unwrap();
+        let client_sd_cert: X509 =
+            SdClaimsBuilder::new(&client_vvm_config.own_cfg.name, &uds, &auth_csr)
+                .with_sd_private_key(&client_sd_priv)
+                .build()
+                .unwrap()
+                .to_x509(&client_sd_priv)
+                .unwrap();
+
+        let client_credentials_checker =
+            create_custom_credentials_checker(&uds, client_vvm_config.clone(), &auth_csr.cbor)
+                .unwrap();
+
+        let client_connector =
+            SecureMeshConnector::new(client_credentials_checker, &client_sd_cert, &client_sd_priv)
+                .unwrap();
+
+        let own_vm_name = vvm_config.own_cfg.name.clone();
+        tokio_runtime.block_on(async move {
+            let client = client_connector
+                .try_connect(env.clone(), &actual_server_addr, own_vm_name.as_ref())
+                .await
+                .unwrap();
+            // ExchangeRootCerts expects to receive only a single PEM-encoded X.509 certificate But
+            // given the parameter is just a string, nothing stops us from having **two**
+            // PEM-encoded X.509 certs in that string instead of just one.
+            let result = client.exchange_root_certs(&two_certs_pem).await;
+            result.expect_err("Passing multiple certificates must fail.");
+        });
+
+        // The root certs should not have been passed on to the certificate authority (CA).
         assert!(ca_command_receiver.is_empty());
     }
 

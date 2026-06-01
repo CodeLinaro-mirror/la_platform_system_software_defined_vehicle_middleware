@@ -25,12 +25,11 @@ use crate::mesh::async_client::{MeshConnector, MeshManagerAsyncClient};
 use crate::power_state::SimplePowerState;
 use sdv_authz::AuthzService;
 
+use crate::mesh::root_cert_utils::parse_and_validate_single_root_cert;
 use anyhow::{Context, bail};
-use crypto_rpc::cert::base32_x509_common_name_to_string;
 use futures::future::join_all;
 use grpcio::Environment;
 use log::{debug, error, info, warn};
-use openssl::x509::X509;
 use std::borrow::Borrow;
 use std::cmp;
 use std::collections::HashSet;
@@ -153,9 +152,11 @@ impl MeshModeRegistration {
             MeshMode::Locked(locked_mesh) => {
                 let LockedMesh { local_root_cert, ca_command_sender } = locked_mesh;
 
-                let peer_root_cert = peer.exchange_root_certs(local_root_cert).await?;
-                Self::validate_root_cert_pem(peer_root_cert.as_slice(), vm_name)
-                    .context("Failed to validate root cert received from peer")?;
+                let peer_root_cert = {
+                    let peer_root_cert = peer.exchange_root_certs(local_root_cert).await?;
+                    Self::validate_root_cert_pem(peer_root_cert.as_slice(), vm_name)
+                        .context("Failed to validate root cert received from peer")?
+                };
 
                 if let Err(err) = ca_command_sender.send(RootCertCommand::Add {
                     vm_name: vm_name.clone().into(),
@@ -176,19 +177,17 @@ impl MeshModeRegistration {
     fn validate_root_cert_pem(
         root_cert_pem: &[u8],
         expected_vm_name: &VmName,
-    ) -> anyhow::Result<()> {
-        let root_cert = X509::from_pem(root_cert_pem)?;
+    ) -> anyhow::Result<Vec<u8>> {
+        let (vm_name, pem) = parse_and_validate_single_root_cert(root_cert_pem)?;
 
-        let subject_name = base32_x509_common_name_to_string(root_cert.subject_name())?;
-
-        if subject_name.as_str() != expected_vm_name.as_ref() {
+        if vm_name != *expected_vm_name {
             bail!(
-                "VM root cert has subject name \"{subject_name}\", while we expected \
+                "VM root cert is for \"{vm_name}\", while we expected \
                 \"{expected_vm_name}\""
             );
         }
 
-        Ok(())
+        Ok(pem)
     }
 }
 
@@ -1942,5 +1941,63 @@ mod tests {
                     .await
             })
             .unwrap();
+    }
+
+    /// If MeshManager::ExchangeRootCerts() returns multiple root certs instead of a single one,
+    /// the watcher task should drop the peer connection and not take those root certs.
+    /// This is a regression test for b/515783384.
+    #[test]
+    fn watcher_task_fails_with_multiple_certs_from_peer() -> anyhow::Result<()> {
+        let tokio_runtime =
+            Arc::new(tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap());
+
+        let (connector, clients_tx) = FakeMeshConnector::new();
+
+        let mut mock_client = Box::new(MockMeshManagerAsyncClient::new());
+
+        let instance2_root_cert_pem = create_root_cert_pem_for_vm(VM_INSTANCE_2_NAME).unwrap();
+        let mut two_certs_pem = instance2_root_cert_pem.clone();
+        // Here the malicious server is including a root cert for instance3, so that
+        // it could impersonate it.
+        two_certs_pem.extend(create_root_cert_pem_for_vm(VM_INSTANCE_3_NAME).unwrap());
+
+        mock_client.expect_exchange_root_certs().return_once(move |_| Ok(two_certs_pem));
+
+        clients_tx.send(Ok(mock_client)).unwrap();
+
+        let (ca_command_sender, mut ca_command_receiver) = unbounded_channel();
+        let mesh_mode = MeshMode::Locked(LockedMesh {
+            local_root_cert: b"root_cert_PEM".to_vec(),
+            ca_command_sender,
+        });
+
+        let manager = MeshManagerBuilder::new()
+            .with_connector(Box::new(connector))
+            .with_mesh_mode(mesh_mode)
+            .with_vvm_config(Arc::new(create_test_vvm_config().unwrap()))
+            .build();
+
+        let remote_vm_cfg = &manager.vvm_config.remote_cfgs[0];
+
+        let manager_clone = manager.clone();
+        let remote_vm_cfg_clone = remote_vm_cfg.clone();
+        let tokio_runtime_clone = tokio_runtime.clone();
+
+        let _watcher_handle = tokio_runtime.spawn(async move {
+            watcher_task(manager_clone, remote_vm_cfg_clone, tokio_runtime_clone).await;
+        });
+
+        tokio_runtime.block_on(async {
+            // Wait a bit to allow the task to run and fail.
+            sleep(Duration::from_millis(100)).await;
+
+            let peers = manager.peers.lock().unwrap();
+            assert!(!peers.contains(&remote_vm_cfg.name));
+
+            // Also check that no command was sent to CA
+            assert!(ca_command_receiver.try_recv().is_err());
+        });
+
+        Ok(())
     }
 }
