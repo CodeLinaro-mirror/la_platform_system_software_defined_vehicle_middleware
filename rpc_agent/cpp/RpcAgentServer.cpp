@@ -342,7 +342,7 @@ base::Result<void> RpcAgentServer::init() {
         }
         // connErrno could be zero if getsockopt determines so. Hence zero-check again.
         if (connErrno != 0) {
-            LOG(FATAL) << "Could not connect socket at : " << strerror(connErrno);
+            LOG(ERROR) << "Could not connect socket at : " << strerror(connErrno);
             return ScopedAStatus::fromServiceSpecificErrorWithMessage(connErrno,
                                                                       "Could not connect socket");
         }
