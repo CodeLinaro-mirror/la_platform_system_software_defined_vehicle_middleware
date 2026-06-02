@@ -23,12 +23,12 @@ use google_sdv_data_tunnel::aidl::google::sdv::data_tunnel::{
 use google_sdv_identity::binder::{BinderFeatures, Interface, Result as BinderResult, Strong};
 use sdv_comms_common::callback::ffi::Callback;
 use sdv_comms_ctx::ContextImpl;
-use sdv_comms_id::names::TopicName;
 use sdv_comms_id::UnitIdentifier;
+use sdv_comms_id::names::TopicName;
 use sdv_comms_sd::discovery::UnitType;
 use sdv_comms_sd::metadata::PublisherUnitMetadata;
 use sdv_fmq_rust::FmqWrapperRust;
-use sdv_status_rs::{derive, SdvResult, SdvStatus, SdvStatusCode};
+use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode, derive};
 
 use crate::core::multiplexer_internal::MultiplexerInternal;
 use crate::core::shared_internal;
@@ -161,8 +161,17 @@ impl RegularSubscriber {
 
     pub fn read(&mut self, messages: &mut [i8], num_messages: usize) -> SdvResult<usize> {
         let available_messages = self.available_to_read()?;
+        let message_size = self.metadata.get_message_size() as usize;
+        if num_messages * message_size > messages.len() {
+            return Err(SdvStatus::with_message(
+                SdvStatusCode::InvalidArgument,
+                "RegularSubscriber requested read size exceeds buffer capacity.",
+            ));
+        }
         let messages_to_read = min(available_messages, num_messages);
-        let num_bytes = messages_to_read * self.metadata.get_message_size() as usize;
+        let num_bytes = messages_to_read * message_size;
+        // num_bytes must be <= num_messages * message_size that we checked messages.len()
+        // against above, so we know that the buffer is big enough for num_bytes.
         if self.fmq.read_from_buffer(messages, num_bytes) {
             Ok(messages_to_read)
         } else {
