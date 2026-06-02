@@ -51,6 +51,7 @@ pub trait ServerTransport: Send + Sync {}
 /// Trait for a generated clients
 pub trait RpcClient {
     /// yes
+    #[deprecated(since = "2.0.0", note = "No longer used.")]
     const DEFAULT_UNIT_NAME: &'static str;
     /// yes
     fn new(transport: Box<dyn ClientTransport>) -> Self;
