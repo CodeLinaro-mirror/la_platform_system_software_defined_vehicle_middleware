@@ -81,24 +81,21 @@ TEST(UnitRegistrationArgs, SetGetUnitType) {
 
     UnitRegistrationArgs ura = UnitRegistrationArgs::Create();
 
-    UnitType invalid_ut = ura.GetUnitType();
-    ASSERT_FALSE(invalid_ut.IsValid());
+    std::optional<UnitType> invalid_ut = ura.GetUnitType();
+    ASSERT_FALSE(invalid_ut.has_value());
 
-    // Try with invalid argument.
-    auto status = ura.SetUnitType(invalid_ut);
-    ASSERT_EQ(status.getStatusCode(), SdvStatusCode::kInvalidArgument);
-
-    status = ura.SetUnitType(sample_ut);
+    auto status = ura.SetUnitType(sample_ut);
     ASSERT_EQ(status.getStatusCode(), SdvStatusCode::kOk);
 
     auto new_ut = ura.GetUnitType();
-    ASSERT_TRUE(new_ut.IsValid());
-    EXPECT_EQ(new_ut.ToString(), kUnitTypeString);
+    ASSERT_TRUE(new_ut.has_value());
+    EXPECT_EQ(new_ut->ToString(), kUnitTypeString);
 
     // Move the handle and see the UnitType move to the new holder.
     UnitRegistrationArgs ura2 = std::move(ura);
-    EXPECT_FALSE(ura.GetUnitType().IsValid());
-    EXPECT_EQ(ura2.GetUnitType().ToString(), kUnitTypeString);
+    EXPECT_FALSE(ura.GetUnitType().has_value());
+    ASSERT_TRUE(ura2.GetUnitType().has_value());
+    EXPECT_EQ(ura2.GetUnitType()->ToString(), kUnitTypeString);
 
     // Set on invalid URA
     EXPECT_EQ(ura.SetUnitType(sample_ut).getStatusCode(), SdvStatusCode::kInvalidArgument);

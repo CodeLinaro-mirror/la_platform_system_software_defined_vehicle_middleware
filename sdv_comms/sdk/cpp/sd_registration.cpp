@@ -138,9 +138,9 @@ std::string UnitRegistrationArgs::GetUnitName() const {
     return result;
 }
 
-UnitType UnitRegistrationArgs::GetUnitType() const {
+std::optional<UnitType> UnitRegistrationArgs::GetUnitType() const {
     if (!IsValid()) {
-        return UnitType();
+        return std::nullopt;
     }
 
     ASDV_UnitType result;
@@ -148,12 +148,15 @@ UnitType UnitRegistrationArgs::GetUnitType() const {
     auto status = ASDV_UnitRegistrationArgs_getUnitType(handle_, &result);
     if (status != ASDV_STATUS_OK) {
         LOG(ERROR) << "ASDV_UnitRegistrationArgs_getUnitType failed with status "
-                   << SdvStatus(status) << "; returning invalid value.";
+                   << SdvStatus(status) << "; returning empty optional.";
+        return std::nullopt;
     }
 
     auto unit_type = UnitType::FromAbiStruct(result);
     if (!unit_type.has_value()) {
-        return UnitType();
+        LOG(ERROR) << "ASDV_UnitRegistrationArgs_getUnitType returned invalid unit_type; "
+                   << "returning empty optional.";
+        return std::nullopt;
     }
 
     return unit_type.value();

@@ -106,15 +106,6 @@ std::string_view UnitType::unit_type_name() const {
     return (const char*)inner_abi_unit_type_.unit_type_name;
 }
 
-UnitType::UnitType() {
-    memset(&inner_abi_unit_type_, 0, sizeof(inner_abi_unit_type_));
-}
-
-bool UnitType::IsValid() const {
-    return (inner_abi_unit_type_.sdv_package_name[0] != '\0' &&
-            inner_abi_unit_type_.unit_type_name[0] != '\0');
-}
-
 // ServerUnitMetadata implementation
 
 ServerUnitMetadata::ServerUnitMetadata(const ServerUnitMetadata& o) {
