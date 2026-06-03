@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Functions to read ACL file mappings from a directory and build a provider from them
+//! Functions to read Authz policy file mappings from a directory and build a
+//! provider from them.
 
 use log::error;
 use std::fs::DirEntry;
@@ -20,51 +21,57 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::str::FromStr;
 
-use anyhow::{anyhow, Context};
+use anyhow::{Context, anyhow};
 use tracing::{instrument, trace};
 
 use crate::{AclFileMapping, VmAclFileMapping};
 
 use sdv_comms_id::names::{PackageName, ServiceName as ServiceBundleName, VmName};
 
-/// Read mappings suitable for adding to a AclFileProviderBuilder a directory.
+/// Read mappings suitable for creating an AclFileProvider from a directory.
 ///
-/// The ACL directory is expected to contain subdirectories whose names are package names;
-/// these in turn are expected to contain AclPolicy textproto files with names of the form
+/// The Authz policy directory is expected to contain subdirectories whose names are package names;
+/// these in turn are expected to contain AuthzPolicy textproto files with names of the form
 /// "<Service Bundle Name>.textproto".
-#[instrument(name = "authz_perf::provider::read_acl_file_mappings_from_directory")]
-pub(crate) fn read_acl_file_mappings_from_directory(
-    acl_dir_path: &Path,
+#[instrument(name = "authz_perf::provider::read_authz_policy_file_mappings_from_directory")]
+pub(crate) fn read_authz_policy_file_mappings_from_directory(
+    authz_policy_dir_path: &Path,
 ) -> anyhow::Result<Vec<AclFileMapping>> {
-    if !acl_dir_path.try_exists().with_context(|| {
-        format!("Failure while checking existence of ACL directory {}.", acl_dir_path.display())
+    if !authz_policy_dir_path.try_exists().with_context(|| {
+        format!(
+            "Failure while checking existence of Authz policy directory {}.",
+            authz_policy_dir_path.display()
+        )
     })? {
         return Err(anyhow!(
-            "Cannot read ACLs from {}: path does not exist.",
-            acl_dir_path.display()
+            "Cannot read Authz policies from {}: path does not exist.",
+            authz_policy_dir_path.display()
         ));
     }
 
-    let acl_dir_metadata = acl_dir_path.metadata().with_context(|| {
+    let authz_policy_dir_metadata = authz_policy_dir_path.metadata().with_context(|| {
         format!(
-            "Unable to read metadata for root ACL path {} to confirm it is a directory.",
-            acl_dir_path.display()
+            "Unable to read metadata for root Authz policy path {} to confirm it is a directory.",
+            authz_policy_dir_path.display()
         )
     })?;
-    if !acl_dir_metadata.is_dir() {
-        return Err(anyhow!("Cannot read ACLs from {}: not a directory.", acl_dir_path.display()));
+    if !authz_policy_dir_metadata.is_dir() {
+        return Err(anyhow!(
+            "Cannot read Authz policies from {}: not a directory.",
+            authz_policy_dir_path.display()
+        ));
     }
 
     let mut mappings = Vec::new();
-    for root_dir_entry_result in acl_dir_path
-        .read_dir()
-        .with_context(|| format!("Cannot read ACL dir {}", acl_dir_path.display()))?
-    {
-        let pkg_dir = root_dir_entry_result
-            .with_context(|| format!("Cannot get entry from {}.", acl_dir_path.display()))?;
+    for root_dir_entry_result in authz_policy_dir_path.read_dir().with_context(|| {
+        format!("Cannot read Authz policy dir {}", authz_policy_dir_path.display())
+    })? {
+        let pkg_dir = root_dir_entry_result.with_context(|| {
+            format!("Cannot get entry from {}.", authz_policy_dir_path.display())
+        })?;
         let pkg_dir_metadata = pkg_dir.path().metadata().with_context(|| {
             format!(
-                "Unable to read metadata for package ACL path {} to confirm it is a directory.",
+                "Unable to read metadata for package Authz policy path {} to confirm it is a directory.",
                 pkg_dir.path().display()
             )
         })?;
@@ -76,19 +83,17 @@ pub(crate) fn read_acl_file_mappings_from_directory(
             continue;
         };
 
-        for pkg_dir_entry_result in pkg_dir
-            .path()
-            .read_dir()
-            .with_context(|| format!("Cannot read pkg ACL subdir {}.", pkg_dir.path().display()))?
-        {
-            let acl_file = pkg_dir_entry_result
+        for pkg_dir_entry_result in pkg_dir.path().read_dir().with_context(|| {
+            format!("Cannot read package Authz policy subdir {}.", pkg_dir.path().display())
+        })? {
+            let authz_policy_file = pkg_dir_entry_result
                 .with_context(|| format!("Cannot get entry from {}.", pkg_dir.path().display()))?;
-            if !acl_file.path().metadata()?.is_file() {
+            if !authz_policy_file.path().metadata()?.is_file() {
                 continue;
             }
 
-            if let Some(bundle_name) = service_bundle_name_from_dir_entry(&acl_file) {
-                mappings.push(((pkg_name.clone(), Some(bundle_name)), acl_file.path()));
+            if let Some(bundle_name) = service_bundle_name_from_dir_entry(&authz_policy_file) {
+                mappings.push(((pkg_name.clone(), Some(bundle_name)), authz_policy_file.path()));
             }
         }
     }
@@ -101,7 +106,7 @@ pub(crate) fn read_acl_file_mappings_from_directory(
 fn package_name_from_dir_entry(de: &DirEntry) -> Option<PackageName> {
     let Ok(file_name) = de.file_name().into_string() else {
         error!(
-            "Package ACL dir name {} cannot be converted to string; skipping.",
+            "Package Authz policy dir name {} cannot be converted to string; skipping.",
             de.path().display()
         );
         return None;
@@ -110,7 +115,7 @@ fn package_name_from_dir_entry(de: &DirEntry) -> Option<PackageName> {
         Ok(package_name) => Some(package_name),
         Err(e) => {
             error!(
-                "Package ACL dir name {} is not a valid package name ({e}); skipping.",
+                "Package Authz policy dir name {} is not a valid package name ({e}); skipping.",
                 de.path().display(),
             );
             None
@@ -121,20 +126,22 @@ fn package_name_from_dir_entry(de: &DirEntry) -> Option<PackageName> {
 fn service_bundle_name_from_dir_entry(de: &DirEntry) -> Option<ServiceBundleName> {
     let Ok(file_name) = de.file_name().into_string() else {
         error!(
-            "Package ACL dir entry {} cannot be converted to string; skipping.",
+            "Package Authz policy dir entry {} cannot be converted to string; skipping.",
             de.path().display()
         );
         return None;
     };
     let Some(stripped_file_name) = file_name.strip_suffix(".textproto") else {
-        error!("Package ACL dir entry name {file_name} missing .textproto suffix; skipping.",);
+        error!(
+            "Package Authz policy dir entry name {file_name} missing .textproto suffix; skipping.",
+        );
         return None;
     };
     match ServiceBundleName::from_str(stripped_file_name) {
         Ok(bundle_name) => Some(bundle_name),
         Err(e) => {
             error!(
-                "ACL file name {} (from {}) is not a valid Service Bundle Name ({}); skipping.",
+                "Authz policy file name {} (from {}) is not a valid Service Bundle Name ({}); skipping.",
                 stripped_file_name,
                 de.path().display(),
                 e
@@ -170,7 +177,7 @@ fn vm_name_from_dir_entry(de: &DirEntry) -> Option<VmName> {
     }
 }
 
-/// Read mappings suitable for adding to a AclFileProviderBuilder.
+/// Read mappings suitable for creating an AclFileProvider.
 ///
 /// The VM authz policy directory is expected to contain VmAuthzPolicy textproto files.
 /// The file names are expected to be of the form "<VM Name>.textproto".
@@ -263,7 +270,7 @@ mod tests {
     }
 
     #[test]
-    fn test_read_acl_file_mappings_from_directory_success() {
+    fn test_read_authz_policy_file_mappings_from_directory_success() {
         let test_tempdir = TempDir::new().unwrap();
         let root_path = test_tempdir.path();
 
@@ -274,7 +281,7 @@ mod tests {
         let pkg_b_path = add_dir(root_path, "com.bpackage");
         let bundle_b_3_path = add_file(pkg_b_path.as_path(), "Bundle3.textproto");
 
-        let read_mappings = read_acl_file_mappings_from_directory(root_path).unwrap();
+        let read_mappings = read_authz_policy_file_mappings_from_directory(root_path).unwrap();
 
         let actual_mappings =
             HashMap::<(PackageName, Option<ServiceBundleName>), PathBuf>::from_iter(read_mappings);
@@ -295,93 +302,93 @@ mod tests {
     }
 
     #[test]
-    fn test_read_acl_file_mappings_from_directory_failure_if_nonexistent() {
+    fn test_read_authz_policy_file_mappings_from_directory_failure_if_nonexistent() {
         assert_eq!(
-            read_acl_file_mappings_from_directory(Path::new("/non/existent/directory"))
+            read_authz_policy_file_mappings_from_directory(Path::new("/non/existent/directory"))
                 .unwrap_err()
                 .to_string(),
-            "Cannot read ACLs from /non/existent/directory: path does not exist."
+            "Cannot read Authz policies from /non/existent/directory: path does not exist."
         );
     }
 
     #[test]
-    fn test_read_acl_file_mappings_from_directory_failure_if_not_a_directory() {
+    fn test_read_authz_policy_file_mappings_from_directory_failure_if_not_a_directory() {
         let test_tempdir = TempDir::new().unwrap();
         let mut path = test_tempdir.path().to_path_buf();
         path.push("a_plain_file");
         std::fs::write(&path, "").unwrap();
 
         assert_eq!(
-            read_acl_file_mappings_from_directory(&path).unwrap_err().to_string(),
-            format!("Cannot read ACLs from {}: not a directory.", path.display())
+            read_authz_policy_file_mappings_from_directory(&path).unwrap_err().to_string(),
+            format!("Cannot read Authz policies from {}: not a directory.", path.display())
         );
     }
 
     #[test]
-    fn test_read_acl_file_mappings_from_directory_ignore_bad_package_name() {
+    fn test_read_authz_policy_file_mappings_from_directory_ignore_bad_package_name() {
         let test_tempdir = TempDir::new().unwrap();
         let root_path = test_tempdir.path();
 
         let pkg_a_path = add_dir(root_path, "_com.apackage");
         add_file(pkg_a_path.as_path(), "Bundle1.textproto");
 
-        let read_mappings = read_acl_file_mappings_from_directory(root_path).unwrap();
+        let read_mappings = read_authz_policy_file_mappings_from_directory(root_path).unwrap();
 
         assert_eq!(read_mappings.len(), 0);
     }
 
     #[test]
-    fn test_read_acl_file_mappings_from_directory_ignore_bad_bundle_name() {
+    fn test_read_authz_policy_file_mappings_from_directory_ignore_bad_bundle_name() {
         let test_tempdir = TempDir::new().unwrap();
         let root_path = test_tempdir.path();
 
         let pkg_a_path = add_dir(root_path, "com.apackage");
         add_file(pkg_a_path.as_path(), "_Bundle1.textproto");
 
-        let read_mappings = read_acl_file_mappings_from_directory(root_path).unwrap();
+        let read_mappings = read_authz_policy_file_mappings_from_directory(root_path).unwrap();
 
         assert_eq!(read_mappings.len(), 0);
     }
 
     #[test]
-    fn test_read_acl_file_mappings_from_directory_ignore_regular_file_in_root() {
+    fn test_read_authz_policy_file_mappings_from_directory_ignore_regular_file_in_root() {
         let test_tempdir = TempDir::new().unwrap();
         let root_path = test_tempdir.path();
 
         add_file(root_path, "Bundle1.textproto");
 
-        let read_mappings = read_acl_file_mappings_from_directory(root_path).unwrap();
+        let read_mappings = read_authz_policy_file_mappings_from_directory(root_path).unwrap();
 
         assert_eq!(read_mappings.len(), 0);
     }
 
     #[test]
-    fn test_read_acl_file_mappings_from_directory_ignore_dir_under_pkg_dir() {
+    fn test_read_authz_policy_file_mappings_from_directory_ignore_dir_under_pkg_dir() {
         let test_tempdir = TempDir::new().unwrap();
         let root_path = test_tempdir.path();
 
         let pkg_a_path = add_dir(root_path, "com.apackage");
         add_dir(pkg_a_path.as_path(), "Bundle1.textproto");
 
-        let read_mappings = read_acl_file_mappings_from_directory(root_path).unwrap();
+        let read_mappings = read_authz_policy_file_mappings_from_directory(root_path).unwrap();
 
         assert_eq!(read_mappings.len(), 0);
     }
 
     #[test]
-    fn test_read_acl_file_mappings_from_directory_ignore_non_textproto() {
+    fn test_read_authz_policy_file_mappings_from_directory_ignore_non_textproto() {
         let test_tempdir = TempDir::new().unwrap();
         let root_path = test_tempdir.path();
 
         let pkg_a_path = add_dir(root_path, "com.apackage");
         add_dir(pkg_a_path.as_path(), "Bundle1");
 
-        let read_mappings = read_acl_file_mappings_from_directory(root_path).unwrap();
+        let read_mappings = read_authz_policy_file_mappings_from_directory(root_path).unwrap();
         assert_eq!(read_mappings.len(), 0);
     }
 
     #[test]
-    fn test_read_acl_file_mappings_from_directory_ignore_non_utf8_package_name() {
+    fn test_read_authz_policy_file_mappings_from_directory_ignore_non_utf8_package_name() {
         use std::ffi::OsStr;
         use std::os::unix::ffi::OsStrExt;
 
@@ -393,12 +400,12 @@ mod tests {
         let os_str = OsStr::from_bytes(invalid_utf8_bytes);
         std::fs::create_dir(root_path.join(os_str)).unwrap();
 
-        let read_mappings = read_acl_file_mappings_from_directory(root_path).unwrap();
+        let read_mappings = read_authz_policy_file_mappings_from_directory(root_path).unwrap();
         assert!(read_mappings.is_empty());
     }
 
     #[test]
-    fn test_read_acl_file_mappings_from_directory_ignore_non_utf8_bundle_name() {
+    fn test_read_authz_policy_file_mappings_from_directory_ignore_non_utf8_bundle_name() {
         use std::ffi::OsStr;
         use std::os::unix::ffi::OsStrExt;
 
@@ -412,7 +419,7 @@ mod tests {
         let os_str = OsStr::from_bytes(invalid_utf8_bytes);
         std::fs::write(pkg_a_path.join(os_str), "").unwrap();
 
-        let read_mappings = read_acl_file_mappings_from_directory(root_path).unwrap();
+        let read_mappings = read_authz_policy_file_mappings_from_directory(root_path).unwrap();
         assert!(read_mappings.is_empty());
     }
 

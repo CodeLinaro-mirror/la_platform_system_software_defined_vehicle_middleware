@@ -12,14 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-/// Builder function to construct an ACL provider from mappings in a set of directories.
+/// Builder function to construct an Authz policy provider from mappings in a set of directories.
 use std::path::Path;
 
 use tracing::instrument;
 
-use crate::read_acl_file_mappings_from_directory;
-use crate::read_vm_file_mappings_from_directory;
 use crate::AclFileProvider;
+use crate::read_authz_policy_file_mappings_from_directory;
+use crate::read_vm_file_mappings_from_directory;
 
 /// Build an AclFileProvider by scanning mappings from a list of directories.
 #[instrument(name = "authz_perf::provider::build_acl_provider_from_directories", skip_all)]
@@ -27,15 +27,15 @@ pub fn build_acl_provider_from_directories<P: AsRef<Path>>(
     directories: impl Iterator<Item = P>,
     vm_directory: impl AsRef<Path>,
 ) -> anyhow::Result<AclFileProvider> {
-    let acl_file_mappings = directories
-        .map(|d| read_acl_file_mappings_from_directory(d.as_ref()))
+    let authz_policy_file_mappings = directories
+        .map(|d| read_authz_policy_file_mappings_from_directory(d.as_ref()))
         .collect::<anyhow::Result<Vec<_>>>()?;
 
     let (vm_file_mappings, default_vm_file) =
         read_vm_file_mappings_from_directory(vm_directory.as_ref())?;
 
     AclFileProvider::new(
-        acl_file_mappings.into_iter().flatten(),
+        authz_policy_file_mappings.into_iter().flatten(),
         vm_file_mappings.into_iter(),
         default_vm_file,
     )
@@ -54,7 +54,7 @@ mod tests {
     use sdv_comms_id::names::{PackageName, ServiceName as ServiceBundleName};
 
     // Only add empty files because we only care about file presence here.
-    fn add_acl_file(
+    fn add_authz_policy_file(
         root_dir: &Path,
         package_name: &PackageName,
         bundle_name: &ServiceBundleName,
@@ -85,10 +85,10 @@ mod tests {
         let pkg_name = PackageName::from_str("com.package").unwrap();
 
         let bundle_1_name = ServiceBundleName::from_str("Bundle1").unwrap();
-        add_acl_file(root_path_1.as_path(), &pkg_name, &bundle_1_name);
+        add_authz_policy_file(root_path_1.as_path(), &pkg_name, &bundle_1_name);
 
         let bundle_2_name = ServiceBundleName::from_str("Bundle2").unwrap();
-        add_acl_file(root_path_2.as_path(), &pkg_name, &bundle_2_name);
+        add_authz_policy_file(root_path_2.as_path(), &pkg_name, &bundle_2_name);
 
         let mut vm_root_path = test_tempdir.path().to_path_buf();
         vm_root_path.push("vm_root");

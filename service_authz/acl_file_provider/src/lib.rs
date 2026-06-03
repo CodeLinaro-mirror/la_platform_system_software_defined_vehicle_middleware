@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Crate for SingleVmAclPolicyProvider that reads ACLs from textproto files
+//! Crate for SingleVmAclPolicyProvider that reads Authz policies from textproto files
 
 pub mod acl_file_provider;
 pub use acl_file_provider::{AclFileMapping, AclFileProvider, VmAclFileMapping};
@@ -24,7 +24,7 @@ mod caching_acl_file_provider;
 pub use caching_acl_file_provider::CachingAclFileProvider;
 
 mod read_mappings_from_directory;
-pub(crate) use read_mappings_from_directory::read_acl_file_mappings_from_directory;
+pub(crate) use read_mappings_from_directory::read_authz_policy_file_mappings_from_directory;
 pub use read_mappings_from_directory::read_vm_file_mappings_from_directory;
 
 mod build_acl_provider_from_directories;
