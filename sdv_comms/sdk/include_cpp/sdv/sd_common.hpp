@@ -20,6 +20,7 @@
 
 #include <string_view>
 #include <variant>
+#include <vector>
 
 #include <sdv/status.hpp>
 
@@ -42,11 +43,7 @@ class Subscriber;
 namespace sd {
 
 // Forward declarations for friends.
-class ServiceUnitDefinition;
-class ServiceDiscoveryManager;
-class ServiceUnitChangeListener;
 class UnitRegistrationArgs;
-class ServiceUnitListAccumulator;
 
 /*  Defines a Unit Type.
  *
@@ -156,7 +153,6 @@ public:
 
 private:
     friend class UnitRegistrationArgs;
-    friend class ServiceUnitDefinition;
 
     ServerUnitMetadata() = delete;
     explicit ServerUnitMetadata(ASDV_ServerUnitMetadata*);
@@ -201,7 +197,6 @@ public:
 
 private:
     friend class UnitRegistrationArgs;
-    friend class ServiceUnitDefinition;
     friend class dt::Publisher;
     friend class dt::Subscriber;
     friend class dt::HistoryReader;
@@ -216,7 +211,7 @@ private:
 };
 
 /**
- * Describes the arguments for Service Unit discovery by name..
+ * Describes the arguments for Service Unit discovery by name.
  *
  * These arguments comprises the following components:
  * 1) [REQUIRED] SDV Package Name: The Package Name within which the Service Bundle was shipped.
@@ -272,93 +267,16 @@ private:
     ASDV_UnitNameDiscoveryArgs inner_abi_unda_;
 };
 
-// Inferred metadata for a service unit
-class InferredMetadata {
-public:
-    // Movable, not copyable.
-    InferredMetadata(InferredMetadata&&);
-    InferredMetadata(const InferredMetadata&) = delete;
-
-    // Destructor to clean up underlying record.
-    ~InferredMetadata();
-
-    // Test whether the wrapper owns a reference to an internal object.
-    bool IsValid() const;
-
+// Definition of a single Service Unit returned by a discovery operation.
+struct ServiceUnitDefinition {
     /// Location of a service unit relative to the caller of the API.
     enum class RelativeLocation { Unknown, LocalSdvInstance, LocalHardware, Remote };
 
-    // Get the location of the service unit relative to the caller.
-    RelativeLocation GetLocation() const;
-
-    // Only public for testing purposes.
-    static InferredMetadata Create();
-
-private:
-    friend ServiceUnitDefinition;
-
-    InferredMetadata(ASDV_InferredMetadata*);
-    InferredMetadata() = delete;
-
-    ASDV_InferredMetadata* ToMutableABIPtr();
-
-    // Pointer to owned underlying data.
-    ASDV_InferredMetadata* handle_ = nullptr;
-};
-
-// Definition of a single Service Unit returned by a discovery operation.
-class ServiceUnitDefinition {
-public:
-    // Copyable and movable.
-    ServiceUnitDefinition(const ServiceUnitDefinition&);
-    ServiceUnitDefinition(ServiceUnitDefinition&&);
-
-    // Destructor to clean up underlying record.
-    ~ServiceUnitDefinition();
-
-    // Test whether the wrapper owns a reference to an internal object.
-    bool IsValid() const;
-
-    // Returns the UnitIdentifier for the Service Unit.
-    id::UnitIdentifier GetUnitIdentifier() const;
-
-    // Returns the UnitType for the Service Unit.
-    UnitType GetUnitType() const;
-
-    // Returns the identity for the bundle that registered the Service Unit.
-    id::ServiceIdentity GetServiceBundleIdentity() const;
-
-    // Returns the InferredMetadata for the Service Unit.
-    InferredMetadata GetInferredMetadata() const;
-
-    // Returns the UnitMetadata for the Service Unit.
-    // May return std::monostate if no Server or Publisher metadata is
-    // available for the Service Unit.
-    UnitMetadata GetUnitMetadata() const;
-
-    // Returns the Application Metadata for the Service Unit.
-    std::vector<uint8_t> GetApplicationMetadata() const;
-
-    // Get the ServerUnitMetadata for the Service Unit.
-    // Returned object could be unpopulated; use IsValid() to check.
-    ServerUnitMetadata GetServerUnitMetadata() const;
-
-    // Get the PublisherUnitMetadata for the Service Unit.
-    // Returned object could be unpopulated; use IsValid() to check.
-    PublisherUnitMetadata GetPublisherUnitMetadata() const;
-
-private:
-    friend ServiceDiscoveryManager;
-    friend ServiceUnitChangeListener;
-    friend ServiceUnitListAccumulator;
-
-    ServiceUnitDefinition(ASDV_ServiceUnitDefinition*);
-    ServiceUnitDefinition() = delete;
-
-    static ServiceUnitDefinition FromABIPtr(ASDV_ServiceUnitDefinition*);
-
-    // Pointer to owned underlying data.
-    ASDV_ServiceUnitDefinition* handle_ = nullptr;
+    id::UnitIdentifier unit_identifier;
+    UnitType unit_type;
+    RelativeLocation location = RelativeLocation::Unknown;
+    UnitMetadata unit_metadata;
+    std::vector<uint8_t> application_metadata;
 };
 
 }  // namespace sd

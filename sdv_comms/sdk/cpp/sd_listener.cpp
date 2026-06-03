@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "service_unit_definition_impl.hpp"
+
 #include <android-base/logging.h>
 #include <sdv/sd_callbacks.h>
 #include <sdv/unit_discovery.h>
@@ -84,11 +86,11 @@ ServiceUnitChangeListener::CreateResult ServiceUnitChangeListener::Create(
         auto event_type = _ConvertEventType(abi_event_type);
         CHECK(event_type != ServiceUnitChangeEvent::Type::Unknown);
 
-        ASDV_ServiceUnitDefinition* sud_handle =
-                ASDV_ServiceUnitChangeEvent_extractDefinition(abi_event);
-        CHECK(sud_handle != nullptr);
+        auto sud = CreateServiceUnitDefinitionFromAbiPtr(
+                ASDV_ServiceUnitChangeEvent_extractDefinition(abi_event));
+        CHECK(sud.has_value());
 
-        return ServiceUnitChangeEvent{event_type, ServiceUnitDefinition(sud_handle)};
+        return ServiceUnitChangeEvent{event_type, std::move(sud.value())};
     };
     auto listener_abi_cb =
             [cb = std::move(listener_cb)](
