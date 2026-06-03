@@ -57,7 +57,7 @@ class ServiceUnitListAccumulator;
  */
 class UnitType {
 public:
-    UnitType();
+    UnitType() = delete;
 
     // Copyable.
     UnitType(const UnitType&) = default;
@@ -97,9 +97,6 @@ public:
     static sdv::SdvResult<UnitType> Create(const std::string& sdv_package_name,
                                            const std::string& service_bundle_name,
                                            const std::string& unit_type_name);
-
-    // Checks that the UnitType is populated with legal values.
-    bool IsValid() const;
 
     // Access raw ABI struct
     const ASDV_UnitType& AsAbiStruct() const { return inner_abi_unit_type_; }

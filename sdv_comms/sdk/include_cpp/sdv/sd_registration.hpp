@@ -15,6 +15,7 @@
 
 #include "sd_common.hpp"
 
+#include <optional>
 #include <string_view>
 
 // Classes for registering services for discovery.
@@ -58,7 +59,7 @@ public:
 
     // Attribute getters
     std::string GetUnitName() const;
-    UnitType GetUnitType() const;
+    std::optional<UnitType> GetUnitType() const;
     UnitMetadata GetUnitMetadata() const;
     ServerUnitMetadata GetServerUnitMetadata() const;
     PublisherUnitMetadata GetPublisherUnitMetadata() const;
