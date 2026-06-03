@@ -333,17 +333,18 @@ void RemoteAgentClient::HandleTopicRawData(const Payload_TopicRawData& topic_raw
         return;
     }
     auto& subscription = subscription_it->second;
-    guard.unlock();
-
     auto& topic = subscription.topic;
     const auto& metadata = topic.GetMetadata();
     const auto& topic_name = metadata.name;
-
     if (!subscription.is_active) {
         ALOGW("RemoteAgentClient(%s): Got data for %s before Subscribe result.  Ignoring.",
               peer_vm_name_.c_str(), topic_name.c_str());
         return;
     }
+
+    // Can release lock as there is no further access to subscription below; topic is not owned by
+    // subscription and will never be deleted so we don't need to hold the lock while accessing it.
+    guard.unlock();
 
     if (!topic.IsActive()) {
         ALOGW("RemoteAgentClient(%s): Got data for inactive topic %s.  Destroying subscription.",
@@ -359,7 +360,7 @@ void RemoteAgentClient::HandleTopicRawData(const Payload_TopicRawData& topic_raw
               topic_name.c_str());
         return;
     }
-    topic.NotifyWritten(topic_raw_data.data_size / topic.GetMetadata().message_size);
+    topic.NotifyWritten(topic_raw_data.data_size / metadata.message_size);
 }
 
 void RemoteAgentClient::HandleTopicDestroyed(const Payload_TopicDestroyed& topic_destroyed) {
