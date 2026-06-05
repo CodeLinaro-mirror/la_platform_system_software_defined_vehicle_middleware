@@ -16,6 +16,7 @@
 
 pub(crate) mod aidl_to_proto;
 pub(crate) mod async_client;
+pub(crate) mod root_cert_utils;
 
 #[allow(dead_code)]
 pub(crate) mod manager;
