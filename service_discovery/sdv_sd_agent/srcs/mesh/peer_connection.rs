@@ -263,6 +263,44 @@ fn process_add_service_unit_event(
     }
 }
 
+fn process_remove_service_unit_event(
+    event: RemoveServiceUnitEvent,
+    service_registry: &ServiceRegistry,
+    vm_name: &str,
+) {
+    let Some(service_unit_identifier) = event.service_unit_identifier.as_ref() else {
+        warn!("RemoveServiceUnitEvent from VM {vm_name} missing service_unit_identifier");
+        return;
+    };
+    let sid = service_unit_identifier.sid;
+    let Some(identity_aidl) = service_registry.find_identity_by_sid_v2(sid) else {
+        warn!("Identity not found for SID {sid} when trying to remove service unit");
+        return;
+    };
+
+    let identity = match ServiceIdentity::try_from(identity_aidl) {
+        Ok(identity) => identity,
+        Err(err) => {
+            warn!("Failed to convert identity from AIDL for VM {vm_name}: {err}");
+            return;
+        }
+    };
+
+    if identity.fqin().vm_name().as_ref() != vm_name {
+        warn!(
+            "VM name mismatch: Peer {vm_name} tried to remove service unit for VM {}",
+            identity.fqin().vm_name()
+        );
+        return;
+    }
+
+    let suid = ServiceUnitIdentifier {
+        sid: sid.into(),
+        name: service_unit_identifier.service_unit_name.clone(),
+    };
+    service_registry.remove_remote_service_unit(&suid);
+}
+
 fn process_service_unit_event(
     peer_local_service_units_event: Event,
     service_registry: &ServiceRegistry,
@@ -281,12 +319,8 @@ fn process_service_unit_event(
             );
         }
 
-        Event::RemoveServiceUnit(RemoveServiceUnitEvent { service_unit_identifier, .. }) => {
-            let suid = ServiceUnitIdentifier {
-                sid: service_unit_identifier.sid.into(),
-                name: service_unit_identifier.service_unit_name.clone(),
-            };
-            service_registry.remove_remote_service_unit(&suid);
+        Event::RemoveServiceUnit(remove_event) => {
+            process_remove_service_unit_event(remove_event, service_registry, vm_name);
         }
 
         Event::RemoveByIdentity(RemoveByIdentityEvent { service_fqin, .. }) => {
@@ -615,6 +649,8 @@ mod tests {
     use crate::mesh::manager::test_support::create_test_authz_service;
     use crate::mesh::manager::test_support::create_test_vvm_config;
     use grpcio::{Error as GrpcError, RpcStatus, RpcStatusCode};
+    use protobuf::MessageField;
+    use sdv_sd_mesh_api::identity::ServiceUnitIdentifier as ServiceUnitIdentifierProto;
 
     /// Tests that PeerConnection automatically subscribes to the stream of service unit updates
     /// and correctly process it, updating the given ServiceRegistry accordingly.
@@ -823,6 +859,67 @@ mod tests {
 
         // Verify it was NOT added because of VM mismatch (peer instance2 sending for instance3)
         assert!(service_registry.find_identity_by_sid_v2(instance3_sid).is_none());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_process_remove_service_unit_event_vm_mismatch() -> anyhow::Result<()> {
+        let service_registry = Arc::new(ServiceRegistry::default());
+        let vvm_config = create_test_vvm_config_2_remotes()?;
+        let sid_validator = SidValidator::create(&vvm_config).unwrap();
+        let instance3_sid = build_sid(VM_INSTANCE_3_NAME, &vvm_config, 123);
+
+        // Create an Add event for a service in "instance3" VM.
+        let add_event = create_add_service_unit_event(VM_INSTANCE_3_NAME, instance3_sid);
+
+        // Send that event from instance3 (should succeed)
+        process_service_unit_event(
+            Event::AddServiceUnit(add_event),
+            &service_registry,
+            &create_test_authz_service(),
+            VM_INSTANCE_3_NAME,
+            &sid_validator,
+        );
+
+        // Verify it WAS added.
+        assert_eq!(service_registry.get_all_service_units_by_vm_name(VM_INSTANCE_3_NAME).len(), 1);
+
+        // Create a Remove event for that same service from "instance3" VM.
+        let remove_event = Event::RemoveServiceUnit(RemoveServiceUnitEvent {
+            service_unit_identifier: MessageField::some(ServiceUnitIdentifierProto {
+                sid: instance3_sid,
+                service_unit_name: "main".to_string(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+
+        // "instance2" sends a Remove event for a service from "instance3"
+        process_service_unit_event(
+            remove_event.clone(),
+            &service_registry,
+            &create_test_authz_service(),
+            VM_INSTANCE_2_NAME, // Peer is instance2
+            &sid_validator,
+        );
+
+        // Verify it was NOT removed (should still be 1)
+        // Reasoning is that a peer VM can only modify information about its own services.
+        assert_eq!(service_registry.get_all_service_units_by_vm_name(VM_INSTANCE_3_NAME).len(), 1);
+
+        // Now "instance3" VM sends that same Remove event.
+        process_service_unit_event(
+            remove_event,
+            &service_registry,
+            &create_test_authz_service(),
+            VM_INSTANCE_3_NAME, // Peer is instance3 (owner)
+            &sid_validator,
+        );
+
+        // Verify it WAS removed (should be 0)
+        // A peer VM can modify information about its own services.
+        assert_eq!(service_registry.get_all_service_units_by_vm_name(VM_INSTANCE_3_NAME).len(), 0);
 
         Ok(())
     }
