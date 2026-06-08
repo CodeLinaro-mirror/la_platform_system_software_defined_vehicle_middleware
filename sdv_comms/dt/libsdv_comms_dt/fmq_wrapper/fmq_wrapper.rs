@@ -19,10 +19,10 @@ pub use android_hardware_common_fmq::aidl::android::hardware::common::fmq::{
 };
 use log::error;
 use sdv_fmq_bindgen::{
-    convertDesc, convertGrantor, createFmqWrapper, createFmqWrapper1, descFlags, descGrantors,
-    descHandleFDs, descHandleInts, descHandleNumFDs, descHandleNumInts, descNumGrantors,
-    descQuantum, freeDesc, freeFmqWrapper, ndk_ScopedFileDescriptor, AidlMQDesc, FmqWrapper,
-    NativeHandle, ParcelFileDescriptor,
+    AidlMQDesc, FmqWrapper, NativeHandle, ParcelFileDescriptor, convertDesc, convertGrantor,
+    createFmqWrapper, createFmqWrapper1, descFlags, descGrantors, descHandleFDs, descHandleInts,
+    descHandleNumFDs, descHandleNumInts, descNumGrantors, descQuantum, freeDesc, freeFmqWrapper,
+    ndk_ScopedFileDescriptor,
 };
 use std::ptr::NonNull;
 
@@ -167,21 +167,41 @@ impl FmqWrapperRust {
         unsafe { (*self.inner.as_ptr()).isValid() }
     }
 
-    /// Writes `count` number of messages from the array to the fmq
+    /// Writes `count` number of bytes from the array to the fmq
     pub fn write_to_buffer(&mut self, data: &[i8], count: usize) -> bool {
+        if data.len() < count {
+            error!(
+                "FMQ write failed! buffer length {} is less than given byte count {}",
+                data.len(),
+                count
+            );
+            return false;
+        }
         // SAFETY: inner should point to a valid FmqWrapper
         // `data` should be a non-null pointer to an array of min length `count`
         unsafe { (*self.inner.as_ptr()).writeToBuffer(data.as_ptr(), count) }
     }
 
-    /// Reads `count` number of messages from the fmq to the provided array
+    /// Reads `count` number of bytes from the fmq to the provided array
+    /// Fails and returns false if:
+    ///    - data has less than `count` bytes
+    ///    - count is larger than the # of bytes available for reading from the FMQ
+    ///    - FMQ overflow has occurred
     pub fn read_from_buffer(&mut self, data: &mut [i8], count: usize) -> bool {
+        if data.len() < count {
+            error!(
+                "FMQ read failed! buffer length {} is less than requested bytes {}",
+                data.len(),
+                count
+            );
+            return false;
+        }
         // SAFETY: inner should point to a valid FmqWrapper
         //`data` should be a non-null pointer to an array of min length `count`
         unsafe { (*self.inner.as_ptr()).readFromBuffer(data.as_mut_ptr(), count) }
     }
 
-    /// Skips `count` number of messages in the fmq and acoordingly sets the read pointer
+    /// Moves the FMQ read pointer `count` bytes ahead, effectively skipping them.
     pub fn skip_messages(&mut self, count: usize) -> bool {
         // SAFETY: inner should point to a valid FmqWrapper
         unsafe { (*self.inner.as_ptr()).skipMessages(count) }
@@ -234,6 +254,20 @@ mod test {
         assert_eq!(fmq.available_to_read(), BUFFER_SIZE);
         assert!(fmq.read_from_buffer(&mut sub_buff, BUFFER_SIZE));
         assert_eq!(pub_buff, sub_buff);
+    }
+
+    #[test]
+    fn read_from_buffer_with_too_small_data_length_returns_false() {
+        let mut fmq = FmqWrapperRust::new(BUFFER_SIZE * 2);
+        let mut sub_buff = [0x00_i8; BUFFER_SIZE];
+        assert!(!fmq.read_from_buffer(&mut sub_buff, BUFFER_SIZE + 1));
+    }
+
+    #[test]
+    fn write_to_buffer_with_too_small_data_length_returns_false() {
+        let mut fmq = FmqWrapperRust::new(BUFFER_SIZE * 2);
+        let pub_buff = [0x11_i8; BUFFER_SIZE];
+        assert!(!fmq.write_to_buffer(&pub_buff, BUFFER_SIZE + 1));
     }
 
     #[test]

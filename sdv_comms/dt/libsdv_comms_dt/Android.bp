@@ -237,6 +237,8 @@ rust_test {
     rustlibs: [
         "libnix",
         "libtokio",
+        "liblogger",
+        "liblog_rust",
     ],
     test_options: {
         unit_test: true,
