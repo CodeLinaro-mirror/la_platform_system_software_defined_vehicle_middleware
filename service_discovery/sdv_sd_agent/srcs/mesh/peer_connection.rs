@@ -205,6 +205,15 @@ fn process_add_service_unit_event(
             return;
         }
     };
+
+    if identity.fqin().vm_name().as_ref() != vm_name {
+        warn!(
+            "VM name mismatch: Peer {vm_name} sent AddServiceUnitEvent for VM {}",
+            identity.fqin().vm_name()
+        );
+        return;
+    }
+
     if let Err(err) = sid_validator.validate(&identity) {
         warn!("SID validation failed for {}: {err}", identity.fqin());
         return;
@@ -301,6 +310,7 @@ fn process_service_unit_event(
 pub(crate) mod test_support {
     use super::*;
     use crate::mesh::VvmConfig;
+    use crate::mesh::vvm_config::{VmConfig, create_test_uds_ca_pub};
     use sdv_sd_mesh_api::sdv_sd_mesh::AddServiceUnitEvent;
 
     pub(crate) use crate::identity::id_gen::test_support::build_sid;
@@ -308,6 +318,9 @@ pub(crate) mod test_support {
     use futures::{Stream, task::Poll};
     use sdv_sd_mesh_api::sdv_sd_mesh::PeerLocalServiceUnitsEvent;
     use std::collections::VecDeque;
+    use std::net::IpAddr;
+    use std::net::Ipv4Addr;
+    use std::net::SocketAddr;
     use std::pin::Pin;
     use std::time::Duration;
     use tokio::time::timeout;
@@ -563,14 +576,39 @@ pub(crate) mod test_support {
             ..Default::default()
         }
     }
+
+    pub(crate) fn create_test_vvm_config_2_remotes() -> anyhow::Result<VvmConfig> {
+        let own_cfg = VmConfig::new_for_testing(
+            VM_INSTANCE_1_NAME.to_owned().try_into()?,
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 98, 3)), 2001),
+        );
+        let remote_cfgs = vec![
+            VmConfig::new_for_testing(
+                VM_INSTANCE_2_NAME.to_owned().try_into()?,
+                SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 98, 4)), 2002),
+            ),
+            VmConfig::new_for_testing(
+                VM_INSTANCE_3_NAME.to_owned().try_into()?,
+                SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 98, 5)), 2003),
+            ),
+        ];
+        Ok(VvmConfig {
+            uds_ca_pub: create_test_uds_ca_pub()?,
+            uds_ca_rev_list: vvmtruststore::CertificateRevocationList::default(),
+            policies: vec![],
+            remote_cfgs,
+            own_cfg,
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::test_support::create_add_service_unit_event;
+    use super::test_support::create_test_vvm_config_2_remotes;
     use super::test_support::{
-        FakePeerUnitStream, VM_INSTANCE_2_NAME, build_sid, create_instance2_service_unit_events,
-        wait_for_instance2_service_units_registration,
+        FakePeerUnitStream, VM_INSTANCE_1_NAME, VM_INSTANCE_2_NAME, VM_INSTANCE_3_NAME, build_sid,
+        create_instance2_service_unit_events, wait_for_instance2_service_units_registration,
     };
     use super::*;
     use crate::mesh::async_client::{MockMeshManagerAsyncClient, PingResponse};
@@ -746,21 +784,45 @@ mod tests {
         let vvm_config = create_test_vvm_config().unwrap();
         let sid_validator = SidValidator::create(&vvm_config).unwrap();
 
-        let instance1_sid = build_sid("instance1", &vvm_config, 123);
+        let instance1_sid = build_sid(VM_INSTANCE_1_NAME, &vvm_config, 123);
 
         // FQIN VM is instance2, but SID is for instance1
-        let event = create_add_service_unit_event("instance2", instance1_sid);
+        let event = create_add_service_unit_event(VM_INSTANCE_2_NAME, instance1_sid);
 
         process_service_unit_event(
             Event::AddServiceUnit(event),
             &service_registry,
             &create_test_authz_service(),
-            "instance2",
+            VM_INSTANCE_2_NAME,
             &sid_validator,
         );
 
         // Verify it was NOT added.
         assert!(service_registry.find_identity_by_sid_v2(instance1_sid).is_none());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_process_add_service_unit_event_vm_mismatch() -> anyhow::Result<()> {
+        let service_registry = Arc::new(ServiceRegistry::default());
+        let vvm_config = create_test_vvm_config_2_remotes()?;
+        let sid_validator = SidValidator::create(&vvm_config).unwrap();
+        let instance3_sid = build_sid(VM_INSTANCE_3_NAME, &vvm_config, 123);
+
+        let event = create_add_service_unit_event(VM_INSTANCE_3_NAME, instance3_sid);
+
+        // Peer VM is instance2, but event is for instance3
+        process_service_unit_event(
+            Event::AddServiceUnit(event),
+            &service_registry,
+            &create_test_authz_service(),
+            VM_INSTANCE_2_NAME,
+            &sid_validator,
+        );
+
+        // Verify it was NOT added because of VM mismatch (peer instance2 sending for instance3)
+        assert!(service_registry.find_identity_by_sid_v2(instance3_sid).is_none());
 
         Ok(())
     }
