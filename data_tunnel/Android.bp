@@ -86,7 +86,6 @@ cc_binary {
         "src/power_state/core.cpp",
         "src/agent.cpp",
     ],
-    system_ext_specific: true,
     vintf_fragment_modules: [
         "google.sdv.data_tunnel-service.xml",
     ],
@@ -99,7 +98,6 @@ cc_binary {
         "src/power_state/ivi.cpp",
         "src/agent.cpp",
     ],
-    system_ext_specific: true,
     vintf_fragment_modules: [
         "google.sdv.data_tunnel-service.xml",
     ],
@@ -121,7 +119,6 @@ cc_binary {
 cc_defaults {
     name: "dt_test_defaults",
     vendor_available: true,
-    system_ext_specific: true,
     defaults: ["sdv@cc_defaults"],
     shared_libs: [
         "libbase",
