@@ -100,37 +100,27 @@ struct _PublisherSpec {
     void ValidateServiceUnitDefinition(const ctx::Context& context,
                                        const ServiceUnitDefinition& sud) const {
         // Check IDs and type.
-        EXPECT_EQ(sud.GetUnitIdentifier(), _MakeUnitIdentifier(context, unit_name));
-        EXPECT_EQ(sud.GetServiceBundleIdentity(), context.GetSelfIdentity().value());
-        EXPECT_EQ(sud.GetUnitType().ToString(), unit_type);
+        EXPECT_EQ(sud.unit_identifier, _MakeUnitIdentifier(context, unit_name));
+        EXPECT_EQ(sud.unit_identifier.service_identity(), context.GetSelfIdentity().value());
+        EXPECT_EQ(sud.unit_type.ToString(), unit_type);
 
-        // Check InferredMetadata
-        auto inferred_md = sud.GetInferredMetadata();
-        ASSERT_TRUE(inferred_md.IsValid());
-        EXPECT_EQ(inferred_md.GetLocation(), InferredMetadata::RelativeLocation::LocalSdvInstance);
+        // Check Relative Location
+        EXPECT_EQ(sud.location, ServiceUnitDefinition::RelativeLocation::LocalSdvInstance);
 
-        // Check that GetUnitMetadata returns expected type containing expected values.
-        auto unit_md = sud.GetUnitMetadata();
-        EXPECT_TRUE(std::holds_alternative<PublisherUnitMetadata>(unit_md));
-        auto unit_pub_md = std::get<PublisherUnitMetadata>(unit_md);
+        // Check that unit_metadata returns expected type containing expected values.
+        EXPECT_TRUE(std::holds_alternative<PublisherUnitMetadata>(sud.unit_metadata));
+        auto unit_pub_md = std::get<PublisherUnitMetadata>(sud.unit_metadata);
         EXPECT_EQ(unit_pub_md.GetVersion(), version);
         EXPECT_EQ(unit_pub_md.GetMessageSize(), message_size);
         EXPECT_EQ(unit_pub_md.GetMessageCount(), message_count);
 
         // Check that there's no ServerUnitMetadata present since this is a Publisher
-        EXPECT_FALSE(sud.GetServerUnitMetadata().IsValid());
-
-        // Check that type-specific metadata function returns correct data.
-        auto pub_md = sud.GetPublisherUnitMetadata();
-        ASSERT_TRUE(pub_md.IsValid());
-        EXPECT_EQ(pub_md.GetVersion(), version);
-        EXPECT_EQ(pub_md.GetMessageSize(), message_size);
-        EXPECT_EQ(pub_md.GetMessageCount(), message_count);
+        EXPECT_FALSE(std::holds_alternative<ServerUnitMetadata>(sud.unit_metadata));
 
         // Check that correct application-specific metadata is returned.
-        auto app_md = sud.GetApplicationMetadata();
-        EXPECT_EQ(app_md.size(), 2U);
-        EXPECT_TRUE(app_md[0] == app_metadata[0] && app_md[1] == app_metadata[1]);
+        EXPECT_EQ(sud.application_metadata.size(), 2U);
+        EXPECT_TRUE(sud.application_metadata[0] == app_metadata[0] &&
+                    sud.application_metadata[1] == app_metadata[1]);
     }
 };
 
@@ -214,7 +204,7 @@ TEST(ServiceDiscoveryManager, ListUnitsByTypeBlockingSuccess) {
 
     std::unordered_set<std::string> found_unit_names;
     for (const auto& sud : sud_list) {
-        std::string unit_name(sud.GetUnitIdentifier().unit_name());
+        std::string unit_name(sud.unit_identifier.unit_name());
         auto pub_spec_iter =
                 std::find_if(pub_specs.begin(), pub_specs.end(),
                              [&](const auto& spec) { return spec.unit_name == unit_name; });
@@ -251,7 +241,7 @@ TEST(ServiceDiscoveryManager, ListUnitsByNameBlockingSuccess) {
 
     std::unordered_set<std::string> found_unit_names;
     for (const auto& sud : sud_list) {
-        std::string unit_name(sud.GetUnitIdentifier().unit_name());
+        std::string unit_name(sud.unit_identifier.unit_name());
         auto pub_spec_iter =
                 std::find_if(pub_specs.begin(), pub_specs.end(),
                              [&](const auto& spec) { return spec.unit_name == unit_name; });
@@ -355,7 +345,7 @@ TEST(ServiceUnitChangeListener, ListenByNameSuccess) {
         const auto& ev = recorder->GetEvent(idx);
         ASSERT_TRUE(ev);
         const auto& sud = ev->unit_definition;
-        if (sud.GetUnitIdentifier().unit_name() == pub_specs[0].unit_name) {
+        if (sud.unit_identifier.unit_name() == pub_specs[0].unit_name) {
             found_pub_0 = true;
             pub_specs[0].ValidateServiceUnitDefinition(context, sud);
         }

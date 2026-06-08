@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "service_unit_definition_impl.hpp"
+
 #include <android-base/logging.h>
 #include <sdv/sd_callbacks.h>
 #include <sdv/unit_discovery.h>
@@ -24,7 +26,6 @@
 
 #include <callback_helpers.hpp>
 #include <ffi_helpers.hpp>
-#include <sdv/sd_lookup.hpp>
 
 using android::base::unexpected;
 using sdv::SdvResult;
@@ -71,14 +72,26 @@ public:
     ServiceUnitListResult GetResult() { return promise_.get_future().get(); }
 
     // Called on each firing of the ABI Callback.
-    sdv_status_t HandleAbiCallback(std::optional<ASDV_ServiceUnitDefinition*> abi_sud) {
-        if (abi_sud) {
-            if (!*abi_sud) {
+    sdv_status_t HandleAbiCallback(std::optional<ASDV_ServiceUnitDefinition*> opt_abi_sud_ptr) {
+        // There are 3 possible cases here:
+        //   - Outer optional has a value, and the contained value is non-null:
+        //        Got a legitimate result, create ServiceUnitDefinition and add to the result list
+        //   - Outer optional has value, but the contained value is null:
+        //        Programming error inside ABI implementation
+        //   - Outer optional has no value:
+        //        End-of-stream reached, no further callbacks will fire
+        if (opt_abi_sud_ptr) {
+            auto abi_sud_ptr = *opt_abi_sud_ptr;
+            if (!abi_sud_ptr) {
                 LOG(ERROR) << "Null ServiceUnitDefinition pointer returned from "
                            << "ASDV_ServiceDiscoveryManager_listUnits.";
                 return ASDV_STATUS_INVALID_ARGUMENT;
             }
-            sud_results_.emplace_back(ServiceUnitDefinition::FromABIPtr(*abi_sud));
+            auto sud_res = CreateServiceUnitDefinitionFromAbiPtr(abi_sud_ptr);
+            if (!sud_res.has_value()) {
+                return static_cast<sdv_status_t>(sud_res.error().getStatusCode());
+            }
+            sud_results_.emplace_back(std::move(sud_res.value()));
             return ASDV_STATUS_OK;
         }
 
@@ -215,7 +228,7 @@ ServiceUnitResult ServiceDiscoveryManager::GetUnit(const id::ServiceFqin& fqin,
     if (!res.has_value()) {
         return unexpected(res.error());
     }
-    return ServiceUnitDefinition(res.value());
+    return CreateServiceUnitDefinitionFromAbiPtr(res.value());
 }
 
 }  // namespace sdv_comms::sd

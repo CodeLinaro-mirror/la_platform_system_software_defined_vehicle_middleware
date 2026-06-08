@@ -404,34 +404,4 @@ TEST(UnitNameDiscoveryArgs, CreateFailsWithTooLongFieldValues) {
     EXPECT_EQ(unda_result.error().getStatusCode(), sdv::SdvStatusCode::kInvalidArgument);
 }
 
-// InferredMetadata tests
-TEST(InferredMetadata, Movable) {
-    InferredMetadata md = InferredMetadata::Create();
-    ASSERT_TRUE(md.IsValid());
-    // Ugliness to grab the underlying pointer.
-    auto md_ptr = *reinterpret_cast<ASDV_InferredMetadata**>(&md);
-
-    InferredMetadata md2 = std::move(md);
-    EXPECT_TRUE(md2.IsValid());
-    EXPECT_FALSE(md.IsValid());  // Original object moved-from.
-    EXPECT_EQ(*reinterpret_cast<ASDV_InferredMetadata**>(&md2), md_ptr);  // Handle moved.
-}
-
-TEST(InferredMetadata, DefaultLocation) {
-    InferredMetadata md = InferredMetadata::Create();
-    ASSERT_TRUE(md.IsValid());
-
-    EXPECT_EQ(md.GetLocation(), InferredMetadata::RelativeLocation::Unknown);
-}
-
-// No ServiceUnitDefinition tests
-//
-// No unit tests possible: ABI does not provide a means to create an
-// ASDV_ServiceUnitDefinition directly.  Rust SDK tests its version of
-// this wrapper by calling internal code that isn't exposed in the ABI
-// to construct an ASDV_ServiceUnitDefinition, but that code isn't
-// callable from C++.  ServiceUnitDefinition is exercised as part of
-// ServiceDiscoveryManager and ServiceUnitChangeListener tests in
-// sd_e2e_test.cpp.
-
 }  // namespace sdv_comms::sd::test
