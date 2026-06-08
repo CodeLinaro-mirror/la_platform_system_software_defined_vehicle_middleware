@@ -71,6 +71,18 @@ pub(crate) struct VvmConfig {
     pub own_cfg: VmConfig,
 }
 
+impl VvmConfig {
+    pub fn get_sorted_vm_names(&self) -> Vec<VmName> {
+        let mut all_vm_names: Vec<VmName> = Vec::new();
+        all_vm_names.push(self.own_cfg.name.clone());
+        for remote_cfg in &self.remote_cfgs {
+            all_vm_names.push(remote_cfg.name.clone());
+        }
+        all_vm_names.sort();
+        all_vm_names
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub(crate) struct VmDicePolicies<'a> {
     /// The DICE policy used to verify Android SDV DICE chains of SDV VMs.

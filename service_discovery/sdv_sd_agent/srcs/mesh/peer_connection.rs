@@ -15,13 +15,16 @@
 use super::async_client::{
     MeshManagerAsyncClient, PeerUnitStream, PingRequest, SubscribePeerLocalServiceUnitsRequest,
 };
+use crate::identity::id_gen::SidValidator;
 use crate::kv::{ServiceRegistry, ServiceUnitIdentifier};
 use crate::mesh::proto_to_aidl::TryToAidl;
 use anyhow::{Context, bail};
 use futures::StreamExt;
 use log::{debug, info, warn};
 use sdv_authz::AuthzService;
-use sdv_comms_id::{ServiceFqin, names::PackageName, names::ServiceUnitName, names::UnitTypeName};
+use sdv_comms_id::{
+    ServiceIdentity, names::PackageName, names::ServiceUnitName, names::UnitTypeName,
+};
 use sdv_sd_mesh_api::sdv_sd_mesh::{
     AddServiceUnitEvent, RemoveByIdentityEvent, RemoveServiceUnitEvent,
     peer_local_service_units_event::Event,
@@ -49,6 +52,7 @@ impl PeerConnection {
         service_registry: Arc<ServiceRegistry>,
         authz_service: Arc<AuthzService>,
         tokio_runtime: Arc<tokio::runtime::Runtime>,
+        sid_validator: Arc<SidValidator>,
     ) -> anyhow::Result<Self> {
         let service_units_stream_reader = subscribe_peer_service_unit_updates(
             vm_name,
@@ -56,6 +60,7 @@ impl PeerConnection {
             authz_service,
             rpc_client.borrow(),
             tokio_runtime.borrow(),
+            sid_validator,
         )?;
         debug!("Subscribed for a stream of service unit events from remote VM: {vm_name}");
 
@@ -120,6 +125,7 @@ fn subscribe_peer_service_unit_updates(
     authz_service: Arc<AuthzService>,
     rpc_client: &dyn MeshManagerAsyncClient,
     tokio_runtime: &tokio::runtime::Runtime,
+    sid_validator: Arc<SidValidator>,
 ) -> anyhow::Result<tokio::task::JoinHandle<()>> {
     let service_units_stream = rpc_client
         .subscribe_peer_local_service_units(&SubscribePeerLocalServiceUnitsRequest {
@@ -134,6 +140,7 @@ fn subscribe_peer_service_unit_updates(
         service_registry,
         authz_service,
         vm_name.to_owned(),
+        sid_validator,
     ));
 
     Ok(join_handle)
@@ -144,6 +151,7 @@ async fn read_service_units_stream(
     service_registry: Arc<ServiceRegistry>,
     authz_service: Arc<AuthzService>,
     vm_name: String,
+    sid_validator: Arc<SidValidator>,
 ) {
     debug!("Started task for reading service units stream from VM {vm_name}");
     while let Some(result) = peer_unit_stream.next().await {
@@ -155,6 +163,7 @@ async fn read_service_units_stream(
                         &service_registry,
                         &authz_service,
                         vm_name.as_ref(),
+                        &sid_validator,
                     );
                 }
                 None => {
@@ -179,6 +188,7 @@ fn process_add_service_unit_event(
     service_registry: &ServiceRegistry,
     authz_service: &AuthzService,
     vm_name: &str,
+    sid_validator: &SidValidator,
 ) {
     let AddServiceUnitEvent { unit_definition, transport_metadata, .. } = event;
     let (Ok(definition), Ok(metadata)) =
@@ -188,15 +198,17 @@ fn process_add_service_unit_event(
         return;
     };
 
-    let subject_fqin = match ServiceFqin::try_from(definition.identity.name.clone()) {
-        Ok(fqin) => fqin,
+    let identity = match ServiceIdentity::try_from(definition.identity.clone()) {
+        Ok(id) => id,
         Err(err) => {
-            warn!(
-                "Failed to get valid subject FQIN from remote definition from VM {vm_name}: {err}"
-            );
+            warn!("Failed to convert identity from AIDL for VM {vm_name}: {err}");
             return;
         }
     };
+    if let Err(err) = sid_validator.validate(&identity) {
+        warn!("SID validation failed for {}: {err}", identity.fqin());
+        return;
+    }
 
     let object_package_name = match PackageName::from_str(&definition.unitType.sdvPackageName) {
         Ok(name) => name,
@@ -223,14 +235,16 @@ fn process_add_service_unit_event(
     };
 
     if !authz_service.is_authorized_for_unit_type(
-        &subject_fqin,
+        identity.fqin(),
         &object_package_name,
         &object_unit_type_name,
         &definition.appMetadata,
         &service_unit_name,
     ) {
         warn!(
-            "Authz violation: Subject FQIN {subject_fqin} from VM {vm_name} is not authorized for Service Unit {service_unit_name}"
+            "Authz violation: Subject FQIN {} from VM {vm_name} is not authorized for \
+            Service Unit {service_unit_name}",
+            identity.fqin()
         );
         return;
     }
@@ -245,10 +259,17 @@ fn process_service_unit_event(
     service_registry: &ServiceRegistry,
     authz_service: &AuthzService,
     vm_name: &str,
+    sid_validator: &SidValidator,
 ) {
     match peer_local_service_units_event {
         Event::AddServiceUnit(add_event) => {
-            process_add_service_unit_event(add_event, service_registry, authz_service, vm_name);
+            process_add_service_unit_event(
+                add_event,
+                service_registry,
+                authz_service,
+                vm_name,
+                sid_validator,
+            );
         }
 
         Event::RemoveServiceUnit(RemoveServiceUnitEvent { service_unit_identifier, .. }) => {
@@ -279,7 +300,10 @@ fn process_service_unit_event(
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
+    use crate::mesh::VvmConfig;
+    use sdv_sd_mesh_api::sdv_sd_mesh::AddServiceUnitEvent;
 
+    pub(crate) use crate::identity::id_gen::test_support::build_sid;
     use anyhow::anyhow;
     use futures::{Stream, task::Poll};
     use sdv_sd_mesh_api::sdv_sd_mesh::PeerLocalServiceUnitsEvent;
@@ -327,6 +351,7 @@ pub(crate) mod test_support {
     /// kinds.
     pub(crate) fn create_service_unit_events(
         vm_name: &str,
+        vvm_config: &VvmConfig,
     ) -> Vec<crate::Result<PeerLocalServiceUnitsEvent, grpcio::Error>> {
         use protobuf::MessageField;
         use sdv_sd_mesh_api::discovery::{
@@ -352,18 +377,6 @@ pub(crate) mod test_support {
         let mut unit_definition = Vec::new();
         let mut transport_metadata = Vec::new();
 
-        // Ensure our fake SIDs are unique
-        // We assume this function will only be called for instance2 and instance3 (the remote VMs
-        // in our tests).
-        // We could have used id_gen::SidGenerator for that, but that would require an extra
-        // function parameter, which is less convenient and leads to less readable test code.
-        let sid = if vm_name == VM_INSTANCE_2_NAME {
-            123
-        } else {
-            assert_eq!(vm_name, VM_INSTANCE_3_NAME);
-            124
-        };
-
         let mut identity = ServiceIdentityProto {
             name: Some(ServiceFqinProto {
                 sdv_vm_name: vm_name.to_string(),
@@ -373,7 +386,7 @@ pub(crate) mod test_support {
                 ..Default::default()
             })
             .into(),
-            sid,
+            sid: build_sid(vm_name, vvm_config, 0),
             public_key: Some(EcPublicKeyProto { key_value: vec![0; 32], ..Default::default() })
                 .into(),
             ..Default::default()
@@ -402,14 +415,7 @@ pub(crate) mod test_support {
         unit_definition.push(service_sud);
         transport_metadata.push(TransportMetadataProto::default());
 
-        // Ensure our fake SIDs are unique
-        // See previous comment on SIDs.
-        if vm_name == VM_INSTANCE_2_NAME {
-            identity.sid = 321;
-        } else {
-            assert_eq!(vm_name, VM_INSTANCE_3_NAME);
-            identity.sid = 322;
-        };
+        identity.sid = build_sid(vm_name, vvm_config, 1);
         let topic_sud = ServiceUnitDefinitionProto {
             identity: Some(identity).into(),
             service_unit_name: "publisher-unit-name".to_string(),
@@ -453,7 +459,8 @@ pub(crate) mod test_support {
     /// kinds.
     pub(crate) fn create_instance2_service_unit_events()
     -> Vec<crate::Result<PeerLocalServiceUnitsEvent, grpcio::Error>> {
-        create_service_unit_events(VM_INSTANCE_2_NAME)
+        let vvm_config = crate::mesh::manager::test_support::create_test_vvm_config().unwrap();
+        create_service_unit_events(VM_INSTANCE_2_NAME, &vvm_config)
     }
 
     /// Polls a condition until it returns true, with a timeout.
@@ -498,16 +505,77 @@ pub(crate) mod test_support {
     ) -> anyhow::Result<()> {
         wait_for_remote_service_units_registration(service_registry, VM_INSTANCE_2_NAME).await
     }
+
+    pub(crate) fn create_add_service_unit_event(vm_name: &str, sid: i64) -> AddServiceUnitEvent {
+        use protobuf::MessageField;
+        use sdv_sd_mesh_api::discovery::{
+            ServiceUnitDefinition as ServiceUnitDefinitionProto, UnitType as UnitTypeProto,
+        };
+        use sdv_sd_mesh_api::identity::{
+            ServiceFqin as ServiceFqinProto, ServiceIdentity as ServiceIdentityProto,
+            service_identity::EcPublicKey as EcPublicKeyProto,
+        };
+        use sdv_sd_mesh_api::metadata::{
+            ApplicationMetadata as ApplicationMetadataProto,
+            ServerUnitMetadata as ServerUnitMetadataProto,
+            TransportMetadata as TransportMetadataProto,
+            application_metadata::TypedMetadata as TypedMetadataProto,
+            application_metadata::typed_metadata::Metadata as MetadataProto,
+        };
+
+        let identity = ServiceIdentityProto {
+            name: MessageField::some(ServiceFqinProto {
+                sdv_vm_name: vm_name.to_string(),
+                sdv_package_name: "com.google.sdv".to_string(),
+                service_bundle_name: "WindowManager".to_string(),
+                service_instance_name: "default".to_string(),
+                ..Default::default()
+            }),
+            sid,
+            public_key: MessageField::some(EcPublicKeyProto {
+                key_value: vec![0; 32],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+
+        AddServiceUnitEvent {
+            unit_definition: MessageField::some(ServiceUnitDefinitionProto {
+                identity: MessageField::some(identity),
+                service_unit_name: "main".to_string(),
+                unit_type: MessageField::some(UnitTypeProto {
+                    sdv_package_name: "com.google.sdv".to_string(),
+                    type_name: "WindowManager".to_string(),
+                    ..Default::default()
+                }),
+                app_metadata: MessageField::some(ApplicationMetadataProto {
+                    typed_metadata: MessageField::some(TypedMetadataProto {
+                        metadata: Some(MetadataProto::ServerUnit(
+                            ServerUnitMetadataProto::default(),
+                        )),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+            transport_metadata: MessageField::some(TransportMetadataProto::default()),
+            ..Default::default()
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::test_support::create_add_service_unit_event;
     use super::test_support::{
-        FakePeerUnitStream, VM_INSTANCE_2_NAME, create_instance2_service_unit_events,
+        FakePeerUnitStream, VM_INSTANCE_2_NAME, build_sid, create_instance2_service_unit_events,
         wait_for_instance2_service_units_registration,
     };
     use super::*;
     use crate::mesh::async_client::{MockMeshManagerAsyncClient, PingResponse};
+    use crate::mesh::manager::test_support::create_test_authz_service;
+    use crate::mesh::manager::test_support::create_test_vvm_config;
     use grpcio::{Error as GrpcError, RpcStatus, RpcStatusCode};
 
     /// Tests that PeerConnection automatically subscribes to the stream of service unit updates
@@ -527,12 +595,15 @@ mod tests {
 
         let authz_service = crate::mesh::manager::test_support::create_test_authz_service();
 
+        let vvm_config = create_test_vvm_config().unwrap();
+        let sid_validator = Arc::new(SidValidator::create(&vvm_config).unwrap());
         let _peer_connection = PeerConnection::try_new(
             VM_INSTANCE_2_NAME,
             mock_client,
             service_registry.clone(),
             Arc::new(authz_service),
             tokio_runtime.clone(),
+            sid_validator,
         )?;
 
         tokio_runtime.block_on(async {
@@ -561,12 +632,15 @@ mod tests {
 
         let authz_service = crate::mesh::manager::test_support::create_test_authz_service();
 
+        let vvm_config = create_test_vvm_config().unwrap();
+        let sid_validator = Arc::new(SidValidator::create(&vvm_config).unwrap());
         let mut peer_connection = PeerConnection::try_new(
             VM_INSTANCE_2_NAME,
             mock_client,
             service_registry.clone(),
             Arc::new(authz_service),
             tokio_runtime.clone(),
+            sid_validator,
         )?;
 
         tokio_runtime.block_on(async move {
@@ -600,12 +674,15 @@ mod tests {
 
         let authz_service = crate::mesh::manager::test_support::create_test_authz_service();
 
+        let vvm_config = create_test_vvm_config().unwrap();
+        let sid_validator = Arc::new(SidValidator::create(&vvm_config).unwrap());
         let mut peer_connection = PeerConnection::try_new(
             VM_INSTANCE_2_NAME,
             mock_client,
             service_registry.clone(),
             Arc::new(authz_service),
             tokio_runtime.clone(),
+            sid_validator,
         )?;
 
         tokio_runtime.block_on(async move {
@@ -638,12 +715,15 @@ mod tests {
 
         let authz_service = crate::mesh::manager::test_support::create_test_authz_service();
 
+        let vvm_config = create_test_vvm_config().unwrap();
+        let sid_validator = Arc::new(SidValidator::create(&vvm_config).unwrap());
         let mut peer_connection = PeerConnection::try_new(
             VM_INSTANCE_2_NAME,
             mock_client,
             service_registry.clone(),
             Arc::new(authz_service),
             tokio_runtime.clone(),
+            sid_validator,
         )?;
 
         tokio_runtime.block_on(async move {
@@ -656,6 +736,31 @@ mod tests {
 
             assert_eq!(err.to_string(), format_ping_error(VM_INSTANCE_2_NAME));
         });
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_process_add_service_unit_event_invalid_sid_namespace() -> anyhow::Result<()> {
+        let service_registry = Arc::new(ServiceRegistry::default());
+        let vvm_config = create_test_vvm_config().unwrap();
+        let sid_validator = SidValidator::create(&vvm_config).unwrap();
+
+        let instance1_sid = build_sid("instance1", &vvm_config, 123);
+
+        // FQIN VM is instance2, but SID is for instance1
+        let event = create_add_service_unit_event("instance2", instance1_sid);
+
+        process_service_unit_event(
+            Event::AddServiceUnit(event),
+            &service_registry,
+            &create_test_authz_service(),
+            "instance2",
+            &sid_validator,
+        );
+
+        // Verify it was NOT added.
+        assert!(service_registry.find_identity_by_sid_v2(instance1_sid).is_none());
 
         Ok(())
     }
