@@ -15,9 +15,9 @@
 //! Metadata module containing structs and methods for building protobuf reflection metadata
 
 pub mod api;
+mod builder;
 mod error;
 mod field_type;
 mod map;
 mod message;
-mod repeated;
 mod simple;

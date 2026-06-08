@@ -462,7 +462,10 @@ impl<'lt> PublicationWriter<'lt> {
         }
         let publication_original_size = buffer.len() - header_max_size;
         if compute_length_size(publication_original_size) > header_max_size {
-            bail!("Given header max ({header_max_size}) is insufficient to hold length value for publication of size {}", buffer.len())
+            bail!(
+                "Given header max ({header_max_size}) is insufficient to hold length value for publication of size {}",
+                buffer.len()
+            )
         }
         let buffer_ptr = buffer.as_mut_ptr();
         let buffer_len = buffer.len();
@@ -650,7 +653,7 @@ mod tests {
 
         // End inner message
         writer.end_length_delimited_message().unwrap(); // L2
-                                                        // The current node correctly resets to the parent node after we end a length delimited field
+        // The current node correctly resets to the parent node after we end a length delimited field
         assert_eq!(writer.writer.curr_node_index, 1);
         let l2_end_pos = writer.total_bytes_written() as usize;
         assert_eq!(l2_end_pos, 4);
@@ -661,7 +664,7 @@ mod tests {
 
         // End outer message
         writer.end_length_delimited_message().unwrap(); // L1
-                                                        // The current node correctly resets to the parent node after we end a length delimited field
+        // The current node correctly resets to the parent node after we end a length delimited field
         assert_eq!(writer.writer.curr_node_index, 0);
         let l1_end_pos = writer.total_bytes_written() as usize;
         assert_eq!(l1_end_pos, 5);

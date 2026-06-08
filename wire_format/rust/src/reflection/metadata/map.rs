@@ -10,21 +10,9 @@
 // distributed under the License is distributed on an "AS IS" BASIS,
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
-// limitations under the License
+// limitations under the License.
 
-use protobuf::reflect::FieldDescriptor;
-use protobuf::reflect::MessageDescriptor;
-use protobuf::rt::WireType;
-
-use crate::reflection::codec::api::protobuf::ProtobufReader;
-use crate::reflection::message::api::protobuf::MapField;
-use crate::reflection::message::api::protobuf::MapFieldContainer;
-use crate::reflection::message::api::protobuf::SimpleField;
-use crate::reflection::message::api::protobuf::SingularField;
-use crate::reflection::metadata::error::MetadataBuildError;
 use crate::reflection::metadata::field_type::ProtobufSimpleType;
-use crate::reflection::metadata::message::FieldMetadata;
-use crate::reflection::metadata::message::MessageMetadata;
 use crate::reflection::metadata::message::SingularTypeMetadata;
 
 /// Metadata for a map entry type. A map field is wire-format equivalent to a repeated message
@@ -93,39 +81,8 @@ impl TryFrom<ProtobufSimpleType> for MapKeyType {
 }
 
 impl MapMetadata {
-    fn new(key_metadata: MapKeyType, value_metadata: SingularTypeMetadata) -> Self {
+    pub(crate) fn new(key_metadata: MapKeyType, value_metadata: SingularTypeMetadata) -> Self {
         Self { key_metadata, value_metadata }
-    }
-
-    pub(crate) fn build(
-        field_descriptor: &FieldDescriptor,
-        map_entry_descriptor: &MessageDescriptor,
-    ) -> Result<Self, MetadataBuildError> {
-        if !field_descriptor.is_map() {
-            return Err(MetadataBuildError::MapTypeExpected(field_descriptor.full_name()));
-        }
-        if map_entry_descriptor.fields().count() != 2 {
-            return Err(MetadataBuildError::InvalidMapEntryType(field_descriptor.full_name()));
-        }
-        let mut map_entry_metadata = MessageMetadata::build(map_entry_descriptor)?;
-        let key_metadata = map_entry_metadata.remove_field(&1).ok_or_else(|| {
-            MetadataBuildError::MissingMapKeyMetadata(field_descriptor.full_name())
-        })?;
-        let FieldMetadata::Singular(SingularTypeMetadata::Simple(key_simple_metadata)) =
-            key_metadata
-        else {
-            return Err(MetadataBuildError::InvalidMapEntryType(field_descriptor.full_name()));
-        };
-        let key_metadata = MapKeyType::try_from(key_simple_metadata.get_field_type())
-            .map_err(|_| MetadataBuildError::InvalidMapEntryType(field_descriptor.full_name()))?;
-
-        let value_metadata = map_entry_metadata.remove_field(&2).ok_or_else(|| {
-            MetadataBuildError::MissingMapValueMetadata(field_descriptor.full_name())
-        })?;
-        let FieldMetadata::Singular(value_metadata) = value_metadata else {
-            return Err(MetadataBuildError::InvalidMapEntryType(field_descriptor.full_name()));
-        };
-        Ok(Self::new(key_metadata, value_metadata))
     }
 
     /// Map key metadata
@@ -137,348 +94,50 @@ impl MapMetadata {
     pub fn get_value_metadata(&self) -> &SingularTypeMetadata {
         &self.value_metadata
     }
-
-    pub(crate) fn parse_from_reader(
-        &self,
-        reader: &mut ProtobufReader,
-        wire_type: WireType,
-    ) -> anyhow::Result<MapField> {
-        // Map entries are serialized as a virtual message with 2 fields
-        if wire_type != WireType::LengthDelimited {
-            anyhow::bail!("Unexpected wire type, expected length delimited wire type for map entry, found {wire_type:?}")
-        }
-        let length = reader.read_raw_varint32()?;
-        self.parse_map_entry_from_reader(reader, i64::from(length))
-    }
-
-    fn parse_map_entry_from_reader(
-        &self,
-        reader: &mut ProtobufReader,
-        length: i64,
-    ) -> anyhow::Result<MapField> {
-        let mut key_field: Option<SimpleField> = None;
-        let mut value_field: Option<SingularField> = None;
-
-        let initial_reader_position = reader.pos();
-        let mut read_bytes = 0;
-        while !reader.eof()? && read_bytes < length {
-            let Some(field_tag) = reader.read_raw_tag_or_eof()? else {
-                anyhow::bail!("Unexpected EOF")
-            };
-            let wire_type = WireType::new(field_tag & 0x7).ok_or_else(|| {
-                anyhow::anyhow!("Invalid wire type: {}. Field tag: {}", field_tag & 0x7, field_tag)
-            })?;
-            let field_number = field_tag >> 3;
-
-            if field_number == 1 {
-                // read the key field
-                let key: SimpleField = match self.key_metadata {
-                    MapKeyType::Int32 => SimpleField::Int32(reader.read_int32()?),
-                    MapKeyType::Int64 => SimpleField::Int64(reader.read_int64()?),
-                    MapKeyType::Uint32 => SimpleField::Uint32(reader.read_uint32()?),
-                    MapKeyType::Uint64 => SimpleField::Uint64(reader.read_uint64()?),
-                    MapKeyType::Sint32 => SimpleField::Sint32(reader.read_sint32()?),
-                    MapKeyType::Sint64 => SimpleField::Sint64(reader.read_sint64()?),
-                    MapKeyType::Fixed32 => SimpleField::Fixed32(reader.read_fixed32()?),
-                    MapKeyType::Fixed64 => SimpleField::Fixed64(reader.read_fixed64()?),
-                    MapKeyType::Sfixed32 => SimpleField::Sfixed32(reader.read_sfixed32()?),
-                    MapKeyType::Sfixed64 => SimpleField::Sfixed64(reader.read_sfixed64()?),
-                    MapKeyType::Bool => SimpleField::Bool(reader.read_bool()?),
-                    MapKeyType::String => SimpleField::String(reader.read_string()?),
-                };
-                if let Some(ref mut existing_key_field) = key_field {
-                    existing_key_field.merge(key)?;
-                } else {
-                    key_field = Some(key);
-                }
-            } else if field_number == 2 {
-                // read the value field
-                let value = self.value_metadata.parse_from_reader(reader, wire_type)?;
-                if let Some(ref mut existing_value_field) = value_field {
-                    existing_value_field.merge(value)?;
-                } else {
-                    value_field = Some(value);
-                }
-            } else {
-                reader.skip_field(wire_type)?;
-            }
-            read_bytes = (reader.pos() - initial_reader_position) as i64;
-        }
-
-        if read_bytes != length {
-            anyhow::bail!(
-                "Length mismatch: expected to read {length} bytes, but read {read_bytes} bytes",
-            )
-        }
-        build_map_field(key_field, value_field)
-    }
-}
-
-fn build_map_field(
-    key_field: Option<SimpleField>,
-    value_field: Option<SingularField>,
-) -> anyhow::Result<MapField> {
-    let Some(key_field) = key_field else { anyhow::bail!("Missing key for map entry") };
-    let Some(value) = value_field else { anyhow::bail!("Missing value for map entry") };
-    let map_field = match key_field {
-        SimpleField::Int32(key) => {
-            let mut map_field_container = MapFieldContainer::new();
-            map_field_container.insert(key, value)?;
-            MapField::Int32(map_field_container)
-        }
-        SimpleField::Int64(key) => {
-            let mut map_field_container = MapFieldContainer::new();
-            map_field_container.insert(key, value)?;
-            MapField::Int64(map_field_container)
-        }
-        SimpleField::Uint32(key) => {
-            let mut map_field_container = MapFieldContainer::new();
-            map_field_container.insert(key, value)?;
-            MapField::Uint32(map_field_container)
-        }
-        SimpleField::Uint64(key) => {
-            let mut map_field_container = MapFieldContainer::new();
-            map_field_container.insert(key, value)?;
-            MapField::Uint64(map_field_container)
-        }
-        SimpleField::Sint32(key) => {
-            let mut map_field_container = MapFieldContainer::new();
-            map_field_container.insert(key, value)?;
-            MapField::Sint32(map_field_container)
-        }
-        SimpleField::Sint64(key) => {
-            let mut map_field_container = MapFieldContainer::new();
-            map_field_container.insert(key, value)?;
-            MapField::Sint64(map_field_container)
-        }
-        SimpleField::Fixed32(key) => {
-            let mut map_field_container = MapFieldContainer::new();
-            map_field_container.insert(key, value)?;
-            MapField::Fixed32(map_field_container)
-        }
-        SimpleField::Fixed64(key) => {
-            let mut map_field_container = MapFieldContainer::new();
-            map_field_container.insert(key, value)?;
-            MapField::Fixed64(map_field_container)
-        }
-        SimpleField::Sfixed32(key) => {
-            let mut map_field_container = MapFieldContainer::new();
-            map_field_container.insert(key, value)?;
-            MapField::Sfixed32(map_field_container)
-        }
-        SimpleField::Sfixed64(key) => {
-            let mut map_field_container = MapFieldContainer::new();
-            map_field_container.insert(key, value)?;
-            MapField::Sfixed64(map_field_container)
-        }
-        SimpleField::Bool(key) => {
-            let mut map_field_container = MapFieldContainer::new();
-            map_field_container.insert(key, value)?;
-            MapField::Bool(map_field_container)
-        }
-        SimpleField::String(key) => {
-            let mut map_field_container = MapFieldContainer::new();
-            map_field_container.insert(key, value)?;
-            MapField::String(map_field_container)
-        }
-        _ => {
-            anyhow::bail!("Internal error")
-        }
-    };
-    Ok(map_field)
 }
 
 #[cfg(test)]
 mod tests {
-    use protobuf::reflect::FileDescriptor;
-    use std::collections::HashMap;
-
-    use crate::reflection::codec::api::protobuf::ProtobufReader;
-    use crate::reflection::message::api::protobuf::{MapField, SimpleField, SingularField};
-    use crate::reflection::metadata::message::SingularTypeMetadata;
-
-    use crate::reflection::metadata::{field_type::ProtobufSimpleType, simple::SimpleMetadata};
-
     use super::*;
 
-    fn mock_file_descriptor(file_name: &str, file_content: &str) -> FileDescriptor {
-        let temp_dir = tempfile::tempdir().unwrap();
-        let tempfile = temp_dir.path().join(file_name);
-        std::fs::write(&tempfile, file_content).unwrap();
-
-        let file_descriptor_protos = protobuf_parse::Parser::new()
-            .pure()
-            .include(&temp_dir)
-            .input(&tempfile)
-            .parse_and_typecheck()
-            .unwrap()
-            .file_descriptors;
-
-        FileDescriptor::new_dynamic(file_descriptor_protos[0].clone(), &[]).unwrap()
-    }
-
     #[test]
-    fn test_build_map_metadata_with_non_map_metadata_fails() {
-        let file_content = "syntax = 'proto3'; message TestProto { uint32 a = 1; }";
-        let file_descriptor = mock_file_descriptor("test.proto", file_content);
-        let message_descriptor = file_descriptor
-            .message_by_full_name(".TestProto")
-            .unwrap_or_else(|| panic!("Message descriptor must be created"));
-        let field_descriptor = message_descriptor
-            .field_by_name("a")
-            .unwrap_or_else(|| panic!("Field descriptor must be created"));
-
-        let map_entry_metadata = MapMetadata::build(&field_descriptor, &message_descriptor);
-
-        assert!(map_entry_metadata.is_err());
+    fn test_try_from_protobuf_simple_type_to_map_key_type_succeeds() {
+        assert_eq!(MapKeyType::try_from(ProtobufSimpleType::Int32).unwrap(), MapKeyType::Int32);
+        assert_eq!(MapKeyType::try_from(ProtobufSimpleType::Int64).unwrap(), MapKeyType::Int64);
+        assert_eq!(MapKeyType::try_from(ProtobufSimpleType::Uint32).unwrap(), MapKeyType::Uint32);
+        assert_eq!(MapKeyType::try_from(ProtobufSimpleType::Uint64).unwrap(), MapKeyType::Uint64);
+        assert_eq!(MapKeyType::try_from(ProtobufSimpleType::Sint32).unwrap(), MapKeyType::Sint32);
+        assert_eq!(MapKeyType::try_from(ProtobufSimpleType::Sint64).unwrap(), MapKeyType::Sint64);
+        assert_eq!(MapKeyType::try_from(ProtobufSimpleType::Fixed32).unwrap(), MapKeyType::Fixed32);
+        assert_eq!(MapKeyType::try_from(ProtobufSimpleType::Fixed64).unwrap(), MapKeyType::Fixed64);
         assert_eq!(
-            map_entry_metadata.unwrap_err(),
-            MetadataBuildError::MapTypeExpected(field_descriptor.full_name())
-        )
+            MapKeyType::try_from(ProtobufSimpleType::Sfixed32).unwrap(),
+            MapKeyType::Sfixed32
+        );
+        assert_eq!(
+            MapKeyType::try_from(ProtobufSimpleType::Sfixed64).unwrap(),
+            MapKeyType::Sfixed64
+        );
+        assert_eq!(MapKeyType::try_from(ProtobufSimpleType::Bool).unwrap(), MapKeyType::Bool);
+        assert_eq!(MapKeyType::try_from(ProtobufSimpleType::String).unwrap(), MapKeyType::String);
     }
 
     #[test]
-    fn test_build_map_metadata_for_supported_keys_succeeds() {
-        let map_key_types = HashMap::from([
-            ("int32", MapKeyType::Int32),
-            ("int64", MapKeyType::Int64),
-            ("uint32", MapKeyType::Uint32),
-            ("uint64", MapKeyType::Uint64),
-            ("sint32", MapKeyType::Sint32),
-            ("sint64", MapKeyType::Sint64),
-            ("fixed32", MapKeyType::Fixed32),
-            ("fixed64", MapKeyType::Fixed64),
-            ("sfixed32", MapKeyType::Sfixed32),
-            ("sfixed64", MapKeyType::Sfixed64),
-            ("bool", MapKeyType::Bool),
-            ("string", MapKeyType::String),
-        ]);
-
-        let file_name_template = |type_name: &str| format!("test_{type_name}.proto");
-        let file_content_template = |type_name: &str| {
-            format!("syntax = 'proto3'; message TestProto {{ map<{type_name}, string> a = 1; }}")
-        };
-
-        for (type_name, type_value) in map_key_types {
-            let file_descriptor = mock_file_descriptor(
-                &file_name_template(type_name),
-                &file_content_template(type_name),
-            );
-            let message_descriptor = file_descriptor
-                .message_by_full_name(".TestProto")
-                .unwrap_or_else(|| panic!("Message descriptor must be created, type: {type_name}"));
-            let field_descriptor = message_descriptor
-                .field_by_name("a")
-                .unwrap_or_else(|| panic!("Field descriptor must be created, type: {type_name}"));
-
-            let map_entry_descriptors: Vec<MessageDescriptor> =
-                message_descriptor.nested_messages().filter(|m| m.is_map_entry()).take(1).collect();
-            let map_entry_descriptor =
-                map_entry_descriptors.first().expect("Map Entry descriptor must be created");
-
-            let map_metadata = MapMetadata::build(&field_descriptor, map_entry_descriptor)
-                .unwrap_or_else(|_| panic!("Map Metadata should be created, type: {type_name}"));
-
-            assert_eq!(map_metadata.get_key_metadata(), type_value);
-            assert_eq!(
-                map_metadata.get_value_metadata(),
-                &SingularTypeMetadata::Simple(SimpleMetadata::new(ProtobufSimpleType::String))
-            );
-        }
-    }
-
-    #[test]
-    fn test_parse_map_entry_from_reader_succeeds() {
-        let key_metadata = MapKeyType::Int32;
-        let value_metadata =
-            SingularTypeMetadata::Simple(SimpleMetadata::new(ProtobufSimpleType::String));
-        let map_metadata = MapMetadata::new(key_metadata, value_metadata);
-
-        // Key: 10, Value: "foo"
-        // Field 1 (Key): 0x08 (Varint), 0x0A (10)
-        // Field 2 (Value): 0x12 (LengthDelimited), 0x03 (Length), "foo"
-        let bytes = vec![0x08, 0x0A, 0x12, 0x03, 0x66, 0x6f, 0x6f];
-        let length = bytes.len() as i64;
-        let mut reader = ProtobufReader::new(&bytes);
-
-        let result = map_metadata.parse_map_entry_from_reader(&mut reader, length);
-        assert!(result.is_ok());
-
-        let map_field = result.unwrap();
-        if let MapField::Int32(container) = map_field {
-            assert_eq!(container.len(), 1);
-            let value = container.get(&10).expect("Key 10 should exist");
-            if let SingularField::Simple(SimpleField::String(s)) = value {
-                assert_eq!(s, "foo");
-            } else {
-                panic!("Expected String value");
-            }
-        } else {
-            panic!("Expected MapField::Int32");
-        }
-    }
-
-    #[test]
-    fn test_parse_map_entry_missing_key_fails() {
-        let key_metadata = MapKeyType::Int32;
-        let value_metadata =
-            SingularTypeMetadata::Simple(SimpleMetadata::new(ProtobufSimpleType::String));
-        let map_metadata = MapMetadata::new(key_metadata, value_metadata);
-
-        // Value: "foo" only
-        let bytes = vec![0x12, 0x03, 0x66, 0x6f, 0x6f];
-        let length = bytes.len() as i64;
-        let mut reader = ProtobufReader::new(&bytes);
-
-        let result = map_metadata.parse_map_entry_from_reader(&mut reader, length);
-        assert!(result.is_err());
-        assert_eq!(result.unwrap_err().to_string(), "Missing key for map entry");
-    }
-
-    #[test]
-    fn test_parse_map_entry_missing_value_fails() {
-        let key_metadata = MapKeyType::Int32;
-        let value_metadata =
-            SingularTypeMetadata::Simple(SimpleMetadata::new(ProtobufSimpleType::String));
-        let map_metadata = MapMetadata::new(key_metadata, value_metadata);
-
-        // Key: 10 only
-        let bytes = vec![0x08, 0x0A];
-        let length = bytes.len() as i64;
-        let mut reader = ProtobufReader::new(&bytes);
-
-        let result = map_metadata.parse_map_entry_from_reader(&mut reader, length);
-        assert!(result.is_err());
-        assert_eq!(result.unwrap_err().to_string(), "Missing value for map entry");
-    }
-
-    #[test]
-    fn test_parse_map_entry_with_unknown_field_succeeds() {
-        let key_metadata = MapKeyType::Int32;
-        let value_metadata =
-            SingularTypeMetadata::Simple(SimpleMetadata::new(ProtobufSimpleType::String));
-        let map_metadata = MapMetadata::new(key_metadata, value_metadata);
-
-        // Key: 10
-        // Unknown Field 3: Varint 5
-        // Value: "foo"
-        let bytes = vec![
-            0x08, 0x0A, // Key 10
-            0x18, 0x05, // Field 3, value 5
-            0x12, 0x03, 0x66, 0x6f, 0x6f, // Value "foo"
+    fn test_try_from_protobuf_simple_type_to_map_key_type_fails() {
+        let unsupported_types = vec![
+            ProtobufSimpleType::Double,
+            ProtobufSimpleType::Float,
+            ProtobufSimpleType::Bytes,
+            ProtobufSimpleType::Enum,
         ];
-        let length = bytes.len() as i64;
-        let mut reader = ProtobufReader::new(&bytes);
 
-        let result = map_metadata.parse_map_entry_from_reader(&mut reader, length);
-        assert!(result.is_ok());
-
-        let map_field = result.unwrap();
-        if let MapField::Int32(container) = map_field {
-            assert_eq!(container.len(), 1);
-            assert!(container.get(&10).is_some());
-        } else {
-            panic!("Expected MapField::Int32");
+        for unsupported_type in unsupported_types {
+            let result = MapKeyType::try_from(unsupported_type);
+            assert!(result.is_err());
+            assert_eq!(
+                result.unwrap_err().to_string(),
+                format!("Unsupported type for map key: {:?}", unsupported_type)
+            );
         }
     }
 }
