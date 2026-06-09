@@ -16,25 +16,44 @@ use super::*;
 
 use crate::core::publisher_internal::PublisherInternal;
 use crate::ffi::ffi_types;
+use log::LevelFilter;
 use sdv_comms_common::callback::sdk::CallbackWrapper;
 use sdv_comms_ctx::ContextImpl;
 use sdv_comms_id::names::ServiceUnitName;
 use sdv_comms_id::{ServiceFqin, UnitIdentifier};
+use sdv_comms_sd::UnitRegistrationArgs;
 use sdv_comms_sd::discovery::UnitType;
 use sdv_comms_sd::metadata::PublisherUnitMetadata;
-use sdv_comms_sd::UnitRegistrationArgs;
 use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
 use std::option::Option;
 use std::str::FromStr;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
-use std::sync::Arc;
+use std::sync::{Arc, Once};
 use std::thread;
 use std::time;
 
 const MESSAGE_SIZE: u32 = 32;
 const MESSAGE_COUNT: u32 = 16;
+
+const LOG_TAG: &str = "DataTunnelClientTests";
+
+fn setup_once() {
+    static SETUP_ONCE: Once = Once::new();
+
+    SETUP_ONCE.call_once(|| {
+        assert!(
+            logger::init(
+                logger::Config::default()
+                    .with_tag_on_device(LOG_TAG)
+                    .with_max_level(LevelFilter::Debug)
+            ),
+            "Logger initialization failed!"
+        );
+        binder::ProcessState::start_thread_pool();
+    });
+}
 
 fn make_test_unit_type(unit_type_name: &str) -> UnitType {
     UnitType::builder()
@@ -256,6 +275,52 @@ async fn regular_subscriber_test() {
     // Subscriber sees the last message written even though publisher is gone.
     assert_eq!(subscriber_flm.available_to_read().unwrap(), 1_usize);
     assert_eq!(subscriber_flm.read(&mut sub_buff, 1_usize).unwrap(), 1);
+}
+
+#[tokio::test]
+async fn regular_subscriber_read_buffer_too_small_for_requested_returns_error() {
+    let pub_buff = [0x11_i8; MESSAGE_SIZE as usize];
+    // Buffer only large enough for 1 message (MESSAGE_SIZE)
+    let mut sub_buff = [0x00_i8; MESSAGE_SIZE as usize];
+
+    let fqin =
+        ServiceFqin::from_str("vm-name:com.google.testpkg.InternalCommsDtTest/read-buffer-check")
+            .expect("ServiceFqin should not be malformed");
+
+    let ctx = sdv_comms_ctx::initialise(fqin).expect("Context initialisation failed");
+    // Get static-lifetime ref required by register_publisher.
+    let ctx_ref = Box::leak(Box::new(ctx));
+
+    // Create and register sample publisher
+    let unit_type = make_test_unit_type("DataTunnelReadBufferCheckUnitType");
+    let unit_name = "data-tunnel-read-buffer-check-publication";
+    let mut publisher = register_test_publisher(ctx_ref, unit_name, unit_type)
+        .await
+        .expect("Failed to create publication");
+
+    // Write 1 message
+    assert!(publisher.write_messages(&pub_buff, 1).unwrap());
+
+    let unit_identifier =
+        UnitIdentifier::new(ctx_ref.get_identity().clone(), unit_name.to_string());
+
+    let mut subscriber = core::subscriber_internal::RegularSubscriber::subscribe_to_publication(
+        ctx_ref,
+        &unit_identifier,
+        ffi_types::ASDV_SubscriptionFlags_FetchLastMessage,
+    )
+    .await
+    .expect("Unable to subscribe");
+
+    // 1 message is available to read
+    assert_eq!(subscriber.available_to_read().unwrap(), 1);
+
+    // Try to read 2 messages (requiring 64 bytes) into a 32-byte buffer.
+    // This should fail because the buffer is too small for the requested count,
+    // even though it is large enough for the available count (1).
+    let res = subscriber.read(&mut sub_buff, 2);
+    assert!(res.is_err());
+    assert_eq!(res.unwrap_err().status_code(), SdvStatusCode::InvalidArgument);
 }
 
 #[tokio::test]
@@ -822,18 +887,22 @@ async fn history_reader_overflow_test() {
     }
 
     // Write COUNT+1 messages to the publication to trigger overflow
-    assert!(publisher
-        .write_messages_quiet(
-            &pub_buff[0..(MESSAGE_COUNT / 2 * MESSAGE_SIZE) as usize],
-            MESSAGE_COUNT / 2
-        )
-        .unwrap());
-    assert!(publisher
-        .write_messages(
-            &pub_buff[(MESSAGE_COUNT / 2 * MESSAGE_SIZE) as usize..],
-            MESSAGE_COUNT / 2 + 1
-        )
-        .unwrap());
+    assert!(
+        publisher
+            .write_messages_quiet(
+                &pub_buff[0..(MESSAGE_COUNT / 2 * MESSAGE_SIZE) as usize],
+                MESSAGE_COUNT / 2
+            )
+            .unwrap()
+    );
+    assert!(
+        publisher
+            .write_messages(
+                &pub_buff[(MESSAGE_COUNT / 2 * MESSAGE_SIZE) as usize..],
+                MESSAGE_COUNT / 2 + 1
+            )
+            .unwrap()
+    );
 
     // wait until the new messages fall into the history buffer
     for it in 0..=10 {
@@ -1077,4 +1146,152 @@ async fn multipub_test() {
     thread::sleep(time::Duration::from_millis(1000));
 
     assert!(!notification_received.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn multiplexer_invalid_topic_name_rejection_test() {
+    setup_once();
+
+    use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::{
+        AccessControl::AccessControl as AccessControlAidl,
+    };
+    use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::metadata::{
+        ApplicationMetadata::ApplicationMetadata as ApplicationMetadataAidl,
+        ApplicationMetadata::TypedMetadata::TypedMetadata as TypedMetadataAidl,
+        PublisherUnitMetadata::PublisherUnitMetadata as PublisherUnitMetadataAidl,
+    };
+    use sdv_fmq_rust::FmqWrapperRust;
+
+    let fqin = ServiceFqin::from_str(
+        "vm-name:com.google.testpkg.InternalCommsDtTest/multipub-invalid-topic",
+    )
+    .expect("ServiceFqin should not be malformed");
+
+    let ctx = sdv_comms_ctx::initialise(fqin).expect("Context initialisation failed");
+    // Get static-lifetime ref required by register_publisher.
+    let ctx_ref = Box::leak(Box::new(ctx));
+
+    let unit_type = make_test_unit_type("InvalidTopicMultipubTestUnitType");
+
+    // 1. Register Publisher A (valid, size 32)
+    let unit_name_a = "data-tunnel-multipub-test-publication-a";
+    let mut _publisher_a = register_publisher(ctx_ref, unit_name_a, unit_type.clone(), 32, 16)
+        .await
+        .expect("Failed to create publication A");
+
+    // 2. Subscribe Multipub to this unit type
+    let multipub_subscriber =
+        core::subscriber_internal::SubscriberInternal::subscribe_to_unit_type(
+            ctx_ref, &unit_type, 0,
+        )
+        .await
+        .expect("Unable to subscribe to unit type");
+
+    // Ensure the multipub subscriber had enough time to init
+    thread::sleep(time::Duration::from_millis(300));
+
+    // Starts with 1 publication (Publisher A)
+    assert_eq!(multipub_subscriber.get_multiplexer().get_publication_count(), 1);
+
+    // Build publisher metadata manually with an invalid topic name and larger message size
+    let malicious_pub_metadata = PublisherUnitMetadataAidl {
+        version: 1,
+        message_size: 10000, // Much larger than MESSAGE_SIZE (32)
+        message_count: 10,
+        topic_name: "INVALID_TOPIC_NAME_123!".to_string(), // Uppercase and "!" invalidates
+    };
+
+    let typed_metadata = TypedMetadataAidl::PublisherUnit(malicious_pub_metadata);
+    let app_metadata =
+        ApplicationMetadataAidl { typedMetadata: typed_metadata, valueHolder: Vec::new() };
+
+    let sr_agent = ctx_ref.get_agents().get_sr_binder();
+    let dt_binder = ctx_ref.get_agents().get_dt_binder();
+
+    // Register directly via the binder interface, bypassing client-side validation
+    let token = sr_agent
+        .registerServiceUnit(
+            "malicious-publisher-unit",
+            &unit_type.clone().into(),
+            &AccessControlAidl::default(),
+            &app_metadata,
+        )
+        .expect("Failed to register malicious service unit via binder");
+
+    // Also register the publication in the Data Tunnel Agent
+    let fmq_size = 10000 * 10;
+    let fmq = FmqWrapperRust::new(fmq_size);
+    let mut publication_descriptor = google_sdv_data_tunnel::aidl::google::sdv::data_tunnel::PublicationDescriptor::PublicationDescriptor::default();
+    dt_binder
+        .RegisterPublication(&token, &fmq.dupe_desc(), &mut publication_descriptor)
+        .expect("Failed to register publication in DT");
+
+    // Give multiplexer listener some time to receive the registration event
+    thread::sleep(time::Duration::from_millis(300));
+
+    // Verify that the multiplexer rejected the malicious publisher (publication count remains 1)
+    assert_eq!(multipub_subscriber.get_multiplexer().get_publication_count(), 1);
+
+    // Clean up
+    dt_binder.DestroyPublication(publication_descriptor.publication_id).unwrap();
+    sr_agent.unregisterServiceUnit("malicious-publisher-unit").unwrap();
+}
+
+#[tokio::test]
+async fn multiplexer_mismatched_message_size_rejection_test() {
+    setup_once();
+
+    let fqin =
+        ServiceFqin::from_str("vm-name:com.google.testpkg.InternalCommsDtTest/multipub-mismatch")
+            .expect("ServiceFqin should not be malformed");
+
+    let ctx = sdv_comms_ctx::initialise(fqin).expect("Context initialisation failed");
+    // Get static-lifetime ref required by register_publisher.
+    let ctx_ref = Box::leak(Box::new(ctx));
+
+    let unit_type = make_test_unit_type("MismatchedMessageSizeMultipubTestUnitType");
+
+    // 1. Register Publisher A (valid, size 32)
+    let unit_name_a = "data-tunnel-multipub-test-publication-a";
+    let mut _publisher_a = register_publisher(ctx_ref, unit_name_a, unit_type.clone(), 32, 16)
+        .await
+        .expect("Failed to create publication A");
+
+    // 2. Subscribe Multipub to this unit type
+    let multipub_subscriber =
+        core::subscriber_internal::SubscriberInternal::subscribe_to_unit_type(
+            ctx_ref, &unit_type, 0,
+        )
+        .await
+        .expect("Unable to subscribe");
+
+    // Ensure the multipub subscriber had enough time to init
+    thread::sleep(time::Duration::from_millis(300));
+
+    // Assert 1 publication is currently connected
+    assert_eq!(multipub_subscriber.get_multiplexer().get_publication_count(), 1);
+
+    // 3. Register Publisher B (valid topic name, but size 64 > 32)
+    let unit_name_b = "data-tunnel-multipub-test-publication-b";
+    let mut _publisher_b = register_publisher(ctx_ref, unit_name_b, unit_type.clone(), 64, 16)
+        .await
+        .expect("Failed to create publication B");
+
+    // Give multiplexer listener some time to receive/process the event
+    thread::sleep(time::Duration::from_millis(300));
+
+    // Assert that the multiplexer rejected Publisher B (publication count remains 1)
+    assert_eq!(multipub_subscriber.get_multiplexer().get_publication_count(), 1);
+
+    // 4. Register Publisher C (valid topic name, but size 16 < 32)
+    let unit_name_c = "data-tunnel-multipub-test-publication-c";
+    let mut _publisher_c = register_publisher(ctx_ref, unit_name_c, unit_type.clone(), 16, 16)
+        .await
+        .expect("Failed to create publication C");
+
+    // Give multiplexer listener some time to receive/process the event
+    thread::sleep(time::Duration::from_millis(300));
+
+    // Assert that the multiplexer rejected publisher C (publication count remains 1)
+    assert_eq!(multipub_subscriber.get_multiplexer().get_publication_count(), 1);
 }

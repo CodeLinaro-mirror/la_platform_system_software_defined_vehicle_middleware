@@ -21,8 +21,8 @@ use log::error;
 
 use sdv_comms_common::callback::ffi::Callback;
 use sdv_comms_ctx::ContextImpl;
-use sdv_comms_id::names::TopicName;
 use sdv_comms_id::UnitIdentifier;
+use sdv_comms_id::names::TopicName;
 use sdv_comms_sd::discovery::{ServiceUnitDefinition, UnitType};
 use sdv_comms_sd::manager as sd_manager;
 use sdv_comms_sd::metadata::{PublisherUnitMetadata, UnitMetadata};
@@ -288,20 +288,22 @@ impl IServiceUnitChangeListener for PublisherListener {
         // TODO (b/476033721)
         // Handle publishers with different message sizes. For now, we will reject
         // Subscriptions to publishers with different message sizes.
-        if let Ok(unit_metadata) = UnitMetadata::try_from(unit_definition.appMetadata.clone()) {
-            if let Some(pub_metadata) = unit_metadata.get_publisher_metadata() {
-                if pub_metadata.get_message_size()
-                    > self.multiplexer_impl.lock().unwrap().message_size
-                {
-                    error!(
-                        "Error adding publisher {:?} with different messages than multiplexer: {} != {}",
-                        unit_id,
-                        pub_metadata.get_message_size(),
-                        self.multiplexer_impl.lock().unwrap().message_size
-                    );
-                    return Ok(());
-                }
-            }
+        let Some(pub_metadata) = UnitMetadata::try_from(unit_definition.appMetadata.clone())
+            .ok()
+            .and_then(|umd| umd.get_publisher_metadata())
+        else {
+            error!("Publisher {:?} is missing unit or publisher metadata!", unit_id);
+            return Ok(());
+        };
+        let multiplexer_message_size = self.multiplexer_impl.lock().unwrap().message_size;
+        if pub_metadata.get_message_size() != multiplexer_message_size {
+            error!(
+                "Error adding publisher {:?}: Different message size than multiplexer: {} != {}",
+                unit_id,
+                pub_metadata.get_message_size(),
+                multiplexer_message_size
+            );
+            return Ok(());
         }
 
         // Spawn an async task to set up the subscription so that we don't tie up the binder
@@ -529,6 +531,18 @@ impl MultiplexerImpl {
             return Err(SdvStatus::with_message(
                 SdvStatusCode::AlreadyExists,
                 format!("Duplicate registration event for {:?}", unit_id),
+            ));
+        }
+
+        if subscriber.get_message_size() != self.message_size {
+            return Err(SdvStatus::with_message(
+                SdvStatusCode::InvalidArgument,
+                format!(
+                    "New subscriber {:?} message size ({}) does not match existing message size ({})",
+                    unit_id,
+                    subscriber.get_message_size(),
+                    self.message_size,
+                ),
             ));
         }
 

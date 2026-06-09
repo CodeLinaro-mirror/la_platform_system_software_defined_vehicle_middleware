@@ -14,16 +14,20 @@
 
 use std::collections::HashMap;
 
+use protobuf::MessageFull;
 use protobuf::rt::WireType;
 use protobuf::well_known_types::any::Any;
-use protobuf::MessageFull;
 
 use crate::reflection::codec::api::protobuf::IProtobufWriter;
+use crate::reflection::codec::api::protobuf::ProtobufReader;
 use crate::reflection::codec::api::protobuf::RpcWriter as ProtobufWriter;
 use crate::reflection::message::error::MergeError;
 use crate::reflection::message::map::MapField;
 use crate::reflection::message::repeated::RepeatedField;
 use crate::reflection::message::simple::SimpleField;
+use crate::reflection::metadata::api::protobuf::FieldMetadata;
+use crate::reflection::metadata::api::protobuf::MessageMetadata;
+use crate::reflection::metadata::api::protobuf::SingularTypeMetadata;
 
 /// A struct that can be used to represent a Protobuf message in-memory
 #[derive(Debug, Clone, PartialEq)]
@@ -52,6 +56,11 @@ impl DynamicMessage {
         Self { full_name: Any::descriptor().full_name().to_owned(), fields }
     }
 
+    /// Create a default instance of the message
+    pub fn create_default_instance(message_metadata: &MessageMetadata) -> Self {
+        DynamicMessage::new(message_metadata.get_message_full_name().to_owned())
+    }
+
     fn merge_field(
         &mut self,
         field_number: u32,
@@ -75,14 +84,14 @@ impl DynamicMessage {
     ) -> Result<(), MergeError> {
         if self.get_full_name().ne(other_dynamic_message.get_full_name()) {
             return Err(MergeError {
-                    message_name: self.get_full_name().to_owned(),
-                    field_number: 0,
-                    source: anyhow::anyhow!(
-                        "Attempting to merge messages with different names: Self is {:?}, other is {:?}",
-                        self.get_full_name(),
-                        other_dynamic_message.get_full_name()
-                    ),
-                });
+                message_name: self.get_full_name().to_owned(),
+                field_number: 0,
+                source: anyhow::anyhow!(
+                    "Attempting to merge messages with different names: Self is {:?}, other is {:?}",
+                    self.get_full_name(),
+                    other_dynamic_message.get_full_name()
+                ),
+            });
         }
         for (field_number, other_message_field) in other_dynamic_message.fields {
             self.merge_field(field_number, other_message_field)?;
@@ -141,6 +150,75 @@ impl DynamicMessage {
         }
         Ok(())
     }
+
+    /* Parsing */
+    /// Parse a `DynamicMessage` from bytes
+    pub fn parse_from_bytes(
+        message_metadata: &MessageMetadata,
+        bytes: &[u8],
+    ) -> anyhow::Result<Self> {
+        let mut reader = ProtobufReader::new(bytes);
+        Self::parse_message_from_reader(message_metadata, &mut reader, -1)
+    }
+
+    /// Parse a `DynamicMessage` from bytes prefixed with the message's serialized length
+    pub fn parse_from_bytes_length_delimited(
+        message_metadata: &MessageMetadata,
+        bytes: &[u8],
+    ) -> anyhow::Result<Self> {
+        let mut reader = ProtobufReader::new(bytes);
+        let length = reader.read_raw_varint32()?;
+        reader.push_limit(u64::from(length))?;
+        Self::parse_message_from_reader(message_metadata, &mut reader, -1)
+    }
+
+    pub(crate) fn parse_message_field_from_reader(
+        message_metadata: &MessageMetadata,
+        reader: &mut ProtobufReader,
+        wire_type: WireType,
+    ) -> anyhow::Result<Self> {
+        if wire_type != WireType::LengthDelimited {
+            anyhow::bail!(
+                "Unexpected wire type, expected length delimited wire type for message, found {wire_type:?}"
+            )
+        }
+        let length = reader.read_raw_varint32()?;
+        Self::parse_message_from_reader(message_metadata, reader, i64::from(length))
+    }
+
+    pub(crate) fn parse_message_from_reader(
+        message_metadata: &MessageMetadata,
+        reader: &mut ProtobufReader,
+        length: i64,
+    ) -> anyhow::Result<Self> {
+        let mut message = DynamicMessage::new(message_metadata.get_message_full_name().to_owned());
+        let initial_reader_position = reader.pos();
+        let mut read_bytes = 0;
+        while !reader.eof()? && (length == -1 || read_bytes < length) {
+            let Some(field_tag) = reader.read_raw_tag_or_eof()? else {
+                anyhow::bail!("Unexpected EOF")
+            };
+            let wire_type = WireType::new(field_tag & 0x7).ok_or_else(|| {
+                anyhow::anyhow!("Invalid wire type: {}. Field tag: {}", field_tag & 0x7, field_tag)
+            })?;
+            let field_number = field_tag >> 3;
+
+            if let Some(field_metadata) = message_metadata.get_field_metadata(&field_number) {
+                let message_field =
+                    DynamicMessageField::parse_from_reader(field_metadata, reader, wire_type)?;
+                message.add_field(field_number, message_field)?;
+            } else {
+                reader.skip_field(wire_type)?;
+            }
+            read_bytes = (reader.pos() - initial_reader_position) as i64;
+        }
+        if length != -1 && read_bytes != length {
+            anyhow::bail!(
+                "Length mismatch: expected to read {length} bytes, but read {read_bytes} bytes",
+            )
+        }
+        Ok(message)
+    }
 }
 
 /// Message field value
@@ -196,7 +274,11 @@ impl SingularField {
                 .merge(*other_dynamic_message)
                 .map_err(|source| anyhow::anyhow!("{}", source)),
             (self_singular_field, other_singular_field) => {
-                anyhow::bail!("Attempting to merge singular fields of different types: Self is {:?}, other is {:?}", self_singular_field.get_type_string(), other_singular_field.get_type_string())
+                anyhow::bail!(
+                    "Attempting to merge singular fields of different types: Self is {:?}, other is {:?}",
+                    self_singular_field.get_type_string(),
+                    other_singular_field.get_type_string()
+                )
             }
         }
     }
@@ -211,6 +293,25 @@ impl SingularField {
                 simple_field.write_simple_field(field_number, writer)
             }
             SingularField::Message(message) => message.write_message_field(field_number, writer),
+        }
+    }
+
+    pub(crate) fn parse_from_reader(
+        singular_type_metadata: &SingularTypeMetadata,
+        reader: &mut ProtobufReader,
+        wire_type: WireType,
+    ) -> anyhow::Result<SingularField> {
+        match singular_type_metadata {
+            SingularTypeMetadata::Simple(simple_metadata) => Ok(SingularField::Simple(
+                SimpleField::parse_from_reader(simple_metadata, reader, wire_type)?,
+            )),
+            SingularTypeMetadata::Message(message_metadata) => Ok(SingularField::Message(
+                Box::new(DynamicMessage::parse_message_field_from_reader(
+                    message_metadata,
+                    reader,
+                    wire_type,
+                )?),
+            )),
         }
     }
 }
@@ -284,13 +385,50 @@ impl DynamicMessageField {
             DynamicMessageField::Map(map_field) => map_field.write_map_field(field_number, writer),
         }
     }
+
+    fn parse_from_reader(
+        field_metadata: &FieldMetadata,
+        reader: &mut ProtobufReader,
+        wire_type: WireType,
+    ) -> anyhow::Result<DynamicMessageField> {
+        match field_metadata {
+            FieldMetadata::Singular(singular_metadata) => Ok(DynamicMessageField::Singular(
+                SingularField::parse_from_reader(singular_metadata, reader, wire_type)?,
+            )),
+            FieldMetadata::Repeated(singular_metadata) => Ok(DynamicMessageField::Repeated(
+                RepeatedField::parse_from_reader(singular_metadata, reader, wire_type)?,
+            )),
+            FieldMetadata::Map(map_metadata) => Ok(DynamicMessageField::Map(
+                MapField::parse_from_reader(map_metadata, reader, wire_type)?,
+            )),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use protobuf::reflect::{FileDescriptor, RuntimeType};
+
     use crate::reflection::message::repeated::SimpleRepeatedField;
+    use crate::reflection::metadata::api::protobuf::MessageMetadataBuilder;
 
     use super::*;
+
+    fn mock_file_descriptor(file_name: &str, file_content: &str) -> FileDescriptor {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let tempfile = temp_dir.path().join(file_name);
+        std::fs::write(&tempfile, file_content).unwrap();
+
+        let file_descriptor_protos = protobuf_parse::Parser::new()
+            .pure()
+            .include(&temp_dir)
+            .input(&tempfile)
+            .parse_and_typecheck()
+            .unwrap()
+            .file_descriptors;
+
+        FileDescriptor::new_dynamic(file_descriptor_protos[0].clone(), &[]).unwrap()
+    }
 
     #[test]
     fn test_dynamic_message_new() {
@@ -398,37 +536,45 @@ mod tests {
     #[test]
     fn test_merge_message_field_succeeds() {
         let mut message_field_one = DynamicMessage::new("test_submessage".to_owned());
-        assert!(message_field_one
-            .add_field(
-                1,
-                DynamicMessageField::Singular(SingularField::Simple(SimpleField::Bool(true)))
-            )
-            .is_ok());
-        assert!(message_field_one
-            .add_field(
-                2,
-                DynamicMessageField::Repeated(RepeatedField::Simple(SimpleRepeatedField::Float(
-                    vec![1.0, 2.0, 3.0,]
-                ))),
-            )
-            .is_ok());
+        assert!(
+            message_field_one
+                .add_field(
+                    1,
+                    DynamicMessageField::Singular(SingularField::Simple(SimpleField::Bool(true)))
+                )
+                .is_ok()
+        );
+        assert!(
+            message_field_one
+                .add_field(
+                    2,
+                    DynamicMessageField::Repeated(RepeatedField::Simple(
+                        SimpleRepeatedField::Float(vec![1.0, 2.0, 3.0,])
+                    )),
+                )
+                .is_ok()
+        );
         assert_eq!(message_field_one.num_fields(), 2);
 
         let mut message_field_two = DynamicMessage::new("test_submessage".to_owned());
-        assert!(message_field_two
-            .add_field(
-                1,
-                DynamicMessageField::Singular(SingularField::Simple(SimpleField::Bool(false)))
-            )
-            .is_ok());
-        assert!(message_field_two
-            .add_field(
-                2,
-                DynamicMessageField::Repeated(RepeatedField::Simple(SimpleRepeatedField::Float(
-                    vec![10.0, 20.0, 30.0,]
-                ))),
-            )
-            .is_ok());
+        assert!(
+            message_field_two
+                .add_field(
+                    1,
+                    DynamicMessageField::Singular(SingularField::Simple(SimpleField::Bool(false)))
+                )
+                .is_ok()
+        );
+        assert!(
+            message_field_two
+                .add_field(
+                    2,
+                    DynamicMessageField::Repeated(RepeatedField::Simple(
+                        SimpleRepeatedField::Float(vec![10.0, 20.0, 30.0,])
+                    )),
+                )
+                .is_ok()
+        );
         assert_eq!(message_field_two.num_fields(), 2);
 
         let message_field_one =
@@ -586,6 +732,145 @@ mod tests {
             assert_eq!(bytes, &value);
         } else {
             panic!("Unexpected type for value field");
+        }
+    }
+
+    #[test]
+    fn test_parse_message_from_reader_integration() {
+        use crate::reflection::message::api::protobuf::{
+            DynamicMessageField, MapField, RepeatedField, SimpleField, SimpleRepeatedField,
+            SingularField,
+        };
+
+        let file_content = r#"
+            syntax = "proto3";
+            message TestMessage {
+                int32 id = 1;
+                string name = 2;
+                repeated int32 values = 3;
+                NestedMessage nested = 4;
+                map<string, string> properties = 5;
+            }
+            message NestedMessage {
+                bool active = 1;
+            }
+        "#;
+        let file_descriptor = mock_file_descriptor("test_integration.proto", file_content);
+        let message_descriptor = file_descriptor
+            .message_by_full_name(".TestMessage")
+            .expect("Message descriptor must be created");
+
+        // Create a dynamic message using protobuf crate
+        let mut message = message_descriptor.new_instance();
+
+        // Set fields using reflection
+        let id_field = message_descriptor.field_by_name("id").unwrap();
+        id_field.set_singular_field(message.as_mut(), protobuf::reflect::ReflectValueBox::I32(123));
+
+        let name_field = message_descriptor.field_by_name("name").unwrap();
+        name_field.set_singular_field(
+            message.as_mut(),
+            protobuf::reflect::ReflectValueBox::String("test".to_string()),
+        );
+
+        let values_field = message_descriptor.field_by_name("values").unwrap();
+        let mut repeated = values_field.mut_repeated(message.as_mut());
+        repeated.push(protobuf::reflect::ReflectValueBox::I32(10));
+        repeated.push(protobuf::reflect::ReflectValueBox::I32(20));
+
+        let nested_field = message_descriptor.field_by_name("nested").unwrap();
+        let RuntimeType::Message(nested_desc) = nested_field.singular_runtime_type() else {
+            panic!("Unexpected field type for nested: {}", nested_field);
+        };
+        let mut nested_msg = nested_desc.new_instance();
+        let active_field = nested_desc.field_by_name("active").unwrap();
+        active_field.set_singular_field(
+            nested_msg.as_mut(),
+            protobuf::reflect::ReflectValueBox::Bool(true),
+        );
+        nested_field.set_singular_field(
+            message.as_mut(),
+            protobuf::reflect::ReflectValueBox::Message(nested_msg),
+        );
+
+        let properties_field = message_descriptor.field_by_name("properties").unwrap();
+        let mut map = properties_field.mut_map(message.as_mut());
+        map.insert(
+            protobuf::reflect::ReflectValueBox::String("key1".to_string()),
+            protobuf::reflect::ReflectValueBox::String("value1".to_string()),
+        );
+
+        // Serialize
+        let bytes = message.write_to_bytes_dyn().unwrap();
+
+        // Parse using MessageMetadata
+        let metadata = MessageMetadataBuilder::new().build(&message_descriptor).unwrap();
+        let mut reader = ProtobufReader::new(&bytes);
+        let parsed_message =
+            DynamicMessage::parse_message_from_reader(&metadata, &mut reader, -1).unwrap();
+
+        // Verify id
+        let id_field_num = 1;
+        let field = parsed_message.get_message_field(&id_field_num).unwrap();
+        if let DynamicMessageField::Singular(SingularField::Simple(SimpleField::Int32(val))) = field
+        {
+            assert_eq!(*val, 123);
+        } else {
+            panic!("Unexpected field type for id: {:?}", field);
+        }
+
+        // Verify name
+        let name_field_num = 2;
+        let field = parsed_message.get_message_field(&name_field_num).unwrap();
+        if let DynamicMessageField::Singular(SingularField::Simple(SimpleField::String(val))) =
+            field
+        {
+            assert_eq!(val, "test");
+        } else {
+            panic!("Unexpected field type for name: {:?}", field);
+        }
+
+        // Verify values
+        let values_field_num = 3;
+        let field = parsed_message.get_message_field(&values_field_num).unwrap();
+        if let DynamicMessageField::Repeated(RepeatedField::Simple(SimpleRepeatedField::Int32(
+            vals,
+        ))) = field
+        {
+            assert_eq!(*vals, vec![10, 20]);
+        } else {
+            panic!("Unexpected field type for values: {:?}", field);
+        }
+
+        // Verify nested
+        let nested_field_num = 4;
+        let field = parsed_message.get_message_field(&nested_field_num).unwrap();
+        if let DynamicMessageField::Singular(SingularField::Message(nested_msg)) = field {
+            let active_field_num = 1;
+            let active = nested_msg.get_message_field(&active_field_num).unwrap();
+            if let DynamicMessageField::Singular(SingularField::Simple(SimpleField::Bool(val))) =
+                active
+            {
+                assert!(val);
+            } else {
+                panic!("Unexpected field type for nested.active: {:?}", active);
+            }
+        } else {
+            panic!("Unexpected field type for nested: {:?}", field);
+        }
+
+        // Verify map
+        let properties_field_num = 5;
+        let field = parsed_message.get_message_field(&properties_field_num).unwrap();
+        if let DynamicMessageField::Map(MapField::String(map)) = field {
+            let val = map.get(&"key1".to_string()).unwrap();
+            if let SingularField::Simple(SimpleField::String(s)) = val {
+                assert_eq!(s, "value1");
+            } else {
+                panic!("Unexpected value type for map entry: {:?}", val);
+            }
+        } else {
+            panic!("Unexpected field type for properties: {:?}", field);
         }
     }
 }
