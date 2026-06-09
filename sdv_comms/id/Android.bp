@@ -57,12 +57,11 @@ rust_library {
         // Allows Service Bundle Registry to use service bundle and package names verifications.
         "//system/software_defined_vehicle/service_bundles_registry:__subpackages__",
         // Allows Lifecycle manager to use FQIN API.
-        "//system/software_defined_vehicle/core_services/lifecycle_management:__subpackages__",
+        "//system/software_defined_vehicle/lifecycle_management:__subpackages__",
         // Allows sdv_service cli tool to access FQIN API
         "//system/software_defined_vehicle/samples/service_bundles_lifecycle/sdv_service:__subpackages__",
         "//device/google/sdv",
         "//hardware/sdv:__subpackages__",
-        "//system/software_defined_vehicle/lifecycle_management:__subpackages__",
     ],
     vendor_available: true,
     product_available: true,
