@@ -331,6 +331,10 @@ std::string_view UnitNameDiscoveryArgs::service_bundle_name() const {
 }
 
 std::string_view UnitNameDiscoveryArgs::unit_name() const {
+    return service_unit_name();
+}
+
+std::string_view UnitNameDiscoveryArgs::service_unit_name() const {
     return (const char*)inner_abi_unda_.unit_name;
 }
 

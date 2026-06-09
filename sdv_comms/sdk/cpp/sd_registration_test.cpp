@@ -75,6 +75,15 @@ TEST(UnitRegistrationArgs, SetGetUnitName) {
     EXPECT_EQ(ura2.GetUnitName(), "tinu");
 }
 
+TEST(UnitRegistrationArgs, SetGetServiceUnitName) {
+    UnitRegistrationArgs ura = UnitRegistrationArgs::Create();
+
+    // Success case.
+    auto status = ura.SetServiceUnitName("tinu");
+    ASSERT_EQ(status.getStatusCode(), SdvStatusCode::kOk);
+    EXPECT_EQ(ura.GetServiceUnitName(), "tinu");
+}
+
 TEST(UnitRegistrationArgs, SetGetUnitType) {
     static const char* kUnitTypeString = "com.legoog.sdv.Temperature";
     UnitType sample_ut = UnitType::FromString(kUnitTypeString).value();

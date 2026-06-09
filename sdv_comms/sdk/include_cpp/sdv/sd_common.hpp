@@ -255,7 +255,9 @@ public:
     std::string_view service_bundle_name() const;
 
     // If unit_name or sdv_vm_name is unset, these return empty strings.
+    [[deprecated("Use service_unit_name instead")]]
     std::string_view unit_name() const;
+    std::string_view service_unit_name() const;
     std::string_view sdv_vm_name() const;
 
 private:
