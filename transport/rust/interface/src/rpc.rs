@@ -282,15 +282,8 @@ impl MethodMapBuilder {
                     let response_future = callback(service_fqin, request_stream);
 
                     // Create a stream that deserializes bytes into messages.
-                    let deserializing_stream = request_stream_of_bytes
-                        .map_err(|status| {
-                            SdvStatus::with_cause_and_message(
-                                SdvStatusCode::from(status.code() as i32),
-                                status,
-                                "Error in client stream",
-                            )
-                        })
-                        .and_then(|bytes| async move {
+                    let deserializing_stream =
+                        request_stream_of_bytes.and_then(|bytes| async move {
                             RequestType::parse_from_bytes(&bytes).map_err(|e| {
                                 SdvStatus::with_cause_and_message(
                                     SdvStatusCode::InvalidArgument,
