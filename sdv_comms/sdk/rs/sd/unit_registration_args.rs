@@ -83,11 +83,11 @@ impl UnitRegistrationArgs {
     }
 
     /// Sets the unit_name field of this [UnitRegistrationArgs].
-    pub fn set_unit_name(&mut self, unit_name: &str) {
+    pub fn set_service_unit_name(&mut self, service_unit_name: &str) {
         let buf_size = ASDV_UNIT_NAME_MAX_SIZE_BYTES_INCLUDING_NUL as u8;
         let mut buf = vec![0; buf_size.into()];
 
-        ffi_str::str_to_bytes(unit_name, &mut buf).expect("Invalid unit name");
+        ffi_str::str_to_bytes(service_unit_name, &mut buf).expect("Invalid unit name");
         // SAFETY: `self.0` and `buf` are guaranteed to be valid pointers.
         // `buf` is NUL-terminated.
         let status = unsafe {
@@ -95,6 +95,12 @@ impl UnitRegistrationArgs {
         };
 
         SdvStatusCode::from(status).expect("UnitRegistrationArgs::set_unit_name() failed");
+    }
+
+    /// Sets the unit_name field of this [UnitRegistrationArgs].
+    #[deprecated(note = "Use set_service_unit_name instead")]
+    pub fn set_unit_name(&mut self, unit_name: &str) {
+        self.set_service_unit_name(unit_name);
     }
 
     /// Sets the unit_type field of this [UnitRegistrationArgs].
@@ -176,11 +182,7 @@ impl UnitRegistrationArgs {
         };
 
         let status_code = SdvStatus::from_raw_code(status);
-        if status_code.is_ok() {
-            Ok(application_metadata)
-        } else {
-            Err(status_code)
-        }
+        if status_code.is_ok() { Ok(application_metadata) } else { Err(status_code) }
     }
 
     /// Sets the application metadata field required for Unit Registration with metadata
@@ -199,6 +201,7 @@ impl UnitRegistrationArgs {
     }
 
     /// Returns the unit_name field of this [UnitRegistrationArgs].
+    #[deprecated(note = "Use get_service_unit_name instead")]
     pub fn get_unit_name(&self) -> String {
         let mut buf_size = ASDV_UNIT_NAME_MAX_SIZE_BYTES_INCLUDING_NUL as u8;
         let mut buf = vec![0; buf_size.into()];
@@ -217,6 +220,11 @@ impl UnitRegistrationArgs {
         SdvStatusCode::from(status).expect("UnitRegistrationArgs::get_unit_name() failed");
 
         ffi_str::bytes_to_str(buf.as_slice()).expect("Invalid unit name").to_string()
+    }
+
+    /// Returns the service_unit_name field of this [UnitRegistrationArgs].
+    pub fn get_service_unit_name(&self) -> String {
+        self.get_unit_name()
     }
 
     /// Returns the unit_type field of this [UnitRegistrationArgs].
@@ -317,6 +325,14 @@ mod tests {
         args.set_unit_name("test-unit-name");
 
         assert_that!(args.get_unit_name(), eq("test-unit-name"));
+    }
+
+    #[test]
+    fn test_get_set_service_unit_name() {
+        let mut args = UnitRegistrationArgs::default();
+        args.set_service_unit_name("test-service-unit-name");
+
+        assert_that!(args.get_service_unit_name(), eq("test-service-unit-name"));
     }
 
     #[test]
