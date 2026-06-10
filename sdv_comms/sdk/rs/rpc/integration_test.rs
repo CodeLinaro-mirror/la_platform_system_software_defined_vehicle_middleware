@@ -25,6 +25,7 @@ use futures::stream::StreamExt;
 use rand::Rng;
 use tokio::sync::watch;
 
+use crate::ContextRef;
 use crate::id::ServiceFqin;
 use crate::rpc::{
     Client, ClientOptions, ClientStreamingRpcMethod, RpcMethod, Server, ServerOptions,
@@ -34,7 +35,6 @@ use crate::sd::ServerUnitMetadata;
 use crate::sd::UnitMetadata;
 use crate::sd::UnitRegistrationArgs;
 use crate::sd::UnitType;
-use crate::ContextRef;
 
 use crate::id::UnitIdentifier;
 use crate::sd::ServiceDiscoveryManager;
@@ -341,15 +341,17 @@ async fn test_client_streaming() {
     let context = ContextRef::create(fqin);
     let fqin = context.get_self_fqin(); // VM name might have changed
 
-    let callback: ClientStreamingRpcMethod =
-        Arc::new(move |caller_fqin: ServiceFqin, request: tonic::Streaming<bytes::BytesMut>| {
+    let callback: ClientStreamingRpcMethod = Arc::new(
+        move |caller_fqin: ServiceFqin,
+              request: Pin<Box<dyn Stream<Item = SdvResult<bytes::BytesMut>> + Send>>| {
             assert_eq!(fqin, caller_fqin);
             let mut request = request;
 
             Box::pin(async move {
                 let mut counter: u8 = 0;
 
-                while let Result::Ok(Some(next_message)) = request.message().await {
+                while let Some(res) = request.next().await {
+                    let next_message = res.unwrap();
                     assert_eq!("Hello!", next_message);
                     counter += 1;
                 }
@@ -357,7 +359,8 @@ async fn test_client_streaming() {
                 let response: Vec<u8> = vec![counter];
                 Ok(response)
             })
-        });
+        },
+    );
     let method_name = "CountHello";
     let methods_map: HashMap<String, RpcMethod> =
         [(method_name.to_string(), RpcMethod::ClientStreaming(callback))].iter().cloned().collect();
@@ -411,24 +414,19 @@ async fn test_client_streaming_large_data() {
     let fqin = context.get_self_fqin(); // VM name might have changed
 
     let callback: ClientStreamingRpcMethod = Arc::new(
-        move |caller_fqin: ServiceFqin, mut request: tonic::Streaming<bytes::BytesMut>| {
+        move |caller_fqin: ServiceFqin,
+              mut request: Pin<Box<dyn Stream<Item = SdvResult<bytes::BytesMut>> + Send>>| {
             assert_eq!(fqin, caller_fqin);
             Box::pin(async move {
-                loop {
-                    let msg = request.message().await;
-                    let payload = match msg {
-                        Result::Ok(payload) => payload,
-                        Result::Err(err) => {
-                            panic!("We don't expect streaming error in this test, but got this error: {err}");
-                        }
-                    };
-
-                    match payload {
-                        Some(payload) => {
+                while let Some(res) = request.next().await {
+                    match res {
+                        Ok(payload) => {
                             assert_eq!(payload.len(), LARGE_MESSAGE_SIZE);
                         }
-                        None => {
-                            break;
+                        Err(err) => {
+                            panic!(
+                                "We don't expect streaming error in this test, but got this error: {err:?}"
+                            );
                         }
                     }
                 }

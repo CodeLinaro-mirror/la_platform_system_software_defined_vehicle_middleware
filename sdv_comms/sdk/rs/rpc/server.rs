@@ -25,25 +25,25 @@ use std::task::{Context, Poll};
 
 use async_trait::async_trait;
 use crypto_rpc::cert::verify_identity;
-use futures::stream::{Stream, StreamExt};
 use futures::TryStreamExt;
+use futures::stream::{Stream, StreamExt};
 use tokio::net::TcpListener as TokioTcpListener;
-use tokio::sync::oneshot;
 use tokio::sync::Mutex;
+use tokio::sync::oneshot;
 use tonic::body::Body;
 use tonic::transport::server::TcpIncoming as TonicTcpIncoming;
 
 use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
 
+use crate::ContextRef;
 use crate::id::ServiceFqin;
 use crate::rpc::certificate_provider::ProdTlsProvider;
 use crate::rpc::streams::ServerSslStream;
 use crate::rpc::streams::SslStreamConnectInfo;
 use crate::sd::{UnitRegistrationArgs, UnitType};
-use crate::ContextRef;
 
 use super::codec::NoOpCodec;
-use super::tls::{init_ssl_stream_server, verify_issuer_vm_matches_fqin, TlsProvider};
+use super::tls::{TlsProvider, init_ssl_stream_server, verify_issuer_vm_matches_fqin};
 use super::util;
 
 use authorizer::{CachedAuthorizer, SdvAuthorizer};
@@ -109,7 +109,7 @@ pub type ServerStreamingRpcMethod = Arc<
 pub type ClientStreamingRpcMethod = Arc<
     dyn Fn(
             ServiceFqin,
-            Streaming<bytes::BytesMut>,
+            Pin<Box<dyn Stream<Item = SdvResult<bytes::BytesMut>> + Send>>,
         ) -> Pin<Box<dyn Future<Output = SdvResult<Vec<u8>>> + Send>>
         + Send
         + Sync,
@@ -265,7 +265,14 @@ async fn handle_client_streaming_call(
 
             Box::pin(async move {
                 verify_header_fqin(&fqin, &req)?;
-                match f(fqin, req.into_inner()).await {
+                let stream = req.into_inner();
+                let mapped_stream = stream.map(|res| match res {
+                    Ok(bytes) => Ok(bytes),
+                    Err(status) => Err(tonic_status_to_sdv_status(&status)),
+                });
+                let boxed_stream: Pin<Box<dyn Stream<Item = SdvResult<bytes::BytesMut>> + Send>> =
+                    Box::pin(mapped_stream);
+                match f(fqin, boxed_stream).await {
                     Ok(bytes) => Ok(tonic::Response::new(bytes::BytesMut::from(bytes.as_slice()))),
                     Err(status) => {
                         log::warn!("Could not process the request {}", &status);
@@ -609,6 +616,11 @@ fn sdv_status_to_tonic_status(sdv_status: &SdvStatus) -> tonic::Status {
     tonic::Status::new((sdv_status.status_code() as i32).into(), sdv_status.to_string())
 }
 
+fn tonic_status_to_sdv_status(status: &tonic::Status) -> SdvStatus {
+    let code = SdvStatusCode::from(status.code() as i32);
+    SdvStatus::with_message(code, status.message())
+}
+
 // Unit tests that don't depend on the major SDV components, e.g. there is no
 // dependency from Service Discovery, ACL Authz Agent, RPC Agent, etc.
 // Please note that there is still some dependency on SDV due to the
@@ -626,8 +638,7 @@ mod tests {
     use crate::rpc::{
         ClientStreamingRpcMethod, RpcMethod, ServerStreamingRpcMethod, UnaryRpcMethod,
     };
-    use sdv_status_rs::SdvStatus;
-    use sdv_status_rs::SdvStatusCode;
+    use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
 
     use http::HeaderMap;
     use http::HeaderValue;
@@ -647,6 +658,12 @@ mod tests {
     // values in the unit tests.
     mod test_default {
         use crate::id::ServiceFqin;
+        use crate::rpc::Client;
+        use crate::rpc::ClientOptions;
+        use crate::rpc::RpcMethod;
+        use crate::rpc::Server;
+        use crate::rpc::ServerOptions;
+        use crate::rpc::UnaryRpcMethod;
         use crate::rpc::client::internal::TargetServiceInfo;
         use crate::rpc::server::tests::CLIENT_FQIN_STR;
         use crate::rpc::server::tests::SERVER_FQIN_STR;
@@ -656,12 +673,6 @@ mod tests {
         use crate::rpc::testing::fake_connector::FakeConnector;
         use crate::rpc::testing::fake_connector::FakeServiceRegistrar;
         use crate::rpc::testing::fake_connector::RegistrationRecord;
-        use crate::rpc::Client;
-        use crate::rpc::ClientOptions;
-        use crate::rpc::RpcMethod;
-        use crate::rpc::Server;
-        use crate::rpc::ServerOptions;
-        use crate::rpc::UnaryRpcMethod;
         use crate::sd::UnitRegistrationArgs;
         use crate::sd::UnitType;
         use sdv_status_rs::SdvResult;
@@ -921,7 +932,8 @@ mod tests {
         use std::pin::Pin;
 
         let callback: ClientStreamingRpcMethod = Arc::new(
-            move |_caller_fqin: ServiceFqin, _request: tonic::Streaming<bytes::BytesMut>| {
+            move |_caller_fqin: ServiceFqin,
+                  _request: Pin<Box<dyn Stream<Item = SdvResult<bytes::BytesMut>> + Send>>| {
                 // If access is denied the handler should not be called.
                 panic!();
             },
