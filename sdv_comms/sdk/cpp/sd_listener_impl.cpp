@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "sd_listener_impl.hpp"
+
 #include "service_unit_definition_impl.hpp"
 
 #include <android-base/logging.h>
@@ -23,27 +25,21 @@
 
 #include <callback_helpers.hpp>
 #include <ffi_helpers.hpp>
-#include <sdv/sd_listener.hpp>
+
+namespace sdv_comms::sd {
 
 using android::base::unexpected;
 using sdv::SdvResult;
 using sdv::SdvStatus;
 using sdv::SdvStatusCode;
 
-namespace sdv_comms::sd {
+// ServiceUnitChangeListenerImpl implementation
 
-// ServiceUnitChangeListener implementation
-
-ServiceUnitChangeListener::ServiceUnitChangeListener(ServiceUnitChangeListener&& o) :
-      context_(o.context_), handle_(o.handle_) {
-    o.handle_ = nullptr;
-}
-
-ServiceUnitChangeListener::ServiceUnitChangeListener(const ctx::Context& c,
-                                                     ASDV_ServiceUnitChangeListenerHandle* h) :
+ServiceUnitChangeListenerImpl::ServiceUnitChangeListenerImpl(
+        const ctx::Context& c, ASDV_ServiceUnitChangeListenerHandle* h) :
       context_(c), handle_(h) {}
 
-void ServiceUnitChangeListener::Stop() {
+void ServiceUnitChangeListenerImpl::Stop() {
     if (handle_) {
         ASDV_ServiceDiscoveryManager_unregisterServiceUnitChangeListener(context_.ToABIPtr(),
                                                                          handle_);
@@ -51,11 +47,7 @@ void ServiceUnitChangeListener::Stop() {
     }
 }
 
-bool ServiceUnitChangeListener::IsValid() const {
-    return handle_ != nullptr;
-}
-
-ServiceUnitChangeListener::~ServiceUnitChangeListener() {
+ServiceUnitChangeListenerImpl::~ServiceUnitChangeListenerImpl() {
     Stop();
 }
 
@@ -76,7 +68,7 @@ static ServiceUnitChangeEvent::Type _ConvertEventType(
 }
 
 template <auto AbiFunc, typename... OtherParams>
-ServiceUnitChangeListener::CreateResult ServiceUnitChangeListener::Create(
+sdv::SdvResult<std::unique_ptr<ServiceUnitChangeListener>> ServiceUnitChangeListenerImpl::Create(
         const ctx::Context& context, ServiceUnitChangeListener::ListenerCallback listener_cb,
         OtherParams... other_params) {
     static const auto _ConvertEvent = [](ASDV_ServiceUnitChangeEvent* abi_event) {
@@ -105,18 +97,21 @@ ServiceUnitChangeListener::CreateResult ServiceUnitChangeListener::Create(
     if (!res.has_value()) {
         return unexpected(res.error());
     }
-    return ServiceUnitChangeListener(context, res.value());
+    return std::unique_ptr<ServiceUnitChangeListener>(
+            new ServiceUnitChangeListenerImpl(context, res.value()));
 }
 
-ServiceUnitChangeListener::CreateResult ServiceUnitChangeListener::CreateByType(
-        const ctx::Context& context, const UnitType& unit_type, ListenerCallback listener_cb) {
+sdv::SdvResult<std::unique_ptr<ServiceUnitChangeListener>>
+ServiceUnitChangeListenerImpl::CreateByType(const ctx::Context& context, const UnitType& unit_type,
+                                            ListenerCallback listener_cb) {
     return Create<ASDV_ServiceDiscoveryManager_registerServiceUnitChangeListenerByType>(
             context, std::move(listener_cb), &unit_type.AsAbiStruct());
 }
 
-ServiceUnitChangeListener::CreateResult ServiceUnitChangeListener::CreateByName(
-        const ctx::Context& context, const UnitNameDiscoveryArgs& unit_name_args,
-        ListenerCallback listener_cb) {
+sdv::SdvResult<std::unique_ptr<ServiceUnitChangeListener>>
+ServiceUnitChangeListenerImpl::CreateByName(const ctx::Context& context,
+                                            const UnitNameDiscoveryArgs& unit_name_args,
+                                            ListenerCallback listener_cb) {
     return Create<ASDV_ServiceDiscoveryManager_registerServiceUnitChangeListenerByName>(
             context, std::move(listener_cb), &unit_name_args.AsAbiStruct());
 }

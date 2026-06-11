@@ -21,6 +21,7 @@
 #include <gtest/gtest-spi.h>
 #include <sdv/context.hpp>
 #include <sdv/identity.hpp>
+#include <sdv/sdv_comms.hpp>
 
 const char kSampleFqinStr[] = "vm:com.legoog.sdv.WindowManager/sample";
 const char kSampleSdvPackageName[] = "com.legoog.sdv";
@@ -72,6 +73,24 @@ TEST(Context, DISABLED_ConstructorRaisesFatalFailureOnNullHandle) {
     };
 
     EXPECT_FATAL_FAILURE(bad_constructor_call(), "Null handle passed to Context constructor");
+}
+
+TEST(Context, SdvCommsGetSelfIdentitySuccess) {
+    auto fqin = id::ServiceFqin::FromString(kSampleFqinStr).value();
+    auto context_result = Context::Create(fqin);
+    ASSERT_TRUE(context_result.has_value());
+    Context context = context_result.value();
+
+    auto comms = ::sdv_comms::CreateSdvComms(context);
+    ASSERT_TRUE(comms != nullptr);
+
+    auto identity_result = comms->GetSelfIdentity();
+    ASSERT_TRUE(identity_result.has_value());
+
+    auto expected_identity = context.GetSelfIdentity();
+    ASSERT_TRUE(expected_identity.has_value());
+
+    EXPECT_EQ(identity_result.value(), expected_identity.value());
 }
 
 }  // namespace sdv_comms::ctx::test

@@ -38,9 +38,11 @@ SdvResult<Context> Context::Create(const ASDV_Context* handle) {
     return Context(handle);
 }
 
-Context Context::CreateForTest(const id::ServiceFqin& fqin) {
+SdvResult<Context> Context::Create(const id::ServiceFqin& fqin) {
     const ASDV_Context* ctx_ptr = ASDV_Context_temporaryCreate(&fqin.AsAbiStruct());
-    CHECK(ctx_ptr);
+    if (!ctx_ptr) {
+        return unexpected<SdvStatus>(SdvStatusCode::kUnknown);
+    }
     return Context(ctx_ptr);
 }
 

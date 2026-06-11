@@ -21,7 +21,6 @@
 #include <sdv/unit_type.h>
 
 #include <sdv/sd_common.hpp>
-#include <sdv/sd_lookup.hpp>
 
 // Conversion functions to extract FFI-typed record ptrs
 // from C++ SDK wrappers.
