@@ -29,7 +29,6 @@ rust_defaults {
     system_ext_specific: true,
     visibility: [
         "//system/software_defined_vehicle/middleware/sdv_comms:__subpackages__",
-        "//system/software_defined_vehicle/core_services/lifecycle_management/service_bundle_runner",
     ],
 }
 
@@ -40,8 +39,6 @@ rust_defaults {
     system_ext_specific: true,
     visibility: [
         "//system/software_defined_vehicle/middleware/sdv_comms:__subpackages__",
-        "//system/software_defined_vehicle/core_services/lifecycle_management/service_bundle_runner",
-        "//system/software_defined_vehicle/core_services/sdv_comms_for_ivi/samples_apex",
     ],
     vendor_available: true,
 }
