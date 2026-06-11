@@ -268,7 +268,7 @@ impl ServiceDiscoveryAgentService {
         process_identifier: &ProcessIdentifier,
     ) -> binder::Result<()> {
         let _caller_fqin = self.get_process_fqin(process_identifier)?;
-        unimplemented!()
+        Err(Status::from(ExceptionCode::UNSUPPORTED_OPERATION))
     }
 }
 
@@ -517,7 +517,7 @@ impl IServiceDiscoveryAgentAsyncServer for ServiceDiscoveryAgentService {
         _topic_name: &str,
         _listener: &binder::Strong<dyn IServiceUnitFetchListener>,
     ) -> binder::Result<()> {
-        unimplemented!()
+        Err(Status::from(ExceptionCode::UNSUPPORTED_OPERATION))
     }
 
     #[instrument(name = "sd::IServiceDiscoveryAgent::listServiceUnitsByName", skip_all)]
@@ -533,7 +533,7 @@ impl IServiceDiscoveryAgentAsyncServer for ServiceDiscoveryAgentService {
         &self,
         _listener: &binder::Strong<dyn ITopicFetchListener>,
     ) -> binder::Result<()> {
-        unimplemented!()
+        Err(Status::from(ExceptionCode::UNSUPPORTED_OPERATION))
     }
 
     #[instrument(name = "sd::IServiceDiscoveryAgent::listTopicsByType", skip_all)]
@@ -542,7 +542,7 @@ impl IServiceDiscoveryAgentAsyncServer for ServiceDiscoveryAgentService {
         _unit_type: &UnitType,
         _listener: &binder::Strong<dyn ITopicFetchListener>,
     ) -> binder::Result<()> {
-        unimplemented!()
+        Err(Status::from(ExceptionCode::UNSUPPORTED_OPERATION))
     }
 }
 
