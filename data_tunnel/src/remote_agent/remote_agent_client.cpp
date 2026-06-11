@@ -123,12 +123,12 @@ RemoteAgentClient::LastMessageResultFuture RemoteAgentClient::FetchLastMessage(
     return result_future;
 }
 
-void RemoteAgentClient::ActivateConnection(IConnectionHolder connection) {
+bool RemoteAgentClient::ActivateConnection(IConnectionHolder connection) {
     ALOGD("RemoteAgentClient(%s): ActivateConnection running", peer_vm_name_.c_str());
     // Process all the pending subscription requests
     std::lock_guard guard(lock_);
     if (client_state_ != ClientState::CONNECT_WAIT) {
-        return;
+        return false;
     }
     connection_ = std::move(connection);
     client_state_ = ClientState::ACTIVE;
@@ -140,6 +140,7 @@ void RemoteAgentClient::ActivateConnection(IConnectionHolder connection) {
         topic_manager_.UnregisterRemoteTopic(topic_name);
         return true;
     });
+    return true;
 }
 
 ::sdv::SdvStatus RemoteAgentClient::RequestSubscribe(const std::string& topic_name) {
@@ -533,9 +534,10 @@ void RemoteAgentClient::ConnectionThread(ConnectionManager& connection_manager,
             continue;
         }
 
-        ActivateConnection(std::move(connection));
-        HandleConnectionMessages();
-        DeactivateConnection();
+        if (ActivateConnection(std::move(connection))) {
+            HandleConnectionMessages();
+            DeactivateConnection();
+        }
     }
 
     std::lock_guard guard(lock_);
