@@ -92,7 +92,7 @@ protected:
     std::mutex callback_mutex_;
     std::condition_variable callback_cv_;
     int expected_messages_ = 0;
-    int client_id_ = 123;  // A dummy client ID for testing
+    int client_id_ = 123;  // A placeholder client ID for testing
 
     // The CommChannel instance under test
     std::unique_ptr<CommChannel> comm_channel_;

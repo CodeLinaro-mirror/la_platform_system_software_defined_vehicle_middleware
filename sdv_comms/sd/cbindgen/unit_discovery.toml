@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# For documentation, see: https://github.com/mozilla/cbindgen/blob/master/docs.md
+# For documentation, see: https://github.com/mozilla/cbindgen/blob/main/docs.md
 
 include_version = true
 braces = "SameLine"

@@ -32,6 +32,7 @@ use tower::service_fn;
 use crypto_rpc::cert::verify_identity;
 use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
 
+use crate::ContextRef;
 use crate::id::ServiceFqin;
 use crate::id::UnitIdentifier;
 use crate::rpc::certificate_provider::ProdTlsProvider;
@@ -40,7 +41,6 @@ use crate::rpc::streams::extract_cert;
 use crate::rpc::tls::TlsProvider;
 use crate::rpc::util;
 use crate::sd::UnitType;
-use crate::ContextRef;
 
 use super::codec::NoOpCodec;
 use super::tls::{init_ssl_stream_client, verify_issuer_vm_matches_fqin};
