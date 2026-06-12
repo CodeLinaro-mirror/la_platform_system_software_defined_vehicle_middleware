@@ -26,7 +26,7 @@ namespace sdv_comms {
 
 // Forward declaration for friendship.
 namespace dt {
-class Publisher;
+class PublisherImpl;
 }
 
 namespace sd {
@@ -69,7 +69,7 @@ public:
     PublisherUnitMetadata GetPublisherUnitMetadata() const;
 
 private:
-    friend dt::Publisher;
+    friend dt::PublisherImpl;
 
     UnitRegistrationArgs() = delete;
     UnitRegistrationArgs(ASDV_UnitRegistrationArgs*);

@@ -33,6 +33,7 @@
 #include <unordered_set>
 
 #include <sdv/dt_publisher.hpp>
+#include <sdv/sd_registration.hpp>
 
 namespace sdv_comms::sd::test {
 
@@ -77,8 +78,8 @@ struct _PublisherSpec {
     uint32_t message_count = 8;
     uint8_t app_metadata[2];
 
-    // Create a publisher in the given context from the spec
-    dt::Publisher CreatePublisherInContext(const ctx::Context& context) const {
+    // Create a publisher using the given SdvComms.
+    std::unique_ptr<dt::Publisher> CreatePublisher(SdvComms& comms) const {
         auto ura = sd::UnitRegistrationArgs::Create();
 
         CHECK(ura.SetUnitName(unit_name).isOk());
@@ -95,7 +96,7 @@ struct _PublisherSpec {
 
         CHECK(ura.SetApplicationMetadata(app_metadata, sizeof(app_metadata)).isOk());
 
-        auto pub_result = dt::Publisher::Create(context, std::move(ura));
+        auto pub_result = comms.CreatePublisher(std::move(ura));
         CHECK(pub_result.has_value());
 
         return std::move(pub_result.value());
@@ -163,12 +164,13 @@ std::vector<_PublisherSpec> _TestPublisherSpecs(const std::string& name_suffix) 
 // work against.
 auto _SetupTestData(const std::string& name_suffix) {
     auto context = _TestContext();
+    auto comms = _TestComms();
 
     auto pub_specs = _TestPublisherSpecs(name_suffix);
 
-    std::vector<dt::Publisher> publishers;
+    std::vector<std::unique_ptr<dt::Publisher>> publishers;
     for (const auto& spec : pub_specs) {
-        publishers.emplace_back(spec.CreatePublisherInContext(context));
+        publishers.emplace_back(spec.CreatePublisher(*comms));
     }
     return std::make_tuple(context, std::move(pub_specs), std::move(publishers));
 }
@@ -281,7 +283,7 @@ TEST(ServiceUnitChangeListener, ListenByTypeSuccess) {
     auto [recorder, callback] = MakeEventRecordingCallback<ServiceUnitChangeEvent>();
 
     // First publisher created before listener
-    auto pub_0 = pub_specs[0].CreatePublisherInContext(context);
+    auto pub_0 = pub_specs[0].CreatePublisher(*comms);
 
     // Create listener
     auto unit_type_1 = sd::UnitType::FromString(pub_specs[0].unit_type).value();
@@ -298,7 +300,7 @@ TEST(ServiceUnitChangeListener, ListenByTypeSuccess) {
     pub_specs[0].ValidateServiceUnitDefinition(context, ev0->unit_definition);
 
     // Create second publisher after listener.
-    auto pub_1 = pub_specs[1].CreatePublisherInContext(context);
+    auto pub_1 = pub_specs[1].CreatePublisher(*comms);
 
     // Event generated for new publisher.
     ASSERT_TRUE(recorder->WaitForNthEvent(2));
@@ -308,7 +310,7 @@ TEST(ServiceUnitChangeListener, ListenByTypeSuccess) {
     pub_specs[1].ValidateServiceUnitDefinition(context, ev1->unit_definition);
 
     // Create third publisher with non-matching type, no event comes.
-    auto pub_2 = pub_specs[2].CreatePublisherInContext(context);
+    auto pub_2 = pub_specs[2].CreatePublisher(*comms);
     ASSERT_FALSE(recorder->WaitForNthEvent(3));
 
     // Stop the listener and check that we see the terminal event.
@@ -329,7 +331,7 @@ TEST(ServiceUnitChangeListener, ListenByNameSuccess) {
     auto [recorder, callback] = MakeEventRecordingCallback<ServiceUnitChangeEvent>();
 
     // First publisher created before listener
-    auto pub_0 = pub_specs[0].CreatePublisherInContext(context);
+    auto pub_0 = pub_specs[0].CreatePublisher(*comms);
 
     // Create listener
     auto unda = UnitNameDiscoveryArgs::Create("com.legoog.sdv", "WindowManager").value();
@@ -356,7 +358,7 @@ TEST(ServiceUnitChangeListener, ListenByNameSuccess) {
     ASSERT_TRUE(found_pub_0);
 
     // Create second publisher after listener.
-    auto pub_1 = pub_specs[1].CreatePublisherInContext(context);
+    auto pub_1 = pub_specs[1].CreatePublisher(*comms);
 
     // Event generated for new publisher.
     ASSERT_TRUE(recorder->WaitForNthEvent(initial_event_count + 1));

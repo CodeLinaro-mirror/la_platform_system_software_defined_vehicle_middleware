@@ -42,6 +42,11 @@ public:
     sd::ServiceUnitResult GetUnit(const id::ServiceFqin& fqin,
                                   const std::string& unit_name) const override;
 
+    CreateResult<dt::Publisher> CreatePublisher(sd::UnitRegistrationArgs unit_reg_args) override;
+
+    CreateResult<dt::Subscriber> CreateSubscriber(const id::UnitIdentifier& unit_id,
+                                                  dt::Subscriber::CreateOptions options) override;
+
 private:
     ctx::Context context_;
 };
