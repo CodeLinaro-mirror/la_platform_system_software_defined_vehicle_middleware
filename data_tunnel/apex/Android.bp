@@ -29,8 +29,8 @@ apex {
     prebuilts: [
         // SDV Manifest - used by SBR
         "com.android.sdv.dt.manifest",
-        // ACL Policy
-        "com.android.sdv.dt.acl_policy",
+        // Authorization Policy
+        "com.android.sdv.dt.authz_policy",
     ],
     system_ext_specific: true,
 }
@@ -56,12 +56,12 @@ prebuilt_etc {
     visibility: ["//visibility:private"],
 }
 
-// File with the ACL policy of SDV Data Tunnel is stored in the apex.
+// File with the authorization policy of SDV Data Tunnel is stored in the apex.
 prebuilt_etc {
-    name: "com.android.sdv.dt.acl_policy",
-    // The source name of the ACL file.
-    src: "acl.textproto",
-    filename: "acl.textproto",
+    name: "com.android.sdv.dt.authz_policy",
+    // The source name of the authorization policy file.
+    src: "permissions.textproto",
+    filename: "permissions.textproto",
     // Disable direct installation of the file to one of the partitions.
     // The file will be used only inside of service bundles registry apexes.
     installable: false,
@@ -69,11 +69,11 @@ prebuilt_etc {
     visibility: ["//visibility:private"],
 }
 
-// File with the ACL policy of SDV Data Tunnel is stored in the /etc folder.
+// File with the authorization policy of SDV Data Tunnel is stored in the /etc folder.
 prebuilt_etc {
-    name: "sdv_dt_agent_acl_textproto",
-    sub_dir: "sdv_authz_acls/com.android.sdv.dt",
-    src: "acl.textproto",
+    name: "sdv_dt_agent_permissions_textproto",
+    sub_dir: "sdv_authz_policies/com.android.sdv.dt",
+    src: "permissions.textproto",
     filename: "IDataTunnelAgent.textproto",
     system_ext_specific: true,
     // Reduce prebuilt visibility to avoid adding it in another APEX.
