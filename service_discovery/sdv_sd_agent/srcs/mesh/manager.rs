@@ -19,6 +19,7 @@ use super::{VvmConfig, vvm_config::VmConfig};
 use crate::authz::MeshAclPolicyProvider;
 use crate::authz::proto::{from_peer_local_acls_proto, to_peer_local_acls_proto};
 use crate::ca::service::RootCertCommand;
+use crate::identity::id_gen::SidValidator;
 use crate::kv::ServiceRegistry;
 use crate::mesh::UdsPubsProvisioner;
 use crate::mesh::async_client::{MeshConnector, MeshManagerAsyncClient};
@@ -419,12 +420,14 @@ impl MeshManager {
 
         self.update_acls_from_remote(rpc_client.borrow(), &vm_cfg.name).await?;
 
+        let sid_validator = Arc::new(SidValidator::create(&self.vvm_config)?);
         let peer_connection = PeerConnection::try_new(
             vm_cfg.name.as_ref(),
             rpc_client,
             self.service_registry.clone(),
             self.authz_service.clone(),
             tokio_runtime,
+            sid_validator,
         )?;
 
         Ok((peer_connection, mesh_mode_registration))
@@ -1420,11 +1423,12 @@ mod tests {
         let mut mock_connector = Box::new(MockMeshConnector::new());
         let i2_pem_clone = instance2_root_cert_pem.clone();
         let i3_pem_clone = instance3_root_cert_pem.clone();
+        let vvm_config_clone = vvm_config.clone();
 
         mock_connector.expect_try_connect().times(2).returning(move |_, _, vm_name| {
             let mut mock_client = Box::new(MockMeshManagerAsyncClient::new());
             expect_get_peer_local_acls(mock_client.borrow_mut());
-            let service_unit_events = create_service_unit_events(vm_name);
+            let service_unit_events = create_service_unit_events(vm_name, &vvm_config_clone);
             mock_client
                 .expect_subscribe_peer_local_service_units()
                 .return_once(move |_| Ok(Box::pin(FakePeerUnitStream::new(service_unit_events))));
