@@ -26,13 +26,25 @@ pub struct UnitRegistrationArgs {
 
 impl UnitRegistrationArgs {
     /// Returns the Unit Name set for this [UnitRegistrationArgs].
+    #[deprecated(note = "Use get_service_unit_name instead")]
     pub fn get_unit_name(&self) -> Option<&ServiceUnitName> {
+        self.get_service_unit_name()
+    }
+
+    /// Returns the Service Unit Name set for this [UnitRegistrationArgs].
+    pub fn get_service_unit_name(&self) -> Option<&ServiceUnitName> {
         self.unit_name.as_ref()
     }
 
     /// Sets the Unit Name for this [UnitRegistrationArgs].
+    #[deprecated(note = "Use set_service_unit_name instead")]
     pub fn set_unit_name(&mut self, unit_name: ServiceUnitName) {
-        self.unit_name = Some(unit_name);
+        self.set_service_unit_name(unit_name);
+    }
+
+    /// Sets the Service Unit Name for this [UnitRegistrationArgs].
+    pub fn set_service_unit_name(&mut self, service_unit_name: ServiceUnitName) {
+        self.unit_name = Some(service_unit_name);
     }
 
     /// Returns the Unit Type set for this [UnitRegistrationArgs].

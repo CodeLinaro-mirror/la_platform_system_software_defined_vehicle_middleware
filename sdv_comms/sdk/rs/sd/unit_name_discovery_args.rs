@@ -37,10 +37,16 @@ impl UnitNameDiscoveryArgs {
         ffi_str::bytes_to_str(&self.0.service_bundle_name).expect("Invalid service bundle name")
     }
 
-    /// Returns a str for the Unit Name of this UnitNameDiscoveryArgs.
-    pub fn get_unit_name(&self) -> Option<&str> {
+    /// Returns a str for the Service Unit Name of this UnitNameDiscoveryArgs.
+    pub fn get_service_unit_name(&self) -> Option<&str> {
         Some(ffi_str::bytes_to_str(&self.0.unit_name).expect("Invalid unit name"))
             .filter(|unit_name| !unit_name.is_empty())
+    }
+
+    /// Returns a str for the Service Unit Name of this UnitNameDiscoveryArgs.
+    #[deprecated(note = "Use get_service_unit_name instead")]
+    pub fn get_unit_name(&self) -> Option<&str> {
+        self.get_service_unit_name()
     }
 
     /// Returns a str for the SDV VM Name of this UnitNameDiscoveryArgs.

@@ -124,9 +124,8 @@ rust_binary {
 }
 
 // For IVI, which does not have a VPM service, on A16.
-// TODO: b/462379676 - Should be renamed to sdv_sd_agent_ivi
 rust_binary {
-    name: "sdv_sd_agent_no_vpm",
+    name: "sdv_sd_agent_ivi",
     defaults: [
         "sdv_sd_agent_binary_defaults",
     ],
@@ -252,7 +251,7 @@ rust_library {
     rustlibs: [
     ],
     visibility: [
-        "//system/software_defined_vehicle/core_services/service_discovery/sdv_sd_agent/tests:__subpackages__",
+        "//system/software_defined_vehicle/middleware/service_discovery/sdv_sd_agent/tests:__subpackages__",
     ],
 }
 

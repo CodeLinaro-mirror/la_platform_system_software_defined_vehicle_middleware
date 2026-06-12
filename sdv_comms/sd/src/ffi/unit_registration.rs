@@ -18,7 +18,7 @@ use sdv_comms_common::{ffi_str, try_status};
 #[cfg(not(comms_stack_stub))]
 use sdv_comms_id::names::ServiceUnitName;
 use sdv_comms_stack_ffi_macro::{comms_stack_ffi_fn, comms_stack_ffi_struct};
-use sdv_status_rs::{derive, sdv_status_t, SdvStatus, SdvStatusCode};
+use sdv_status_rs::{SdvStatus, SdvStatusCode, derive, sdv_status_t};
 use std::ffi::{c_char, c_uchar};
 use std::slice;
 use std::str::FromStr;
@@ -70,7 +70,7 @@ pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_destroy(
     }
 }
 
-/// Sets value for UnitName of the UnitRegistrationArgs.
+/// Sets value for service unit name of the UnitRegistrationArgs.
 ///
 /// The input value must be a valid ASCII C string with a terminating NUL (\0) character. The
 /// string must be at most [ASDV_UNIT_NAME_SIZE_BYTES] bytes (including the NUL (\0) character).
@@ -92,7 +92,7 @@ pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_destroy(
 ///  - `str` must abide by the same safety requirements as parameter for CStr::from_ptr.
 #[comms_stack_ffi_fn]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_setUnitName(
+pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_setServiceUnitName(
     args: &mut ASDV_UnitRegistrationArgs,
     #[allow_ptr] str: *const c_uchar,
 ) -> sdv_status_t {
@@ -106,7 +106,21 @@ pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_setUnitName(
     }
 }
 
-/// Returns the set value for UnitName of the UnitRegistrationArgs.
+/// Sets value for ServiceUnitName of the UnitRegistrationArgs.
+///
+/// See [ASDV_UnitRegistrationArgs_setServiceUnitName] for details.
+#[deprecated(note = "Use ASDV_UnitRegistrationArgs_setServiceUnitName instead")]
+#[comms_stack_ffi_fn]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_setUnitName(
+    args: &mut ASDV_UnitRegistrationArgs,
+    #[allow_ptr] str: *const c_uchar,
+) -> sdv_status_t {
+    // SAFETY: safe because of the safety requirements for this function.
+    unsafe { ASDV_UnitRegistrationArgs_setServiceUnitName(args, str) }
+}
+
+/// Returns the set value for service unit name of the UnitRegistrationArgs.
 ///
 /// Parameters:
 ///    [IN] args: A valid pointer to the UnitRegistrationArgs object for which to get the UnitName
@@ -128,7 +142,7 @@ pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_setUnitName(
 ///  - `buf` must abide by the same safety requirements as parameters for slice::from_raw_parts_mut.
 #[comms_stack_ffi_fn]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_getUnitName(
+pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_getServiceUnitName(
     args: &ASDV_UnitRegistrationArgs,
     #[allow_ptr] buf: *mut c_uchar,
     buf_size: &mut u8,
@@ -153,6 +167,21 @@ pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_getUnitName(
         output_slice[..source_length].copy_from_slice(source_bytes);
         Ok(())
     }
+}
+
+/// Returns the set value for service unit name of the UnitRegistrationArgs.
+///
+/// See [ASDV_UnitRegistrationArgs_getUnitName] for details.
+#[deprecated(note = "Use ASDV_UnitRegistrationArgs_getServiceUnitName instead")]
+#[comms_stack_ffi_fn]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ASDV_UnitRegistrationArgs_getUnitName(
+    args: &ASDV_UnitRegistrationArgs,
+    #[allow_ptr] buf: *mut c_uchar,
+    buf_size: &mut u8,
+) -> sdv_status_t {
+    // SAFETY: safe because of the safety requirements for this function.
+    unsafe { ASDV_UnitRegistrationArgs_getServiceUnitName(args, buf, buf_size) }
 }
 
 /// Sets value for UnitType of the UnitRegistrationArgs.

@@ -863,5 +863,30 @@ TEST_F(RemoteAgentClientTest, RequestTerminate_UnregistersTopics) {
     EXPECT_FALSE(topic_manager_.FindTopic(kTestTopicName, /*local_only*/ false));
 }
 
+TEST_F(RemoteAgentClientTest, RaceTerminateDuringHandshake) {
+    PrepareClientAwaitingConnectResult();
+
+    std::promise<void> handshake_started;
+    std::promise<void> terminate_called;
+
+    EXPECT_CALL(handshaker_,
+                PerformHandshake(Address(static_cast<IConnection*>(connection_)), Eq(kTestVmName)))
+            .WillOnce([&](auto&, auto) {
+                handshake_started.set_value();
+                terminate_called.get_future().wait();
+                return kTestVmName;
+            });
+
+    connect_cb_(::sdv::SdvStatus(::sdv::SdvStatusCode::kOk));
+
+    ASSERT_EQ(handshake_started.get_future().wait_for(std::chrono::seconds(2)),
+              std::future_status::ready);
+
+    client_->RequestTerminate();
+    terminate_called.set_value();
+
+    client_.reset();
+}
+
 }  // namespace
 }  // namespace android::sdv::dt::agent::test

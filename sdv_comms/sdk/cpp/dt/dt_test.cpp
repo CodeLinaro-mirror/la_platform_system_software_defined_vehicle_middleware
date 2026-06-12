@@ -56,7 +56,7 @@ id::ServiceFqin _MakeTestServiceFqin() {
 ctx::Context _MakeTestContext() {
     // Create a Context object for
     auto fqin = _MakeTestServiceFqin();
-    return ctx::Context::CreateForTest(fqin);
+    return ctx::Context::Create(fqin).value();
 }
 
 std::string _MakeTestUnitName() {

@@ -50,7 +50,9 @@ public:
     bool IsValid() const;
 
     // Attribute setters.
+    [[deprecated("Use SetServiceUnitName instead")]]
     sdv::SdvStatus SetUnitName(const std::string& unit_name);
+    sdv::SdvStatus SetServiceUnitName(const std::string& service_unit_name);
     sdv::SdvStatus SetUnitType(const UnitType& unit_type);
     sdv::SdvStatus SetUnitMetadata(const UnitMetadata& metadata);
     sdv::SdvStatus SetServerUnitMetadata(const ServerUnitMetadata& metadata);
@@ -58,7 +60,9 @@ public:
     sdv::SdvStatus SetApplicationMetadata(const uint8_t* data, size_t data_len);
 
     // Attribute getters
+    [[deprecated("Use GetServiceUnitName instead")]]
     std::string GetUnitName() const;
+    std::string GetServiceUnitName() const;
     std::optional<UnitType> GetUnitType() const;
     UnitMetadata GetUnitMetadata() const;
     ServerUnitMetadata GetServerUnitMetadata() const;

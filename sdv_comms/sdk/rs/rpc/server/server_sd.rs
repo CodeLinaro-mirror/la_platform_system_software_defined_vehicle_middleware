@@ -93,8 +93,8 @@ impl SdvServiceRegistrar {
     }
 }
 
-async fn get_registration_agent(
-) -> SdvResult<binder::Strong<dyn IServiceRegistrationAgentAsync<Tokio>>> {
+async fn get_registration_agent()
+-> SdvResult<binder::Strong<dyn IServiceRegistrationAgentAsync<Tokio>>> {
     let descriptor = <BpServiceRegistrationAgent as IServiceRegistrationAgent>::get_descriptor()
         .to_owned()
         + "/default";
@@ -160,13 +160,13 @@ mod tests {
     use sdv_status_rs::SdvStatusCode;
     use std::str::FromStr;
 
+    use crate::ContextRef;
     use crate::id::ServiceFqin;
     use crate::rpc::server::SdvServiceRegistrar;
     use crate::rpc::server::ServiceRegistrar;
     use crate::sd::{ServerUnitMetadata, UnitMetadata, UnitRegistrationArgs, UnitType};
-    use crate::ContextRef;
-    use binder::binder_impl::Binder;
     use binder::Interface;
+    use binder::binder_impl::Binder;
 
     use crate::rpc::server::server_sd::get_rpc_agent;
     use crate::rpc::server::server_sd::request_registration_token;

@@ -69,8 +69,8 @@ private:
     ::sdv::SdvStatus SendSubscribeRequest(const std::string& topic_name, int32_t publication_id);
 
     // Moves the connection from CONNECT_WAIT to ACTIVE, executing any pending operations that were
-    // waiting for this transition.
-    void ActivateConnection(IConnectionHolder connection);
+    // waiting for this transition. Returns true if the connection was successfully activated.
+    bool ActivateConnection(IConnectionHolder connection);
 
     void HandleLastMessageResult(const proto::Payload_LastMessageResult& last_message_result);
     void HandleSubscribeResult(const proto::Payload_SubscribeResult& subscribe_result);

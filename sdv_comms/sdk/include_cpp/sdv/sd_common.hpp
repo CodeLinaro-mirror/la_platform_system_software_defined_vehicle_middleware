@@ -40,10 +40,18 @@ class HistoryReader;
 class Publisher;
 class Subscriber;
 }  // namespace dt
+
 namespace sd {
 
 // Forward declarations for friends.
 class UnitRegistrationArgs;
+
+// Forward declaration for ServiceUnit*Result aliases.
+struct ServiceUnitDefinition;
+
+// Result types for one-time lookup functions in SdvComms.
+using ServiceUnitListResult = sdv::SdvResult<std::vector<ServiceUnitDefinition>>;
+using ServiceUnitResult = sdv::SdvResult<ServiceUnitDefinition>;
 
 /*  Defines a Unit Type.
  *
@@ -255,7 +263,9 @@ public:
     std::string_view service_bundle_name() const;
 
     // If unit_name or sdv_vm_name is unset, these return empty strings.
+    [[deprecated("Use service_unit_name instead")]]
     std::string_view unit_name() const;
+    std::string_view service_unit_name() const;
     std::string_view sdv_vm_name() const;
 
 private:

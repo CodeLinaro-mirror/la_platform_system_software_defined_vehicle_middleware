@@ -57,13 +57,18 @@ bool UnitRegistrationArgs::IsValid() const {
     return handle_ != nullptr;
 }
 
-SdvStatus UnitRegistrationArgs::SetUnitName(const std::string& unit_name) {
+SdvStatus UnitRegistrationArgs::SetServiceUnitName(const std::string& service_unit_name) {
     if (!IsValid()) {
         return SdvStatus(SdvStatusCode::kInvalidArgument);
     }
 
-    auto status = ASDV_UnitRegistrationArgs_setUnitName(handle_, (unsigned char*)unit_name.c_str());
+    auto status = ASDV_UnitRegistrationArgs_setUnitName(handle_,
+                                                        (unsigned char*)service_unit_name.c_str());
     return SdvStatus(status);
+}
+
+SdvStatus UnitRegistrationArgs::SetUnitName(const std::string& unit_name) {
+    return SetServiceUnitName(unit_name);
 }
 
 SdvStatus UnitRegistrationArgs::SetUnitType(const UnitType& unit_type) {
@@ -116,7 +121,7 @@ SdvStatus UnitRegistrationArgs::SetApplicationMetadata(const uint8_t* data, size
     return SdvStatus(status);
 }
 
-std::string UnitRegistrationArgs::GetUnitName() const {
+std::string UnitRegistrationArgs::GetServiceUnitName() const {
     if (!IsValid()) {
         return "";
     }
@@ -136,6 +141,10 @@ std::string UnitRegistrationArgs::GetUnitName() const {
     }
 
     return result;
+}
+
+std::string UnitRegistrationArgs::GetUnitName() const {
+    return GetServiceUnitName();
 }
 
 std::optional<UnitType> UnitRegistrationArgs::GetUnitType() const {
