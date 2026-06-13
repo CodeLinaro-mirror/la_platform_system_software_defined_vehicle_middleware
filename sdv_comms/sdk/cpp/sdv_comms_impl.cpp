@@ -14,6 +14,8 @@
 
 #include "sdv_comms_impl.hpp"
 
+#include "dt/dt_publisher_impl.hpp"
+#include "dt/dt_subscriber_impl.hpp"
 #include "sd_listener_impl.hpp"
 #include "sd_lookup_impl.hpp"
 
@@ -59,8 +61,41 @@ sd::ServiceUnitResult SdvCommsImpl::GetUnit(const id::ServiceFqin& fqin,
     return sd::GetUnit(context_, fqin, unit_name);
 }
 
-std::unique_ptr<SdvComms> CreateSdvComms(const ctx::Context& context) {
-    return std::make_unique<SdvCommsImpl>(context);
+SdvComms::CreateResult<dt::Publisher> SdvCommsImpl::CreatePublisher(
+        sd::UnitRegistrationArgs unit_reg_args) {
+    return dt::PublisherImpl::Create(context_, std::move(unit_reg_args));
+}
+
+SdvComms::CreateResult<dt::Subscriber> SdvCommsImpl::CreateSubscriber(
+        const id::UnitIdentifier& unit_id, dt::Subscriber::CreateOptions options) {
+    return dt::SubscriberImpl::Create(context_, unit_id, options);
+}
+
+sdv::SdvResult<std::reference_wrapper<SdvComms>> GetSdvComms(const id::ServiceFqin& fqin) {
+    static id::ServiceFqin gFqin = fqin;
+    if (fqin != gFqin) {
+        return unexpected<SdvStatus>(SdvStatus(SdvStatusCode::kInvalidArgument,
+                                               "GetSdvComms called multiple times with "
+                                               "different FQINs."));
+    }
+    // NOTE: Any failure here is permanent within a given process's lifetime -- gSdvComms
+    // is only initialized once so we won't try again on a subsequent call.  Retry would
+    // require complexity and care to avoid concurrency issues, as well as additional
+    // testing.
+    // Permanent failure should be acceptable since a binary that encounters a failure
+    // here likely can't do anything useful and will exit, anyways.
+    static SdvComms* gSdvComms = []() -> SdvComms* {
+        auto context = ctx::Context::Create(gFqin);
+        if (!context.has_value()) {
+            return nullptr;
+        }
+        return new SdvCommsImpl(context.value());
+    }();
+    if (!gSdvComms) {
+        return unexpected<SdvStatus>(
+                SdvStatus(SdvStatusCode::kUnknown, "Failed to initialize SdvComms"));
+    }
+    return *gSdvComms;
 }
 
 }  // namespace sdv_comms

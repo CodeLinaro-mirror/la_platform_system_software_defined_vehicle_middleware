@@ -15,7 +15,8 @@
 use crate::mesh::VvmConfig;
 use crate::sha256::sha256;
 use anyhow::{Context, bail};
-use sdv_comms_id::ServiceFqin;
+use sdv_comms_id::names::VmName;
+use sdv_comms_id::{ServiceFqin, ServiceIdentity};
 use std::time::{Duration, Instant};
 
 /// Size of a u64 value, in bytes.
@@ -87,6 +88,62 @@ impl SidGenerator {
         )
     }
 }
+/// Checks if the number of VMs exceeds the maximum supported by the SID definition.
+fn check_too_many_vms(count: usize) -> anyhow::Result<()> {
+    // The SID construction uses the first byte to store the VM index. Therefore we cannot
+    // represent indexes larger than one byte.
+    if count > usize::from(u8::MAX) + 1 {
+        anyhow::bail!("VvmConfig has too many VMs");
+    }
+    Ok(())
+}
+
+fn get_valid_sorted_vm_names(vvm_config: &VvmConfig) -> anyhow::Result<Vec<VmName>> {
+    let sorted_vm_names = vvm_config.get_sorted_vm_names();
+    check_too_many_vms(sorted_vm_names.len())?;
+    Ok(sorted_vm_names)
+}
+
+fn calculate_vm_index(sorted_vm_names: &[VmName], vm_name: &str) -> anyhow::Result<u8> {
+    let vm_index = sorted_vm_names
+        .binary_search_by(|probe| probe.as_ref().cmp(vm_name))
+        .map_err(|_| anyhow::anyhow!("VM name {} not found in VvmConfig", vm_name))?;
+
+    let vm_index = u8::try_from(vm_index).context("Too many VMs in VvmConfig")?;
+
+    Ok(vm_index)
+}
+
+pub(crate) struct SidValidator {
+    sorted_vm_names: Vec<VmName>,
+}
+
+impl SidValidator {
+    pub(crate) fn create(vvm_config: &VvmConfig) -> anyhow::Result<Self> {
+        let sorted_vm_names = get_valid_sorted_vm_names(vvm_config)?;
+        Ok(Self { sorted_vm_names })
+    }
+
+    /// Validates that a ServiceIdentity's SID is within the range assigned to the VM stated in
+    /// its service FQIN.
+    pub(crate) fn validate(&self, identity: &ServiceIdentity) -> anyhow::Result<()> {
+        let vm_name = identity.fqin().vm_name().as_ref();
+        let expected_vm_index = calculate_vm_index(&self.sorted_vm_names, vm_name)?;
+
+        let vm_index = get_sid_vm_index(identity.sid());
+
+        if vm_index != expected_vm_index {
+            anyhow::bail!(
+                "SID VM index mismatch: expected {}, got {} for VM {}",
+                expected_vm_index,
+                vm_index,
+                vm_name
+            );
+        }
+
+        Ok(())
+    }
+}
 
 /// The SID of a given FQIN generated at the moment represented by UPTIME, with a given
 /// ATTEMPT_INDEX is:
@@ -137,6 +194,13 @@ fn compute_sid(
     Ok(u64::from_be_bytes(u64_bytes))
 }
 
+/// Returns the VM_INDEX of the given SID
+///
+/// See compute_sid() documentation for more info.
+fn get_sid_vm_index(sid: u64) -> u8 {
+    sid.to_be_bytes()[0]
+}
+
 /// Generates a BOOT_ID.
 fn generate_boot_id() -> anyhow::Result<Vec<u8>> {
     use openssl::bn::{BigNum, MsbOption};
@@ -154,25 +218,30 @@ fn generate_boot_id() -> anyhow::Result<Vec<u8>> {
 
 /// Calculates the VM_INDEX of the local VM.
 fn calculate_local_vm_index(vvm_config: &VvmConfig) -> anyhow::Result<u8> {
-    let mut all_vm_names: Vec<String> = Vec::new();
+    let all_vm_names = get_valid_sorted_vm_names(vvm_config)?;
 
-    let own_vm_name = String::from(vvm_config.own_cfg.name.clone());
+    calculate_vm_index(&all_vm_names, vvm_config.own_cfg.name.as_ref())
+}
 
-    all_vm_names.push(own_vm_name.clone());
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
 
-    for remote_cfg in &vvm_config.remote_cfgs {
-        all_vm_names.push(String::from(remote_cfg.name.clone()));
+    /// Builds an SID deterministically, for testing purposes.
+    ///
+    /// `vm_name` and `vvm_config` are used to fill the VM_INDEX part of the SID
+    /// (its first byte).
+    ///
+    /// `hash` is used as the value of the second byte. The remaining 6
+    /// bytes will be filled with zeroes.
+    pub(crate) fn build_sid(vm_name: &str, vvm_config: &VvmConfig, hash: u8) -> i64 {
+        let all_vm_names = vvm_config.get_sorted_vm_names();
+        let vm_index = calculate_vm_index(&all_vm_names, vm_name).unwrap();
+        let mut bytes = [0u8; 8];
+        bytes[0] = vm_index;
+        bytes[1] = hash;
+        i64::from_be_bytes(bytes)
     }
-
-    all_vm_names.sort();
-
-    if all_vm_names.len() > u8::MAX.into() {
-        bail!("VvmConfig has too many VMs");
-    }
-
-    // unwrap: It must be found, since we added it above.
-    // unwrap(2): We checked the length of the vector above, to ensure the index fits in a u8.
-    Ok(all_vm_names.binary_search(&own_vm_name).unwrap().try_into().unwrap())
 }
 
 #[cfg(test)]
@@ -181,6 +250,7 @@ mod tests {
     use crate::mesh::vvm_config::{VmConfig, create_test_uds_ca_pub};
     use std::cell::Cell;
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+    use test_support::build_sid;
     use vvmtruststore::CertificateRevocationList;
 
     fn create_service_fqin() -> ServiceFqin {
@@ -193,26 +263,79 @@ mod tests {
             .unwrap()
     }
 
+    fn vm_front_left_cfg() -> VmConfig {
+        VmConfig::new_for_testing(
+            "vm-front-left".to_owned().try_into().unwrap(),
+            "192.168.98.3:2001".parse().unwrap(),
+        )
+    }
+
+    fn vm_front_right_cfg() -> VmConfig {
+        VmConfig::new_for_testing(
+            "vm-front-right".to_owned().try_into().unwrap(),
+            "192.168.98.4:2002".parse().unwrap(),
+        )
+    }
+
+    fn vm_rear_left_cfg() -> VmConfig {
+        VmConfig::new_for_testing(
+            "vm-rear-left".to_owned().try_into().unwrap(),
+            "192.168.98.5:2003".parse().unwrap(),
+        )
+    }
+
     fn create_fake_vvmconfig() -> VvmConfig {
         VvmConfig {
             uds_ca_pub: create_test_uds_ca_pub().unwrap(),
             uds_ca_rev_list: CertificateRevocationList::default(),
             policies: vec![],
-            remote_cfgs: vec![
-                VmConfig::new_for_testing(
-                    "vm-front-right".to_owned().try_into().unwrap(),
-                    "192.168.98.4:2002".parse().unwrap(),
-                ),
-                VmConfig::new_for_testing(
-                    "vm-rear-left".to_owned().try_into().unwrap(),
-                    "192.168.98.5:2003".parse().unwrap(),
-                ),
-            ],
-            own_cfg: VmConfig::new_for_testing(
-                "vm-front-left".to_owned().try_into().unwrap(),
-                "192.168.98.3:2001".parse().unwrap(),
-            ),
+            remote_cfgs: vec![vm_front_right_cfg(), vm_rear_left_cfg()],
+            own_cfg: vm_front_left_cfg(),
         }
+    }
+
+    fn create_fake_vvmconfig_front_right() -> VvmConfig {
+        VvmConfig {
+            uds_ca_pub: create_test_uds_ca_pub().unwrap(),
+            uds_ca_rev_list: CertificateRevocationList::default(),
+            policies: vec![],
+            remote_cfgs: vec![vm_front_left_cfg(), vm_rear_left_cfg()],
+            own_cfg: vm_front_right_cfg(),
+        }
+    }
+
+    fn create_fake_vvmconfig_rear_left() -> VvmConfig {
+        VvmConfig {
+            uds_ca_pub: create_test_uds_ca_pub().unwrap(),
+            uds_ca_rev_list: CertificateRevocationList::default(),
+            policies: vec![],
+            remote_cfgs: vec![vm_front_left_cfg(), vm_front_right_cfg()],
+            own_cfg: vm_rear_left_cfg(),
+        }
+    }
+
+    /// Creates a `ServiceIdentity` from a raw `sid` and `ServiceFqin`.
+    ///
+    /// Since `ServiceIdentity` is defined in the external `sdv_comms_id` library
+    /// and does not expose a public constructor, we must construct it by
+    /// creating its AIDL representation (`ServiceIdentityAidl`) and converting
+    /// it via `TryFrom`.
+    fn create_service_identity(sid: u64, fqin: &ServiceFqin) -> ServiceIdentity {
+        use google_sdv_identity::aidl::google::sdv::identity::ServiceFqin::ServiceFqin as ServiceFqinAidl;
+        use google_sdv_identity::aidl::google::sdv::identity::ServiceIdentity::EcPublicKey::EcPublicKey as EcPublicKeyAidl;
+        use google_sdv_identity::aidl::google::sdv::identity::ServiceIdentity::ServiceIdentity as ServiceIdentityAidl;
+
+        let aidl = ServiceIdentityAidl {
+            sid: sid as i64,
+            name: ServiceFqinAidl {
+                sdvVmName: fqin.vm_name().name().to_string(),
+                sdvPackageName: fqin.package_name().name().to_string(),
+                serviceBundleName: fqin.service_name().name().to_string(),
+                serviceInstanceName: fqin.instance_name().name().to_string(),
+            },
+            publicKey: EcPublicKeyAidl { keyValue: [0u8; 32] },
+        };
+        ServiceIdentity::try_from(aidl).unwrap()
     }
 
     #[test]
@@ -401,6 +524,83 @@ mod tests {
                 .to_string()
                 .contains(&format!("after {MAX_SID_GENERATION_RETRIES} retries"))
         );
+        Ok(())
+    }
+
+    /// Tests that an SID created by the SidGenerator passes SidValidator validation.
+    /// Test for vm-front-left (local)
+    #[test]
+    fn test_generated_sid_passes_validation_front_left() -> anyhow::Result<()> {
+        let fqin = create_service_fqin();
+        let vvm_config = create_fake_vvmconfig();
+        let sid_gen = SidGenerator::try_new(&vvm_config)?;
+        let sid = sid_gen.generate_sid(&fqin, &|_| false)?;
+        let sid_validator = SidValidator::create(&vvm_config)?;
+        let identity = create_service_identity(sid, &fqin);
+        assert!(sid_validator.validate(&identity).is_ok());
+        Ok(())
+    }
+
+    /// Tests that an SID created by the SidGenerator passes SidValidator validation.
+    /// Test for vm-front-right (local)
+    #[test]
+    fn test_generated_sid_passes_validation_front_right() -> anyhow::Result<()> {
+        let fqin = ServiceFqin::builder()
+            .vm_name("vm-front-right")
+            .package_name("com.goog.sdv")
+            .service_name("WindowManager")
+            .instance_name("main")
+            .build()
+            .unwrap();
+        let vvm_config = create_fake_vvmconfig_front_right();
+        let sid_gen = SidGenerator::try_new(&vvm_config)?;
+        let sid = sid_gen.generate_sid(&fqin, &|_| false)?;
+        let sid_validator = SidValidator::create(&vvm_config)?;
+        let identity = create_service_identity(sid, &fqin);
+        assert!(sid_validator.validate(&identity).is_ok());
+        Ok(())
+    }
+
+    /// Tests that an SID created by the SidGenerator passes SidValidator validation.
+    /// Test for vm-rear-left (local)
+    #[test]
+    fn test_generated_sid_passes_validation_rear_left() -> anyhow::Result<()> {
+        let fqin = ServiceFqin::builder()
+            .vm_name("vm-rear-left")
+            .package_name("com.goog.sdv")
+            .service_name("WindowManager")
+            .instance_name("main")
+            .build()
+            .unwrap();
+        let vvm_config = create_fake_vvmconfig_rear_left();
+        let sid_gen = SidGenerator::try_new(&vvm_config)?;
+        let sid = sid_gen.generate_sid(&fqin, &|_| false)?;
+        let sid_validator = SidValidator::create(&vvm_config)?;
+        let identity = create_service_identity(sid, &fqin);
+        assert!(sid_validator.validate(&identity).is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn test_validation_wrong_vm_index_err() -> anyhow::Result<()> {
+        let fqin = ServiceFqin::builder()
+            .vm_name("vm-front-left")
+            .package_name("com.goog.sdv")
+            .service_name("WindowManager")
+            .instance_name("main")
+            .build()?;
+
+        let vvm_config = create_fake_vvmconfig();
+        let sid_validator = SidValidator::create(&vvm_config)?;
+
+        // Build an SID with the VM_INDEX of a different VM
+        let wrong_sid = build_sid("vm-rear-left", &vvm_config, 0) as u64;
+
+        let identity = create_service_identity(wrong_sid, &fqin);
+        let result = sid_validator.validate(&identity);
+
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("SID VM index mismatch"));
         Ok(())
     }
 }

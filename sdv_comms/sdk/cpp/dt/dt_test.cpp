@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "../sdv_comms_impl.hpp"
+
 #include <android-base/logging.h>
 #include <gtest/gtest.h>
 #include <sdv/ctx.h>
@@ -28,7 +30,6 @@
 
 #include <callback_helpers.hpp>
 #include <ffi_helpers.hpp>
-#include <sdv/context.hpp>
 #include <sdv/dt_history_reader.hpp>
 #include <sdv/dt_instant_reader.hpp>
 #include <sdv/dt_publisher.hpp>
@@ -54,9 +55,12 @@ id::ServiceFqin _MakeTestServiceFqin() {
 }
 
 ctx::Context _MakeTestContext() {
-    // Create a Context object for
     auto fqin = _MakeTestServiceFqin();
     return ctx::Context::Create(fqin).value();
+}
+
+std::unique_ptr<SdvComms> _MakeTestComms() {
+    return std::make_unique<SdvCommsImpl>(_MakeTestContext());
 }
 
 std::string _MakeTestUnitName() {
@@ -84,37 +88,26 @@ sd::UnitRegistrationArgs _MakeTestUnitRegArgs(uint32_t version, uint32_t message
     return ura;
 }
 
-id::UnitIdentifier _MakeUnitIdentifier(const ctx::Context& context, const std::string& unit_name) {
-    auto service_id = context.GetSelfIdentity();
-    CHECK(service_id.has_value());
-    auto unit_id = id::UnitIdentifier::Create(service_id.value(), unit_name);
-    CHECK(unit_id.has_value());
-    return unit_id.value();
-}
-
-std::pair<id::UnitIdentifier, dt::Publisher> _MakeTestPublisher(const ctx::Context& context,
-                                                                uint32_t version,
-                                                                uint32_t message_size,
-                                                                uint32_t message_count) {
+std::pair<id::UnitIdentifier, std::unique_ptr<dt::Publisher>> _MakeTestPublisher(
+        SdvComms& comms, uint32_t version, uint32_t message_size, uint32_t message_count) {
     auto unit_reg_args = _MakeTestUnitRegArgs(version, message_size, message_count);
-
-    auto service_id = context.GetSelfIdentity();
+    auto service_id = comms.GetSelfIdentity();
     CHECK(service_id.has_value());
     // Have to do this before we pass ownership of unit_reg_args to publisher.
     auto unit_id = id::UnitIdentifier::Create(service_id.value(), unit_reg_args.GetUnitName());
     CHECK(unit_id.has_value());
 
-    auto pub_result = Publisher::Create(context, std::move(unit_reg_args));
+    auto pub_result = comms.CreatePublisher(std::move(unit_reg_args));
     CHECK(pub_result.has_value());
 
     return {unit_id.value(), std::move(pub_result.value())};
 }
 
-dt::Subscriber _MakeTestSubscriber(const ctx::Context& context,
-                                   const id::UnitIdentifier pub_unit_id,
-                                   bool fetch_last_message = false) {
+std::unique_ptr<dt::Subscriber> _MakeTestSubscriber(SdvComms& comms,
+                                                    const id::UnitIdentifier pub_unit_id,
+                                                    bool fetch_last_message = false) {
     auto sub_result =
-            Subscriber::Create(context, pub_unit_id, Subscriber::CreateOptions{fetch_last_message});
+            comms.CreateSubscriber(pub_unit_id, dt::Subscriber::CreateOptions{fetch_last_message});
     CHECK(sub_result.has_value());
     return std::move(sub_result.value());
 }
@@ -128,13 +121,13 @@ dt::HistoryReader _MakeTestHistoryReader(const ctx::Context& context,
 }
 
 TEST(Publisher, CreateBlockingSuccess) {
-    auto context = _MakeTestContext();
+    auto comms = _MakeTestComms();
     auto unit_reg_args = _MakeTestUnitRegArgs(97, 16, 80);
 
-    auto result = Publisher::Create(context, std::move(unit_reg_args));
+    auto result = comms->CreatePublisher(std::move(unit_reg_args));
     ASSERT_TRUE(result.has_value());
 
-    auto pub_md_out = result.value().GetMetadata();
+    auto pub_md_out = result.value()->GetMetadata();
     ASSERT_TRUE(pub_md_out.IsValid());
     EXPECT_EQ(pub_md_out.GetVersion(), 97U);
     EXPECT_EQ(pub_md_out.GetMessageSize(), 16U);
@@ -142,37 +135,31 @@ TEST(Publisher, CreateBlockingSuccess) {
 }
 
 TEST(Publisher, InvalidArgumentChecks) {
-    auto context = _MakeTestContext();
+    auto comms = _MakeTestComms();
     auto unit_reg_args = _MakeTestUnitRegArgs(97, 16, 80);
 
-    auto result = Publisher::Create(context, std::move(unit_reg_args));
+    auto result = comms->CreatePublisher(std::move(unit_reg_args));
     ASSERT_TRUE(result.has_value());
-    auto& original = result.value();
+    auto original = std::move(result.value());
 
     unsigned char buffer[80];
     void* a_null_ptr = nullptr;
 
-    EXPECT_EQ(original.WriteMessages(a_null_ptr, sizeof(buffer)).error().getStatusCode(),
+    EXPECT_EQ(original->WriteMessages(a_null_ptr, sizeof(buffer)).error().getStatusCode(),
               SdvStatusCode::kInvalidArgument);
-    EXPECT_EQ(original.WriteMessages(buffer, 0).error().getStatusCode(),
-              SdvStatusCode::kInvalidArgument);
-
-    auto dest = std::move(original);  // Move from original to render it invalid.
-    EXPECT_FALSE(original.IsValid());
-    EXPECT_FALSE(original.GetMetadata().IsValid());
-    EXPECT_EQ(original.WriteMessages(buffer, sizeof(buffer)).error().getStatusCode(),
+    EXPECT_EQ(original->WriteMessages(buffer, 0).error().getStatusCode(),
               SdvStatusCode::kInvalidArgument);
 }
 
 TEST(Subscriber, CreateBlockingSuccess) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 94, 199, 300);
+    auto comms = _MakeTestComms();
+    auto [unit_id, pub] = _MakeTestPublisher(*comms, 94, 199, 300);
 
-    auto result = Subscriber::Create(context, unit_id, Subscriber::CreateOptions());
+    auto result = comms->CreateSubscriber(unit_id, dt::Subscriber::CreateOptions());
     ASSERT_TRUE(result.has_value());
 
     // Verify correct metadata.
-    auto pub_md = result.value().GetMetadata();
+    auto pub_md = result.value()->GetMetadata();
     ASSERT_TRUE(pub_md.IsValid());
     // EXPECT_EQ(pub_md.GetVersion(), 94U);
     EXPECT_EQ(pub_md.GetMessageSize(), 199U);
@@ -180,133 +167,122 @@ TEST(Subscriber, CreateBlockingSuccess) {
 }
 
 TEST(Subscriber, InvalidArgumentChecks) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 94, 80, 20);
+    auto comms = _MakeTestComms();
+    auto [unit_id, pub] = _MakeTestPublisher(*comms, 94, 80, 20);
 
-    auto result = Subscriber::Create(context, unit_id, Subscriber::CreateOptions());
+    auto result = comms->CreateSubscriber(unit_id, dt::Subscriber::CreateOptions());
     ASSERT_TRUE(result.has_value());
-    auto& original = result.value();
+    auto original = std::move(result.value());
 
     unsigned char buffer[80];
     void* a_null_ptr = nullptr;
 
-    EXPECT_EQ(original.ReadMessages(a_null_ptr, sizeof(buffer)).error().getStatusCode(),
+    EXPECT_EQ(original->ReadMessages(a_null_ptr, sizeof(buffer)).error().getStatusCode(),
               SdvStatusCode::kInvalidArgument);
-    EXPECT_EQ(original.ReadMessages(buffer, 0).error().getStatusCode(),
+    EXPECT_EQ(original->ReadMessages(buffer, 0).error().getStatusCode(),
               SdvStatusCode::kInvalidArgument);
-
-    auto dest = std::move(original);  // Move from original to render it invalid.
-    EXPECT_FALSE(original.IsValid());
-    EXPECT_FALSE(original.GetMetadata().IsValid());
-    EXPECT_EQ(original.AvailableToRead().error().getStatusCode(), SdvStatusCode::kInvalidArgument);
-    EXPECT_EQ(original.ReadMessages(buffer, sizeof(buffer)).error().getStatusCode(),
-              SdvStatusCode::kInvalidArgument);
-    EXPECT_EQ(original.SetNotificationHandler([](auto _) { return SdvStatusCode::kUnimplemented; })
-                      .getStatusCode(),
-              SdvStatusCode::kInvalidArgument);
-    EXPECT_EQ(original.ClearNotificationHandler().getStatusCode(), SdvStatusCode::kInvalidArgument);
 }
 
 TEST(PublisherSubscriber, WriteAndReadMessages) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 94, 8, 100);
-    auto sub = _MakeTestSubscriber(context, unit_id);
+    auto comms = _MakeTestComms();
+    auto [unit_id, pub] = _MakeTestPublisher(*comms, 94, 8, 100);
+    auto sub = _MakeTestSubscriber(*comms, unit_id);
 
     uint8_t pub_buf[] = {0xd, 0xe, 0xa, 0xd, 0xb, 0xe, 0xe, 0xf};
-    auto write_result = pub.WriteMessages(pub_buf, sizeof(pub_buf));
+    auto write_result = pub->WriteMessages(pub_buf, sizeof(pub_buf));
     ASSERT_TRUE(write_result.has_value());
     EXPECT_EQ(write_result.value(), 1U);
 
-    auto available_result = sub.AvailableToRead();
+    auto available_result = sub->AvailableToRead();
     ASSERT_TRUE(available_result.has_value());
     EXPECT_EQ(available_result.value(), 1U);
 
     uint8_t sub_buf[] = {0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0};
-    auto read_result = sub.ReadMessages(sub_buf, sizeof(sub_buf));
+    auto read_result = sub->ReadMessages(sub_buf, sizeof(sub_buf));
     ASSERT_TRUE(read_result.has_value()) << "Error from ReadMessages: " << read_result.error();
     EXPECT_EQ(read_result.value(), 1U);
     EXPECT_EQ(memcmp(pub_buf, sub_buf, sizeof(pub_buf)), 0);
 
-    available_result = sub.AvailableToRead();
+    available_result = sub->AvailableToRead();
     ASSERT_TRUE(available_result.has_value());
     EXPECT_EQ(available_result.value(), 0U);
 }
 
 TEST(PublisherSubscriber, ReadWhenNothingAvailable) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 94, 8, 100);
-    auto sub = _MakeTestSubscriber(context, unit_id);
+    auto comms = _MakeTestComms();
+    auto [unit_id, pub] = _MakeTestPublisher(*comms, 94, 8, 100);
+    auto sub = _MakeTestSubscriber(*comms, unit_id);
 
-    auto available_result = sub.AvailableToRead();
+    auto available_result = sub->AvailableToRead();
     ASSERT_TRUE(available_result.has_value());
     EXPECT_EQ(available_result.value(), 0U);
 
     uint8_t sub_buf[] = {0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0};
-    auto read_result = sub.ReadMessages(sub_buf, sizeof(sub_buf));
+    auto read_result = sub->ReadMessages(sub_buf, sizeof(sub_buf));
     EXPECT_TRUE(read_result.has_value());
     EXPECT_EQ(read_result.value(), 0U);
 }
 
 TEST(PublisherSubscriber, CreateSubscriberFetchLastMessageFalse) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 93, 8, 100);
+    auto comms = _MakeTestComms();
+    auto [unit_id, pub] = _MakeTestPublisher(*comms, 93, 8, 100);
 
     // Do the write before we create the subscriber
     uint8_t pub_buf[] = {0xd, 0xe, 0xa, 0xd, 0xb, 0xe, 0xe, 0xf};
-    ASSERT_EQ(pub.WriteMessages(pub_buf, sizeof(pub_buf)).value(), 1U);
+    ASSERT_EQ(pub->WriteMessages(pub_buf, sizeof(pub_buf)).value(), 1U);
 
-    auto sub = _MakeTestSubscriber(context, unit_id, /* fetch_last_message */ false);
+    auto sub = _MakeTestSubscriber(*comms, unit_id, /* fetch_last_message */ false);
 
     // NOTE: This fails as AvailableToRead is returning 1.
-    auto available_result = sub.AvailableToRead();
+    auto available_result = sub->AvailableToRead();
     ASSERT_TRUE(available_result.has_value());
     EXPECT_EQ(available_result.value(), 0U);
 }
 
 TEST(PublisherSubscriber, CreateSubscriberFetchLastMessageTrue) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 92, 8, 100);
+    auto comms = _MakeTestComms();
+    auto [unit_id, pub] = _MakeTestPublisher(*comms, 92, 8, 100);
 
     // Do two writes before we create the subscriber
     uint8_t pub_buf_1[] = {0x1, 0x1, 0x1, 0x1, 0x1, 0x1, 0x1, 0x1};
-    auto write_result = pub.WriteMessages(pub_buf_1, sizeof(pub_buf_1));
+    auto write_result = pub->WriteMessages(pub_buf_1, sizeof(pub_buf_1));
     ASSERT_TRUE(write_result.has_value());
     EXPECT_EQ(write_result.value(), 1U);
 
     uint8_t pub_buf_2[] = {0x2, 0x2, 0x2, 0x2, 0x2, 0x2, 0x2, 0x2};
-    write_result = pub.WriteMessages(pub_buf_2, sizeof(pub_buf_2));
+    write_result = pub->WriteMessages(pub_buf_2, sizeof(pub_buf_2));
     ASSERT_TRUE(write_result.has_value());
     EXPECT_EQ(write_result.value(), 1U);
 
-    auto sub = _MakeTestSubscriber(context, unit_id, /* fetch_last_message */ true);
+    auto sub = _MakeTestSubscriber(*comms, unit_id, /* fetch_last_message */ true);
 
     // We wrote two messages but should only see one available.
-    auto available_result = sub.AvailableToRead();
+    auto available_result = sub->AvailableToRead();
     ASSERT_TRUE(available_result.has_value());
     EXPECT_EQ(available_result.value(), 1U);
 
     // Check that the second message written is the one the subscriber sees.
     uint8_t sub_buf[] = {0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0};
-    auto read_result = sub.ReadMessages(sub_buf, sizeof(sub_buf));
+    auto read_result = sub->ReadMessages(sub_buf, sizeof(sub_buf));
     ASSERT_TRUE(read_result.has_value());
     EXPECT_EQ(read_result.value(), 1U);
     EXPECT_EQ(memcmp(sub_buf, pub_buf_2, sizeof(sub_buf)), 0);
 }
 
 TEST(PublisherSubscriber, WriteTriggersNotificationHandler) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 93, 8, 100);
-    auto sub = _MakeTestSubscriber(context, unit_id);
+    auto comms = _MakeTestComms();
+    auto [unit_id, pub] = _MakeTestPublisher(*comms, 93, 8, 100);
+    auto sub = _MakeTestSubscriber(*comms, unit_id);
 
     auto [recorder, callback] = MakeEventRecordingCallback<Subscriber::NotificationType>();
 
-    ASSERT_TRUE(sub.SetNotificationHandler(std::move(callback)).isOk());
+    ASSERT_TRUE(sub->SetNotificationHandler(std::move(callback)).isOk());
     // We don't expect any event yet since no data has been written to the FMQ.
     ASSERT_FALSE(recorder->WaitForNthEvent(1));
 
     // Do a write.
     uint8_t pub_buf[] = {0xd, 0xe, 0xa, 0xd, 0xb, 0xe, 0xe, 0xf};
-    ASSERT_EQ(pub.WriteMessages(pub_buf, sizeof(pub_buf)).value(), 1U);
+    ASSERT_EQ(pub->WriteMessages(pub_buf, sizeof(pub_buf)).value(), 1U);
 
     // Wait for the recorder to receive an event.
     ASSERT_TRUE(recorder->WaitForNthEvent(1));
@@ -316,101 +292,101 @@ TEST(PublisherSubscriber, WriteTriggersNotificationHandler) {
 }
 
 TEST(PublisherSubscriber, ClearNotificationHandler) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 93, 8, 100);
-    auto sub = _MakeTestSubscriber(context, unit_id);
+    auto comms = _MakeTestComms();
+    auto [unit_id, pub] = _MakeTestPublisher(*comms, 93, 8, 100);
+    auto sub = _MakeTestSubscriber(*comms, unit_id);
 
     auto [recorder, callback] = MakeEventRecordingCallback<Subscriber::NotificationType>();
-    ASSERT_TRUE(sub.SetNotificationHandler(std::move(callback)).isOk());
+    ASSERT_TRUE(sub->SetNotificationHandler(std::move(callback)).isOk());
     // We don't expect any event yet since no data has been written to the FMQ.
     ASSERT_FALSE(recorder->WaitForNthEvent(1));
 
     // Do a write.
     uint8_t pub_buf[] = {0xd, 0xe, 0xa, 0xd, 0xb, 0xe, 0xe, 0xf};
-    ASSERT_EQ(pub.WriteMessages(pub_buf, sizeof(pub_buf)).value(), 1U);
+    ASSERT_EQ(pub->WriteMessages(pub_buf, sizeof(pub_buf)).value(), 1U);
 
     ASSERT_TRUE(recorder->WaitForNthEvent(1));
     EXPECT_NE(recorder->GetEvent(0), std::nullopt);
 
-    ASSERT_TRUE(sub.ClearNotificationHandler().isOk());
+    ASSERT_TRUE(sub->ClearNotificationHandler().isOk());
 
     // Expect the terminal callback that provides no value
     ASSERT_TRUE(recorder->WaitForNthEvent(2));
     EXPECT_EQ(recorder->GetEvent(1), std::nullopt);
 
     // Do another write, check that no event arrives.
-    ASSERT_EQ(pub.WriteMessages(pub_buf, sizeof(pub_buf)).value(), 1U);
+    ASSERT_EQ(pub->WriteMessages(pub_buf, sizeof(pub_buf)).value(), 1U);
     ASSERT_FALSE(recorder->WaitForNthEvent(3));
 }
 
 TEST(PublisherSubscriber, ReplaceNotificationHandler) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 93, 8, 100);
-    auto sub = _MakeTestSubscriber(context, unit_id);
+    auto comms = _MakeTestComms();
+    auto [unit_id, pub] = _MakeTestPublisher(*comms, 93, 8, 100);
+    auto sub = _MakeTestSubscriber(*comms, unit_id);
 
     auto [recorder_1, callback_1] = MakeEventRecordingCallback<Subscriber::NotificationType>();
-    ASSERT_TRUE(sub.SetNotificationHandler(std::move(callback_1)).isOk());
+    ASSERT_TRUE(sub->SetNotificationHandler(std::move(callback_1)).isOk());
     // We don't expect any event yet since no data has been written to the FMQ.
     ASSERT_FALSE(recorder_1->WaitForNthEvent(1));
 
     // Do a write.
     uint8_t pub_buf[] = {0xd, 0xe, 0xa, 0xd, 0xb, 0xe, 0xe, 0xf};
-    ASSERT_EQ(pub.WriteMessages(pub_buf, sizeof(pub_buf)).value(), 1U);
+    ASSERT_EQ(pub->WriteMessages(pub_buf, sizeof(pub_buf)).value(), 1U);
 
     ASSERT_TRUE(recorder_1->WaitForNthEvent(1));
     EXPECT_NE(recorder_1->GetEvent(0), std::nullopt);
 
     // Create and install a different callback
     auto [recorder_2, callback_2] = MakeEventRecordingCallback<Subscriber::NotificationType>();
-    ASSERT_TRUE(sub.SetNotificationHandler(std::move(callback_2)).isOk());
+    ASSERT_TRUE(sub->SetNotificationHandler(std::move(callback_2)).isOk());
 
     // First callback gets terminator
     ASSERT_TRUE(recorder_1->WaitForNthEvent(2));
     EXPECT_EQ(recorder_1->GetEvent(1), std::nullopt);
 
     // Do another write, check that only second callback gets event.
-    ASSERT_EQ(pub.WriteMessages(pub_buf, sizeof(pub_buf)).value(), 1U);
+    ASSERT_EQ(pub->WriteMessages(pub_buf, sizeof(pub_buf)).value(), 1U);
     ASSERT_TRUE(recorder_2->WaitForNthEvent(1));
     ASSERT_FALSE(recorder_1->WaitForNthEvent(3));
 }
 
 TEST(PublisherSubscriber, NotificationHandlerTerminatesOnSubscriberDestruction) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 93, 8, 100);
+    auto comms = _MakeTestComms();
+    auto [unit_id, pub] = _MakeTestPublisher(*comms, 93, 8, 100);
 
     auto [recorder, callback] = MakeEventRecordingCallback<Subscriber::NotificationType>();
 
     {  // Scope to control sub lifetime
-        auto sub = _MakeTestSubscriber(context, unit_id);
-        ASSERT_TRUE(sub.SetNotificationHandler(std::move(callback)).isOk());
+        auto sub = _MakeTestSubscriber(*comms, unit_id);
+        ASSERT_TRUE(sub->SetNotificationHandler(std::move(callback)).isOk());
     }
 
-    ASSERT_TRUE(recorder->WaitForNthEvent(0));
+    ASSERT_TRUE(recorder->WaitForNthEvent(1));
     EXPECT_EQ(recorder->GetEvent(0), std::nullopt);
 }
 
 TEST(PublisherSubscriber, DISABLED_NotificationHandlerTerminatesOnPublisherDestruction) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 93, 8, 100);
-    // Put the Subscriber in an optional so we can .reset() to destroy it.
-    auto sub = _MakeTestSubscriber(context, unit_id);
+    auto comms = _MakeTestComms();
+    auto [unit_id, pub] = _MakeTestPublisher(*comms, 93, 8, 100);
+    auto sub = _MakeTestSubscriber(*comms, unit_id);
 
     auto [recorder, callback] = MakeEventRecordingCallback<Subscriber::NotificationType>();
-    ASSERT_TRUE(sub.SetNotificationHandler(std::move(callback)).isOk());
+    ASSERT_TRUE(sub->SetNotificationHandler(std::move(callback)).isOk());
 
     {
         // Move pub into another instance that will get destroyed at the end of this scope.
-        Publisher doomed_pub = std::move(pub);
+        auto doomed_pub = std::move(pub);
     }
 
-    ASSERT_TRUE(recorder->WaitForNthEvent(0));
+    ASSERT_TRUE(recorder->WaitForNthEvent(1));
     EXPECT_EQ(recorder->GetEvent(0), std::nullopt);
 }
 
 TEST(HistoryReader, CreateBlockingSuccess) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 94, 199, 300);
+    auto comms = _MakeTestComms();
+    auto [unit_id, pub] = _MakeTestPublisher(*comms, 94, 199, 300);
 
+    auto context = _MakeTestContext();
     auto result = HistoryReader::Create(context, unit_id, /* history_size = */ 10);
     ASSERT_TRUE(result.has_value());
 
@@ -423,9 +399,10 @@ TEST(HistoryReader, CreateBlockingSuccess) {
 }
 
 TEST(HistoryReader, InvalidArgumentChecks) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 94, 80, 20);
+    auto comms = _MakeTestComms();
+    auto [unit_id, pub] = _MakeTestPublisher(*comms, 94, 80, 20);
 
+    auto context = _MakeTestContext();
     auto result = HistoryReader::Create(context, unit_id, /* history_size = */ 10);
     ASSERT_TRUE(result.has_value());
     auto& original = result.value();
@@ -447,12 +424,13 @@ TEST(HistoryReader, InvalidArgumentChecks) {
 }
 
 TEST(PublisherHistoryReader, WriteAndReadMessages) {
+    auto comms = _MakeTestComms();
+    auto [unit_id, pub] = _MakeTestPublisher(*comms, 94, 8, 100);
     auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 94, 8, 100);
     auto hr = _MakeTestHistoryReader(context, unit_id, /* history_size = */ 3);
 
     uint8_t pub_buf[] = {0xd, 0xe, 0xa, 0xd, 0xb, 0xe, 0xe, 0xf};
-    auto write_result = pub.WriteMessages(pub_buf, sizeof(pub_buf));
+    auto write_result = pub->WriteMessages(pub_buf, sizeof(pub_buf));
     ASSERT_TRUE(write_result.has_value());
     EXPECT_EQ(write_result.value(), 1U);
 
@@ -480,29 +458,30 @@ TEST(PublisherHistoryReader, WriteAndReadMessages) {
 }
 
 TEST(PublisherHistoryReader, ReadWhenNothingAvailable) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 94, 8, 100);
-    auto sub = _MakeTestSubscriber(context, unit_id);
+    auto comms = _MakeTestComms();
+    auto [unit_id, pub] = _MakeTestPublisher(*comms, 94, 8, 100);
+    auto sub = _MakeTestSubscriber(*comms, unit_id);
 
-    auto available_result = sub.AvailableToRead();
+    auto available_result = sub->AvailableToRead();
     ASSERT_TRUE(available_result.has_value());
     EXPECT_EQ(available_result.value(), 0U);
 
     uint8_t sub_buf[] = {0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0};
-    auto read_result = sub.ReadMessages(sub_buf, sizeof(sub_buf));
+    auto read_result = sub->ReadMessages(sub_buf, sizeof(sub_buf));
     EXPECT_TRUE(read_result.has_value());
     EXPECT_EQ(read_result.value(), 0U);
 }
 
-TEST(PublisherInstantReader, GetLastMessageMessageBlocking) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 94, 8, 100);
+TEST(InstantReader, GetLastMessageMessageBlocking) {
+    auto comms = _MakeTestComms();
+    auto [unit_id, pub] = _MakeTestPublisher(*comms, 94, 8, 100);
 
     uint8_t pub_buf[] = {0xd, 0xe, 0xa, 0xd, 0xb, 0xe, 0xe, 0xf};
-    auto write_result = pub.WriteMessages(pub_buf, sizeof(pub_buf));
+    auto write_result = pub->WriteMessages(pub_buf, sizeof(pub_buf));
     ASSERT_TRUE(write_result.has_value());
     EXPECT_EQ(write_result.value(), 1U);
 
+    auto context = _MakeTestContext();
     auto read_result = InstantReader::GetLastMessage(context, unit_id);
     ASSERT_TRUE(read_result.has_value());
     auto read_message = read_result.value();
@@ -510,10 +489,11 @@ TEST(PublisherInstantReader, GetLastMessageMessageBlocking) {
     EXPECT_EQ(memcmp(pub_buf, read_message.data(), sizeof(pub_buf)), 0);
 }
 
-TEST(PublisherInstantReader, ReadWhenNothingAvailable) {
-    auto context = _MakeTestContext();
-    auto [unit_id, pub] = _MakeTestPublisher(context, 94, 8, 100);
+TEST(InstantReader, ReadWhenNothingAvailable) {
+    auto comms = _MakeTestComms();
+    auto [unit_id, pub] = _MakeTestPublisher(*comms, 94, 8, 100);
 
+    auto context = _MakeTestContext();
     auto read_result = InstantReader::GetLastMessage(context, unit_id);
     ASSERT_TRUE(read_result.has_value());
     auto read_message = read_result.value();

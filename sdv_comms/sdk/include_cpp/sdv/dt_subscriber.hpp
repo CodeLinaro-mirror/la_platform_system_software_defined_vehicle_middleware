@@ -14,14 +14,10 @@
 #pragma once
 
 #include <functional>
-#include <future>
+#include <optional>
 
-#include <sdv/context.hpp>
-#include <sdv/identity.hpp>
 #include <sdv/sd_common.hpp>
 #include <sdv/status.hpp>
-
-struct ASDV_SubscriptionHandle;
 
 namespace sdv_comms::dt {
 
@@ -31,16 +27,7 @@ namespace sdv_comms::dt {
  */
 class Subscriber {
 public:
-    // Moveable, not copyable.
-    Subscriber(Subscriber&&);
-    Subscriber(const Subscriber&) = delete;
-
-    // Destructor unsubscribes.
-    ~Subscriber();
-
-    // Test whether an instance contains a valid reference.
-    // An instance will become invalid when moved-from.
-    bool IsValid() const;
+    virtual ~Subscriber() = default;
 
     struct CreateOptions {
         /**
@@ -48,28 +35,8 @@ public:
          *  published to the topic. Otherwise, the subscriber will only
          *  receive messages published after the subscription was created.
          */
-        bool fetch_last_message;
+        bool fetch_last_message = false;
     };
-
-    using CreateResult = sdv::SdvResult<Subscriber>;
-
-    /**
-     * Remote blocking.
-     * Subscribes to a publication specified in unit_id and creates
-     * a DataTunnel subscription. Creating more than one Subscriber instances for
-     * the same UnitIdentifier will create independent objects with separate
-     * subscription related resources.
-     *
-     * Parameters:
-     *    [IN] context: Reference to the local SDV Comm Stack Context object
-     *    [IN] unit_id: UnitIdentifier of the publication to subscribe to
-     *    [IN] options: See Subscriber::Options struct for details.
-     *
-     * Return value:
-     *    SdvResult containing either a valid Subscriber or a non-OK SdvStatus.
-     */
-    static CreateResult Create(const ctx::Context& context, const id::UnitIdentifier& unit_id,
-                               CreateOptions options);
 
     /**
      * Non blocking.
@@ -79,10 +46,9 @@ public:
      * Parameters:
      *
      * Return value:
-     *    SdvResult that contains SdvStatus of the method call and, if
-     *    method succeeded, a constant reference to the publication metadata.
+     *    sd::PublisherUnitMetadata containing the publication metadata.
      */
-    sd::PublisherUnitMetadata GetMetadata() const;
+    virtual sd::PublisherUnitMetadata GetMetadata() const = 0;
 
     /**
      * Non blocking.
@@ -96,7 +62,7 @@ public:
      *    See ASDV_AvailableToRead() in libsdv_dt API for more details
      *    regarding buffer overflow handling.
      */
-    sdv::SdvResult<uint32_t> AvailableToRead() const;
+    virtual sdv::SdvResult<uint32_t> AvailableToRead() const = 0;
 
     /**
      * Non blocking.
@@ -114,7 +80,8 @@ public:
      *    See ASDV_ReadMessages() in libsdv_dt API for more details regarding
      *    buffer overflow handling.
      */
-    sdv::SdvResult<uint32_t> ReadMessages(void* _Nonnull messages, uint32_t buffer_size);
+    virtual sdv::SdvResult<uint32_t> ReadMessages(void* _Nonnull messages,
+                                                  uint32_t buffer_size) = 0;
 
     // Callback type for notifications.
     enum class NotificationType { Unknown, DataAvailable, Exception };
@@ -147,8 +114,8 @@ public:
      * Return value:
      *    Returns SdvStatusCode::kOk on success, otherwise an error code.
      */
-    sdv::SdvStatus SetNotificationHandler(NotificationCallback callback,
-                                          const uint32_t min_interval_ms = 0);
+    virtual sdv::SdvStatus SetNotificationHandler(NotificationCallback callback,
+                                                  const uint32_t min_interval_ms = 0) = 0;
 
     /**
      * Non blocking.
@@ -161,13 +128,7 @@ public:
      * Return value:
      *    Returns SdvStatusCode::kOk on success, otherwise an error code.
      */
-    sdv::SdvStatus ClearNotificationHandler();
-
-private:
-    explicit Subscriber(ASDV_SubscriptionHandle* _Nullable);
-    Subscriber() = delete;
-
-    ASDV_SubscriptionHandle* _Nullable handle_ = nullptr;
+    virtual sdv::SdvStatus ClearNotificationHandler() = 0;
 };
 
 }  // namespace sdv_comms::dt
