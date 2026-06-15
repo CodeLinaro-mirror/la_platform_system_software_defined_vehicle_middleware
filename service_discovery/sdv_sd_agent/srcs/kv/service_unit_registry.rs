@@ -264,7 +264,7 @@ mod tests {
         );
 
         let iter: Vec<(_, _, _)> = registry.iter().collect();
-        assert_that!(iter, empty());
+        assert_that!(iter, is_empty());
     }
 
     #[test]
@@ -282,7 +282,7 @@ mod tests {
     fn iter_empty() {
         let registry = ServiceUnitRegistry::default();
         let iter: Vec<(_, _, _)> = registry.iter().collect();
-        assert_that!(iter, empty());
+        assert_that!(iter, is_empty());
     }
 
     #[test]
