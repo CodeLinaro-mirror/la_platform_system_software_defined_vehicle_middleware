@@ -155,13 +155,18 @@ public:
      *    SdvResult containing either a Subscriber or a non-OK SdvStatus.
      */
     virtual CreateResult<dt::Subscriber> CreateSubscriber(
-            const id::UnitIdentifier& unit_id,
-            dt::Subscriber::CreateOptions options = dt::Subscriber::CreateOptions{}) = 0;
+            const id::UnitIdentifier& unit_id, dt::Subscriber::CreateOptions options) = 0;
+
+    // CreateSubscriber with default options.
+    // See dt::Subscriber::CreateOptions definition for default values.
+    CreateResult<dt::Subscriber> CreateSubscriber(const id::UnitIdentifier& unit_id) {
+        return CreateSubscriber(unit_id, dt::Subscriber::CreateOptions{});
+    }
 };
 
 /**
- * Get a (non-owning) pointer to a singleton SdvComms instance for the current process,
- * initializing and registering this process's identity if necessary.
+ * Get a reference to a singleton SdvComms instance for the current process, initializing
+ * and registering this process's identity if necessary.
  *
  * It's okay to call this multiple times per process, but note:
  *  - Calling a second time with a different FQIN than the first will result in error.
