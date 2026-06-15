@@ -26,7 +26,6 @@ cc_defaults {
         "libbase",
         "libutils",
     ],
-    vintf_fragments: [":rpc_agent_vintf_fragments"],
     static_libs: [
         "google.sdv.rpc-V2-ndk",
         "google.sdv.service_discovery.discovery-V2-ndk",
@@ -38,12 +37,17 @@ cc_defaults {
     ],
 }
 
+cc_defaults {
+    name: "rpcagent_binary_defaults",
+    defaults: ["rpcagent_defaults"],
+    vintf_fragment_modules: ["google.sdv.rpc-service.xml"],
+}
+
 // Usage within the platform
 cc_binary {
     name: "rpcagent",
     srcs: ["cpp/main.cpp"],
-    defaults: ["rpcagent_defaults"],
-    system_ext_specific: true,
+    defaults: ["rpcagent_binary_defaults"],
 }
 
 cc_binary {
