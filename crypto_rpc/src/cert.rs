@@ -14,17 +14,17 @@
 
 //! Certificate utils for RPC
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use openssl::{
     asn1::Asn1Time,
     ec::{EcGroup, EcKey},
-    hash::{hash, MessageDigest},
+    hash::{MessageDigest, hash},
     nid::Nid,
     pkey::{self, HasParams, PKey, PKeyRef, Private, Public},
     stack::Stack,
     x509::{
-        extension::KeyUsage, X509Builder, X509Extension, X509Name, X509NameEntryRef, X509NameRef,
-        X509Req, X509ReqBuilder, X509,
+        X509, X509Builder, X509Extension, X509Name, X509NameRef, X509Req, X509ReqBuilder,
+        extension::KeyUsage,
     },
 };
 
@@ -420,24 +420,21 @@ pub fn sd_subject_name(vm_name: &str) -> String {
 
 /// Return an X.509 common name as a String.
 pub fn x509_common_name_to_string(x509_name: &X509NameRef) -> anyhow::Result<String> {
-    let common_name: &X509NameEntryRef = x509_name
-        .entries()
-        .find(|name_entry| name_entry.object().nid() == Nid::COMMONNAME)
-        .ok_or(anyhow!("X.509 name does not have a \"common name\" entry."))?;
+    let mut entries = x509_name.entries();
+    let common_name = entries.next().ok_or_else(|| anyhow!("X.509 name is empty"))?;
+
+    ensure!(entries.next().is_none(), "X.509 name must have exactly one entry");
+
+    ensure!(common_name.object().nid() == Nid::COMMONNAME, "X.509 name entry is not a common name");
 
     Ok(common_name.data().as_utf8()?.to_string())
 }
 
 /// Returns a base32-encoded X.509 common name as a String.
 pub fn base32_x509_common_name_to_string(x509_name: &X509NameRef) -> anyhow::Result<String> {
-    let common_name: &X509NameEntryRef = x509_name
-        .entries()
-        .find(|name_entry| name_entry.object().nid() == Nid::COMMONNAME)
-        .ok_or(anyhow!("X.509 name does not have a \"common name\" entry."))?;
-
-    let decoded_bytes = BASE32_DNSSEC
-        .decode(common_name.data().as_slice())
-        .context("Common name is not base32-encoded")?;
+    let cn_str = x509_common_name_to_string(x509_name)?;
+    let decoded_bytes =
+        BASE32_DNSSEC.decode(cn_str.as_bytes()).context("Common name is not base32-encoded")?;
 
     Ok(String::from_utf8(decoded_bytes)?)
 }
@@ -627,6 +624,62 @@ mod tests {
         let extracted_common_name = base32_x509_common_name_to_string(&x509_name)?;
 
         assert_eq!(extracted_common_name.as_str(), TEST_NAME);
+
+        Ok(())
+    }
+
+    // The following DER certificates are used to test the failure paths for multi-valued
+    // RDNs and multiple RDNs within a subject name.
+    //
+    // They are generated via Python because the Rust `openssl` crate wrappers (specifically
+    // `X509NameBuilder`) hardcode the `set` parameter to `0` when calling the C FFI function
+    // `X509_NAME_add_entry_by_txt`, making it impossible to natively construct a multi-valued RDN
+    // in safe Rust without resorting to fragile raw pointers and manual FFI bindings.
+    //
+    // These files can be regenerated using the python script located at `test_data/gen_certs.py`.
+    /// Certificate where the Subject Name contains multiple Relative Distinguished Names (RDNs).
+    /// Each RDN contains a single Common Name (CN) attribute.
+    /// Subject: CN=<base32hex("instance1")>, CN=<base32hex("instance2")>
+    const MULTI_RDN_CERT_DER: &[u8] = include_bytes!("../test_data/multi_rdn.der");
+
+    /// Certificate where the Subject Name contains a single Relative Distinguished Name (RDN),
+    /// but that RDN is multi-valued and contains multiple Common Name (CN) attributes.
+    /// Subject: CN=<base32hex("instance1")> + CN=<base32hex("instance2")>
+    const SINGLE_RDN_MULTI_CN_CERT_DER: &[u8] =
+        include_bytes!("../test_data/single_rdn_multi_cn.der");
+
+    /// Certificate where the Subject Name contains a single Relative Distinguished Name (RDN),
+    /// and that RDN contains a single Common Name (CN) attribute.
+    /// Subject: CN=<base32hex("instance1")>
+    const SINGLE_RDN_SINGLE_CN_CERT_DER: &[u8] =
+        include_bytes!("../test_data/single_rdn_single_cn.der");
+
+    #[test]
+    fn common_name_to_string_single_rdn_single_cn_succeeds() -> Result<()> {
+        let cert = X509::from_der(SINGLE_RDN_SINGLE_CN_CERT_DER)?;
+
+        assert!(base32_x509_common_name_to_string(cert.subject_name()).is_ok());
+        assert!(x509_common_name_to_string(cert.subject_name()).is_ok());
+
+        Ok(())
+    }
+
+    #[test]
+    fn common_name_to_string_multiple_rdns_fails() -> Result<()> {
+        let multi_rdn_cert = X509::from_der(MULTI_RDN_CERT_DER)?;
+
+        assert!(base32_x509_common_name_to_string(multi_rdn_cert.subject_name()).is_err());
+        assert!(x509_common_name_to_string(multi_rdn_cert.subject_name()).is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn common_name_to_string_single_rdn_multiple_cns_fails() -> Result<()> {
+        let single_rdn_cert = X509::from_der(SINGLE_RDN_MULTI_CN_CERT_DER)?;
+
+        assert!(base32_x509_common_name_to_string(single_rdn_cert.subject_name()).is_err());
+        assert!(x509_common_name_to_string(single_rdn_cert.subject_name()).is_err());
 
         Ok(())
     }
