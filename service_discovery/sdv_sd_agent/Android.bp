@@ -100,8 +100,13 @@ rust_defaults {
         "sdv_sd@rust_defaults",
         "sdv@rust_defaults",
     ],
-    vintf_fragments: [":sdv_sd_agent_vintf_fragments"],
     prefer_rlib: true,
+}
+
+rust_defaults {
+    name: "sdv_sd_agent_binary_system_defaults",
+    defaults: ["sdv_sd_agent_binary_defaults"],
+    vintf_fragment_modules: ["google.sdv.sd-service.xml"],
 }
 
 // For Core, which has a VPM service, and relies on the google.sdv.service_bundles.identity service
@@ -112,7 +117,7 @@ rust_defaults {
 rust_binary {
     name: "sdv_sd_agent",
     defaults: [
-        "sdv_sd_agent_binary_defaults",
+        "sdv_sd_agent_binary_system_defaults",
     ],
     rustlibs: [
         "libnative_services_names",
@@ -120,14 +125,13 @@ rust_binary {
     features: [
         "vpm",
     ],
-    system_ext_specific: true,
 }
 
 // For IVI, which does not have a VPM service, on A16.
 rust_binary {
     name: "sdv_sd_agent_ivi",
     defaults: [
-        "sdv_sd_agent_binary_defaults",
+        "sdv_sd_agent_binary_system_defaults",
     ],
     rustlibs: [
         "google.sdv.privileged.gatewaynetworking-V2-rust",
@@ -139,7 +143,6 @@ rust_binary {
     shared_libs: [
         "libandroid_net",
     ],
-    system_ext_specific: true,
 }
 
 // For IVI, which does not have a VPM service, in the vendor partition on A15.
