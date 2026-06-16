@@ -34,8 +34,10 @@
 
 #include <libsdv_dt_core.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
+#include <condition_variable>
 #include <future>
 #include <map>
 #include <memory>
@@ -125,6 +127,74 @@ const AIBinder_Class* SampleBinderData::kClass =
         AIBinder_Class_define(SampleBinderData::kClassDescriptor.c_str(),
                               SampleBinderData::OnCreate, SampleBinderData::OnDestroy,
                               SampleBinderData::OnTransact);
+
+const char* g_executable_path = nullptr;
+
+struct TokenReceiverState {
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool has_token = false;
+    RegistrationToken received_token;
+
+    static TokenReceiverState& Get() {
+        static TokenReceiverState* instance = new TokenReceiverState();
+        return *instance;
+    }
+};
+
+class TokenReceiverBinder {
+public:
+    static const char* kClassDescriptor;
+    static const AIBinder_Class* kClass;
+
+    static void* OnCreate(void* args) { return args; }
+    static void OnDestroy(void* /*userData*/) {}
+
+    static binder_status_t OnTransact(AIBinder* /*binder*/, transaction_code_t code,
+                                      const AParcel* in, AParcel* /*out*/) {
+        if (code == 1) {  // transaction code 1
+            RegistrationToken token;
+            if (token.readFromParcel(in) == STATUS_OK) {
+                auto& state = TokenReceiverState::Get();
+                std::lock_guard<std::mutex> lock(state.mutex);
+                state.received_token = token;
+                state.has_token = true;
+                state.cv.notify_one();
+                return STATUS_OK;
+            }
+        }
+        return STATUS_UNKNOWN_TRANSACTION;
+    }
+
+    TokenReceiverBinder() { binder_ = AIBinder_new(kClass, this); }
+
+    ~TokenReceiverBinder() {
+        if (binder_) {
+            AIBinder_decStrong(binder_);
+        }
+    }
+
+    AIBinder* GetBinder() { return binder_; }
+
+    static bool WaitForToken(RegistrationToken* out_token, std::chrono::seconds timeout) {
+        auto& state = TokenReceiverState::Get();
+        std::unique_lock<std::mutex> lock(state.mutex);
+        if (state.cv.wait_for(lock, timeout, [&state] { return state.has_token; })) {
+            *out_token = state.received_token;
+            state.has_token = false;  // reset
+            return true;
+        }
+        return false;
+    }
+
+private:
+    AIBinder* binder_ = nullptr;
+};
+
+const char* TokenReceiverBinder::kClassDescriptor = "android.sdv.dt.agent.test.TokenReceiverBinder";
+const AIBinder_Class* TokenReceiverBinder::kClass =
+        AIBinder_Class_define(TokenReceiverBinder::kClassDescriptor, TokenReceiverBinder::OnCreate,
+                              TokenReceiverBinder::OnDestroy, TokenReceiverBinder::OnTransact);
 
 class DataTunnel_IAgentService_AIDL_Test : public testing::Test {
 protected:
@@ -771,4 +841,247 @@ TEST_F(DataTunnel_IAgentService_AIDL_Test, DumpsysLongArgument_DoesNotLeakStack)
     ASSERT_EQ(output, expected_output) << "Output contains unexpected data (potential stack leak)!";
 }
 
+TEST_F(DataTunnel_IAgentService_AIDL_Test,
+       RegisterPublicationWithForgedSidInToken_RegistersUnderRealSid) {
+    auto& state = GetDtAgentTestState();
+    const int64_t real_sid = state.service_identity.sid;
+    const int64_t forged_sid = real_sid + 1;
+
+    // 1. Start publisher creation by registering unit with ServiceRegistrationAgent
+    constexpr size_t message_size = 128;
+    constexpr size_t message_count = 32;
+    const char* service_unit_name = "data-tunnel-agent-forged-sid-test";
+    auto unit_type = UnitType{/*sdvPackageName*/ kFqin.sdvPackageName,
+                              /*serviceBundleName*/ kFqin.serviceBundleName,
+                              /*typeName*/ "Default"};
+
+    auto access_control = AccessControl{};
+    auto app_metadata =
+            ApplicationMetadata{/*typedMetadata*/ ApplicationMetadata::TypedMetadata{
+                                        PublisherUnitMetadata{/*version*/ 1, message_size,
+                                                              message_count}},
+                                /*valueHolder*/ {0, 1, 2, 3, 4}};
+
+    auto sr_agent = GetService<ServiceRegistrationAgent>();
+    ASSERT_NE(sr_agent, nullptr);
+
+    RegistrationToken token;
+    auto call_status = sr_agent->registerServiceUnit(service_unit_name, unit_type, access_control,
+                                                     app_metadata, &token);
+    ASSERT_TRUE(call_status.isOk())
+            << "registerServiceUnit failed: " << call_status.getDescription();
+
+    // 2. Forge the SID in the token's identity field
+    token.identity.sid = forged_sid;
+
+    // Create an FMQ instance for the publisher
+    auto pub_mq = std::make_unique<AidlMQ>(message_size * message_count);
+    ASSERT_TRUE(pub_mq->isValid()) << "Unable to create FMQ for publisher!";
+
+    auto pub_mq_desc = pub_mq->dupeDesc();
+    CHECK(ashmem_set_prot_region(pub_mq_desc.handle.fds[0].get(), PROT_READ) == 0)
+            << "Error from ashmem_set_prot_region: " << errno;
+
+    // 3. Call RegisterPublication. This should succeed because the binder token is valid
+    // and matches our caller SID, but it should register under real_sid, ignoring forged_sid.
+    PublicationDescriptor publication_descriptor_publ;
+    call_status =
+            state.dt_agent->RegisterPublication(token, pub_mq_desc, &publication_descriptor_publ);
+    ASSERT_TRUE(call_status.isOk())
+            << "RegisterPublication failed: " << call_status.getDescription();
+
+    // 4. Try to subscribe to the publication using the forged SID. This should fail
+    // because no publication was registered under the forged SID.
+    ServiceIdentity forged_identity = state.service_identity;
+    forged_identity.sid = forged_sid;
+
+    auto forged_unit_identifier = UnitIdentifier{/*identity*/ forged_identity,
+                                                 /*unit_name*/ service_unit_name};
+
+    PublicationDescriptor sub_desc_forged;
+    auto sub_status_forged =
+            state.dt_agent->SubscribeToPublication(forged_unit_identifier, &sub_desc_forged);
+    ASSERT_FALSE(sub_status_forged.isOk()) << "Subscribed to forged SID but it should have failed!";
+
+    // 5. Verify we can subscribe to the publication using the real SID. This should succeed
+    // because the publication was correctly registered under real_sid.
+    auto real_unit_identifier = UnitIdentifier{/*identity*/ state.service_identity,
+                                               /*unit_name*/ service_unit_name};
+
+    PublicationDescriptor sub_desc_real;
+    auto sub_status_real =
+            state.dt_agent->SubscribeToPublication(real_unit_identifier, &sub_desc_real);
+    ASSERT_TRUE(sub_status_real.isOk())
+            << "Failed to subscribe using real SID: " << sub_status_real.getDescription();
+}
+
+static int RunStolenTokenChildProcess(const char* service_name) {
+    // Start thread pool in child if needed
+    ABinderProcess_startThreadPool();
+
+    auto child_id_agent = GetService<IdentityAgent>();
+    if (!child_id_agent) {
+        fprintf(stderr, "Child: IdentityAgent not found!\n");
+        return 1;
+    }
+    auto child_sr_agent = GetService<ServiceRegistrationAgent>();
+    if (!child_sr_agent) {
+        fprintf(stderr, "Child: ServiceRegistrationAgent not found!\n");
+        return 1;
+    }
+
+    AIBinder* parent_binder = AServiceManager_waitForService(service_name);
+    if (!parent_binder) {
+        fprintf(stderr, "Child: Failed to get parent binder for service %s!\n", service_name);
+        return 1;
+    }
+    if (!AIBinder_associateClass(parent_binder, TokenReceiverBinder::kClass)) {
+        fprintf(stderr, "Child: Failed to associate class with parent binder!\n");
+        return 1;
+    }
+
+    ServiceFqin child_fqin = kFqin;
+    child_fqin.sdvPackageName = "com.android.sdv.data_tunnel.agent_test_child";
+
+    ServiceIdentity child_identity;
+    ndk::SpAIBinder link_to_death;
+    link_to_death.set(SampleBinderData::GetProcessAIBinder());
+
+    auto call_status =
+            child_id_agent->createIdentity(kPublicKey, child_fqin, link_to_death, &child_identity);
+    if (!call_status.isOk()) {
+        fprintf(stderr, "Child: createIdentity failed: %s\n", call_status.getDescription().c_str());
+        return 1;
+    }
+
+    constexpr size_t message_size = 128;
+    constexpr size_t message_count = 32;
+    const char* service_unit_name = "data-tunnel-agent-spoof-test-child";
+    auto unit_type = UnitType{/*sdvPackageName*/ child_fqin.sdvPackageName,
+                              /*serviceBundleName*/ child_fqin.serviceBundleName,
+                              /*typeName*/ "Default"};
+
+    auto access_control = AccessControl{};
+    auto app_metadata =
+            ApplicationMetadata{/*typedMetadata*/ ApplicationMetadata::TypedMetadata{
+                                        PublisherUnitMetadata{/*version*/ 1, message_size,
+                                                              message_count}},
+                                /*valueHolder*/ {0, 1, 2, 3, 4}};
+
+    RegistrationToken registration_token;
+    call_status = child_sr_agent->registerServiceUnit(service_unit_name, unit_type, access_control,
+                                                      app_metadata, &registration_token);
+    if (!call_status.isOk()) {
+        fprintf(stderr, "Child: registerServiceUnit failed: %s\n",
+                call_status.getDescription().c_str());
+        return 1;
+    }
+
+    // Pass the token back to the parent
+    AParcel* in = nullptr;
+    if (AIBinder_prepareTransaction(parent_binder, &in) != STATUS_OK) {
+        fprintf(stderr, "Child: AIBinder_prepareTransaction failed!\n");
+        return 1;
+    }
+    if (registration_token.writeToParcel(in) != STATUS_OK) {
+        fprintf(stderr, "Child: writeToParcel failed!\n");
+        return 1;
+    }
+    AParcel* out = nullptr;
+    if (AIBinder_transact(parent_binder, 1, &in, &out, 0) != STATUS_OK) {
+        fprintf(stderr, "Child: AIBinder_transact failed!\n");
+        return 1;
+    }
+    AParcel_delete(out);
+
+    return 0;
+}
+
+TEST_F(DataTunnel_IAgentService_AIDL_Test, RegisterPublicationWithStolenToken_Fails) {
+    // Start thread pool so we can receive binder transactions
+    ABinderProcess_startThreadPool();
+
+    auto sd_agent = GetService<ServiceDiscoveryAgent>();
+    ASSERT_NE(sd_agent, nullptr);
+
+    auto& state = GetDtAgentTestState();
+    const int64_t real_sid = state.service_identity.sid;
+
+    // Create the receiver binder and register it
+    auto receiver = std::make_unique<TokenReceiverBinder>();
+    const char* service_name = "sdv_dt_agent_test_receiver";
+    auto status = AServiceManager_addService(receiver->GetBinder(), service_name);
+    ASSERT_EQ(status, STATUS_OK) << "Failed to register TokenReceiverBinder service!";
+
+    pid_t pid = fork();
+    ASSERT_NE(pid, -1);
+
+    if (pid == 0) {
+        // Child process: execute ourselves with the special flag
+        // Exec is required here because libbinder is not fork()-safe; the exec means we do a
+        // necessary complete re-initialization of binder in the child.
+        if (g_executable_path == nullptr) {
+            fprintf(stderr, "Child: g_executable_path is null!\n");
+            exit(1);
+        }
+        execl(g_executable_path, g_executable_path, "--run-stolen-token", service_name, nullptr);
+        // If execl returns, it failed!
+        fprintf(stderr, "Child: execl failed: %s (path: %s)\n", strerror(errno), g_executable_path);
+        exit(1);
+    }
+
+    // Parent process
+    RegistrationToken child_token;
+    bool got_token = TokenReceiverBinder::WaitForToken(&child_token, std::chrono::seconds(5));
+
+    // Wait for child to exit and harvest it
+    int child_status = 0;
+    waitpid(pid, &child_status, 0);
+    ASSERT_TRUE(WIFEXITED(child_status) && WEXITSTATUS(child_status) == 0)
+            << "Child process failed with exit status: " << WEXITSTATUS(child_status);
+
+    ASSERT_TRUE(got_token) << "Failed to receive token from child process!";
+
+    // Verify token contains child SID (which should be different than real_sid)
+    const int64_t child_sid = child_token.identity.sid;
+    ASSERT_NE(child_sid, real_sid) << "Child SID is equal to parent's SID!";
+
+    /*
+     * Create an FMQ instance for the publisher
+     */
+    constexpr size_t message_size = 128;
+    constexpr size_t message_count = 32;
+    auto pub_mq = std::make_unique<AidlMQ>(message_size * message_count);
+    ASSERT_TRUE(pub_mq->isValid()) << "Unable to create FMQ for publisher!";
+
+    auto pub_mq_desc = pub_mq->dupeDesc();
+    CHECK(ashmem_set_prot_region(pub_mq_desc.handle.fds[0].get(), PROT_READ) == 0)
+            << "Error from ashmem_set_prot_region: " << errno;
+
+    /*
+     * Try to call RegisterPublication using child's token (which has child_sid != real_sid).
+     * This should fail with EX_SERVICE_SPECIFIC / ERROR_ACCESS_DENIED because of the SID mismatch.
+     */
+    PublicationDescriptor publication_descriptor_publ;
+    auto call_status = state.dt_agent->RegisterPublication(child_token, pub_mq_desc,
+                                                           &publication_descriptor_publ);
+    ASSERT_FALSE(call_status.isOk()) << "RegisterPublication should have failed but succeeded!";
+    ASSERT_EQ(call_status.getServiceSpecificError(),
+              static_cast<int32_t>(
+                      ::aidl::google::sdv::data_tunnel::IAgentService::ERROR_ACCESS_DENIED))
+            << "Expected ERROR_ACCESS_DENIED, got: " << call_status.getDescription();
+}
+
 }  // namespace android::sdv::dt::agent::test
+
+int main(int argc, char** argv) {
+    android::sdv::dt::agent::test::g_executable_path = argv[0];
+    if (argc > 1 && strcmp(argv[1], "--run-stolen-token") == 0) {
+        if (argc < 3) {
+            return 1;
+        }
+        return android::sdv::dt::agent::test::RunStolenTokenChildProcess(argv[2]);
+    }
+    testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
+}
