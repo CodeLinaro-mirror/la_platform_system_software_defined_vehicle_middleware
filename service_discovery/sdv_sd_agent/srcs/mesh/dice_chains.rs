@@ -44,7 +44,7 @@ const GREEN: &str = "green";
 
 // As opposed to the Android remote key provisioning procedure, during SDV authentication, the
 // remote (within the vehicle) VM does not directly challenge KeyMint, so the challenge is unused.
-const DUMMY_CHALLENGE: [u8; 3] = [1, 2, 3];
+const PLACEHOLDER_CHALLENGE: [u8; 3] = [1, 2, 3];
 
 const SECURE_WORLD_ISSUER: &str = "SecureWorldAttestKey";
 
@@ -224,7 +224,7 @@ fn construct_key_parameters(subject: &str) -> anyhow::Result<[KeyParameter; 8]> 
         KeyParameter { tag: Tag::DIGEST, value: KeyParameterValue::Digest(Digest::SHA_2_256) },
         KeyParameter {
             tag: Tag::ATTESTATION_CHALLENGE,
-            value: KeyParameterValue::Blob(Vec::from(DUMMY_CHALLENGE)),
+            value: KeyParameterValue::Blob(Vec::from(PLACEHOLDER_CHALLENGE)),
         },
         KeyParameter {
             tag: Tag::ATTESTATION_APPLICATION_ID,
@@ -260,7 +260,7 @@ impl AuthenticatedCsr {
         // public key we just created. This CSR is authenticated (signed) by the leaf CDI of the
         // Secure World DICE chain.
         let cbor = remotely_provisioned_component
-            .generateCertificateRequestV2(&[maced_attestation_pub], &DUMMY_CHALLENGE)?;
+            .generateCertificateRequestV2(&[maced_attestation_pub], &PLACEHOLDER_CHALLENGE)?;
 
         Ok(AuthenticatedCsr { cbor, attestation_key_blob })
     }

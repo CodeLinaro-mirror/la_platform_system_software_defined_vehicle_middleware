@@ -194,7 +194,9 @@ mod tests {
 
     #[test]
     fn test_unit_type_name_exceeds_max_length() {
-        let result = validate_unit_type_name("UnitTypeWith96_Symbols0123456789012345678901234000011110000111100001111000011110000111100001111x");
+        let result = validate_unit_type_name(
+            "UnitTypeWith96_Symbols0123456789012345678901234000011110000111100001111000011110000111100001111x",
+        );
         assert_eq!(
             result,
             Err(UnitTypeNameValidationError::ExceedsMaxLength(
