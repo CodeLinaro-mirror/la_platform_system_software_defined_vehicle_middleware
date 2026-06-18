@@ -43,8 +43,8 @@ extern "C" {
 
 struct prop_info {
     int i;
-};  // Dummy definition for mocking.
-static prop_info g_dummy_prop_info;
+};  // Placeholder definition for mocking.
+static prop_info g_placeholder_prop_info;
 static const prop_info* g_mock_prop_info = nullptr;
 static std::string g_mock_prop_value = "";
 
@@ -174,7 +174,7 @@ TEST_F(RpcAgentServerTest, GetNetworkInterfaceName_Success) {
     // Simulate __system_property_find finding the property
     // prop_info is an opaque type. We only need a non-NULL pointer for the mock,
     // as the actual content is not dereferenced by the mocked functions.
-    g_mock_prop_info = &g_dummy_prop_info;
+    g_mock_prop_info = &g_placeholder_prop_info;
     g_mock_prop_value = "eth0";
 
     std::string iface_name;
@@ -202,7 +202,7 @@ TEST_F(RpcAgentServerTest, GetNetworkInterfaceName_PropertyNotFound) {
 }
 
 TEST_F(RpcAgentServerTest, GetNetworkInterfaceName_PropertyEmpty) {
-    g_mock_prop_info = &g_dummy_prop_info;
+    g_mock_prop_info = &g_placeholder_prop_info;
     g_mock_prop_value = "";  // Empty value
 
     auto server = RpcAgentServer::startService();
@@ -216,7 +216,7 @@ TEST_F(RpcAgentServerTest, GetNetworkInterfaceName_PropertyEmpty) {
 }
 
 TEST_F(RpcAgentServerTest, RegisterServer_Success) {
-    g_mock_prop_info = &g_dummy_prop_info;
+    g_mock_prop_info = &g_placeholder_prop_info;
     g_mock_prop_value =
             "sdv_rpc";  // Valid interface name, ensure this interface exists or ioctl will fail
 
@@ -230,7 +230,7 @@ TEST_F(RpcAgentServerTest, RegisterServer_Success) {
             .WillOnce(::testing::Return(::ndk::ScopedAStatus::ok()));
 
     ::aidl::google::sdv::service_discovery::common::RegistrationToken token;
-    token.token = g_mock_transport_agent->asBinder();  // Dummy binder
+    token.token = g_mock_transport_agent->asBinder();  // Placeholder binder
     ::ndk::ScopedFileDescriptor fd;
 
     ::ndk::ScopedAStatus status = server->registerServer(token, &fd);
@@ -263,7 +263,7 @@ TEST_F(RpcAgentServerTest, RegisterServer_GetNetworkInterfaceFails) {
 }
 
 TEST_F(RpcAgentServerTest, RegisterServer_SetAgentMetadataFails) {
-    g_mock_prop_info = &g_dummy_prop_info;
+    g_mock_prop_info = &g_placeholder_prop_info;
     g_mock_prop_value = "sdv_rpc";
 
     auto server_result = RpcAgentServer::startService();
@@ -290,7 +290,7 @@ TEST_F(RpcAgentServerTest, RegisterServer_SetAgentMetadataFails) {
 }
 
 TEST_F(RpcAgentServerTest, RegisterServerPort_AutoAssignSuccess) {
-    g_mock_prop_info = &g_dummy_prop_info;
+    g_mock_prop_info = &g_placeholder_prop_info;
     g_mock_prop_value = "sdv_rpc";
 
     auto server_result = RpcAgentServer::startService();
@@ -312,7 +312,7 @@ TEST_F(RpcAgentServerTest, RegisterServerPort_AutoAssignSuccess) {
 }
 
 TEST_F(RpcAgentServerTest, RegisterServerPort_SpecificPortSuccess) {
-    g_mock_prop_info = &g_dummy_prop_info;
+    g_mock_prop_info = &g_placeholder_prop_info;
     g_mock_prop_value = "sdv_rpc";
 
     auto server_result = RpcAgentServer::startService();

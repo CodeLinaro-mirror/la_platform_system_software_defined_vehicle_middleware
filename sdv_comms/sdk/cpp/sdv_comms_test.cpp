@@ -16,6 +16,9 @@
 
 #include <sdv/context.hpp>
 #include <sdv/identity.hpp>
+#include <sdv/mock_sdv_comms.hpp>
+#include <sdv/sd_common.hpp>
+#include <sdv/sd_registration.hpp>
 #include <sdv/sdv_comms.hpp>
 
 namespace sdv_comms::test {
@@ -58,6 +61,26 @@ TEST(SdvComms, GetSdvCommsSuccessAndChangingFqinFailure) {
     auto comms_result2 = GetSdvComms(fqin2);
     ASSERT_FALSE(comms_result2.has_value());
     EXPECT_EQ(comms_result2.error().getStatusCode(), sdv::SdvStatusCode::kInvalidArgument);
+}
+
+TEST(SdvCommsMockTest, CreateSubscriberDefaultOptionsDelegates) {
+    MockSdvComms mock_comms;
+
+    auto fqin = id::ServiceFqin::FromString(kSampleFqinStr).value();
+    auto identity =
+            id::ServiceIdentity::Create(/*sid=*/100UL, fqin, id::ServicePublicKey()).value();
+    auto unit_id = id::UnitIdentifier::Create(identity, "test_unit").value();
+
+    // Expect that the mock method with 2 arguments is called, where options has default values.
+    EXPECT_CALL(mock_comms, CreateSubscriber(unit_id, ::testing::_))
+            .WillOnce([](const id::UnitIdentifier&, dt::Subscriber::CreateOptions options) {
+                EXPECT_FALSE(options.fetch_last_message);
+                return android::base::unexpected<sdv::SdvStatus>(sdv::SdvStatusCode::kUnknown);
+            });
+
+    // Call the single-argument overload.
+    auto result = mock_comms.CreateSubscriber(unit_id);
+    EXPECT_FALSE(result.has_value());
 }
 
 }  // namespace sdv_comms::test
