@@ -461,7 +461,16 @@ impl MultiplexerImpl {
                     "Read size would overflow representable buffer size.",
                 )
             })?;
-        assert!(buffer.len() >= bytes_to_read);
+        if buffer.len() < bytes_to_read {
+            return Err(SdvStatus::with_message(
+                SdvStatusCode::InvalidArgument,
+                format!(
+                    "Buffer too small: expected at least {}, got {}",
+                    bytes_to_read,
+                    buffer.len()
+                ),
+            ));
+        }
 
         let mut remove_exhausted_subscriptions = false;
         let mut remaining_messages_to_read = num_messages;

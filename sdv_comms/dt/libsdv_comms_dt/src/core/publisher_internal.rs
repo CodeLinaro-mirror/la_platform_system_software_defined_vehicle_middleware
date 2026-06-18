@@ -17,9 +17,9 @@ use google_sdv_data_tunnel::aidl::google::sdv::data_tunnel::PublicationDescripto
 use log::warn;
 use sdv_comms_ctx::ContextImpl;
 use sdv_comms_id::names::ServiceUnitName;
+use sdv_comms_sd::UnitRegistrationArgs;
 use sdv_comms_sd::manager::{register_service_unit, unregister_service_unit};
 use sdv_comms_sd::metadata::PublisherUnitMetadata;
-use sdv_comms_sd::UnitRegistrationArgs;
 use sdv_fmq_rust::FmqWrapperRust;
 use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
 

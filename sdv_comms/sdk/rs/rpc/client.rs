@@ -338,7 +338,12 @@ impl Client {
 
         let request_path = format!("{}{}", self.request_path_prefix, method_name);
         let request_path =
-            http::uri::PathAndQuery::from_maybe_shared(request_path).expect("Valid path");
+            http::uri::PathAndQuery::from_maybe_shared(request_path).map_err(|e| {
+                SdvStatus::with_message(
+                    SdvStatusCode::InvalidArgument,
+                    format!("Invalid method name resulted in invalid URI path: {:?}", e),
+                )
+            })?;
         let tonic_request =
             prepare_unary_request(request, self.fqin_str.as_str(), &self.request_timeout);
         let maybe_response: Result<Response<bytes::BytesMut>, tonic::Status> =
@@ -387,7 +392,12 @@ impl Client {
 
         let request_path = format!("{}{}", self.request_path_prefix, method_name);
         let request_path =
-            http::uri::PathAndQuery::from_maybe_shared(request_path).expect("Valid path");
+            http::uri::PathAndQuery::from_maybe_shared(request_path).map_err(|e| {
+                SdvStatus::with_message(
+                    SdvStatusCode::InvalidArgument,
+                    format!("Invalid method name resulted in invalid URI path: {:?}", e),
+                )
+            })?;
 
         let tonic_request =
             prepare_streaming_request(request, self.fqin_str.as_str(), &self.request_timeout);
@@ -442,7 +452,12 @@ impl Client {
 
         let request_path = format!("{}{}", self.request_path_prefix, method_name);
         let request_path =
-            http::uri::PathAndQuery::from_maybe_shared(request_path).expect("Valid path");
+            http::uri::PathAndQuery::from_maybe_shared(request_path).map_err(|e| {
+                SdvStatus::with_message(
+                    SdvStatusCode::InvalidArgument,
+                    format!("Invalid method name resulted in invalid URI path: {:?}", e),
+                )
+            })?;
         let tonic_request =
             prepare_unary_request(request, self.fqin_str.as_str(), &self.request_timeout);
         let maybe_response: Result<Response<tonic::Streaming<bytes::BytesMut>>, tonic::Status> =

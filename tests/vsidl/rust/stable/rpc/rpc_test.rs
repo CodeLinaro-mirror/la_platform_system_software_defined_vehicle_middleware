@@ -22,8 +22,8 @@ mod test {
     use std::str::FromStr;
     use std::sync::Arc;
     // sdv
-    use sdv::comms::id::ServiceFqin;
     use sdv::comms::ContextRef;
+    use sdv::comms::id::ServiceFqin;
     use sdv::mw::{ClientOptions, SdvComms, UnitName};
     use sdv::status::{SdvResult, SdvStatus, SdvStatusCode};
     // test catalog
@@ -240,7 +240,6 @@ mod test {
     }
 
     #[tokio::test]
-    #[should_panic]
     async fn test_rpc_server_defined_twice() {
         let package_name = "sdv.vsidl.rpc.test";
         let server_bundle_name = "TireStatusProducer";

@@ -241,10 +241,9 @@ mod tests {
         let reader = CachingAclReader::default();
         let result = reader.read_or_get_cached(&pkg_name, Some(&bundle_name), &acl_file_path);
         assert!(result.is_err());
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .contains("Failed to parse AuthzPolicy textproto file"));
+        assert!(
+            result.unwrap_err().to_string().contains("Failed to parse AuthzPolicy textproto file")
+        );
     }
 
     #[test]
@@ -292,10 +291,9 @@ mod tests {
         let reader = CachingAclReader::default();
         let result = reader.read_or_get_cached_vm(&vm_name, &non_existent_path);
         assert!(result.is_err());
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .contains("Failed to read VM Authz policy from path"));
+        assert!(
+            result.unwrap_err().to_string().contains("Failed to read VM Authz policy from path")
+        );
     }
 
     #[test]
@@ -311,9 +309,11 @@ mod tests {
         let reader = CachingAclReader::default();
         let result = reader.read_or_get_cached_vm(&vm_name, &acl_file_path);
         assert!(result.is_err());
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .contains("Failed to parse VmAuthzPolicy textproto file"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Failed to parse VmAuthzPolicy textproto file")
+        );
     }
 }

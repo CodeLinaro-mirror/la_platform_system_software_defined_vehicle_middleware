@@ -212,7 +212,7 @@ fn extract_raw_identity(certificate: &X509) -> anyhow::Result<String> {
         bail!("Too many SANs found. 1 SAN is expected.");
     }
 
-    let san = all_sans.pop().unwrap();
+    let san = all_sans.pop().context("SAN stack is empty")?;
     let digested_identity = match san.dnsname() {
         Some(dns_name) => dns_name.to_string(),
         None => bail!("SAN is not DNS"),

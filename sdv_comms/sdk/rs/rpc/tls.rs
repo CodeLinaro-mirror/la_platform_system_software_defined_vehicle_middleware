@@ -18,7 +18,7 @@ use std::vec::Vec;
 use openssl::pkey::{PKey, Private};
 use openssl::ssl::select_next_proto;
 use openssl::ssl::{AlpnError, SslAcceptor, SslConnector, SslMethod};
-use openssl::x509::{store::X509Store, store::X509StoreBuilder, X509};
+use openssl::x509::{X509, store::X509Store, store::X509StoreBuilder};
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crypto_rpc::cert::base32_x509_common_name_to_string;
@@ -132,21 +132,39 @@ async fn init_ssl_stream_client_with_data_setter<S>(
 where
     S: AsyncRead + AsyncWrite + std::marker::Unpin,
 {
-    let mut connector = SslConnector::builder(SslMethod::tls()).unwrap();
+    let mut connector = SslConnector::builder(SslMethod::tls()).map_err(|e| {
+        SdvStatus::with_cause_and_message(
+            SdvStatusCode::Internal,
+            e,
+            "SSL connector builder initialization error",
+        )
+    })?;
     connector.set_verify(openssl::ssl::SslVerifyMode::PEER);
     security_data_setter.set_security_data(&mut connector)?;
-    connector.set_alpn_protos(ALPN_H2_WIRE).unwrap();
+    connector.set_alpn_protos(ALPN_H2_WIRE).map_err(|e| {
+        SdvStatus::with_cause_and_message(
+            SdvStatusCode::Internal,
+            e,
+            "ALPN protocols verification or registration error",
+        )
+    })?;
     // Don't check the certificate chain. There should be a leaf cert signed by known root CA.
     // In other words the number of intermediate certs is 0.
     connector.set_verify_depth(0);
     let connector = connector.build();
 
-    let ssl = openssl::ssl::Ssl::new(&connector.into_context()).unwrap();
+    let ssl = openssl::ssl::Ssl::new(&connector.into_context()).map_err(|e| {
+        SdvStatus::with_cause_and_message(SdvStatusCode::Internal, e, "SSL instance creation error")
+    })?;
     let mut tokio_ssl = tokio_openssl::SslStream::new(ssl, stream).map_err(|e| {
-        SdvStatus::with_cause_and_message(SdvStatusCode::Internal, e, "Failed to create SslStream")
+        SdvStatus::with_cause_and_message(SdvStatusCode::Internal, e, "SSL stream creation error")
     })?;
     Pin::new(&mut tokio_ssl).connect().await.map_err(|e| {
-        SdvStatus::with_cause_and_message(SdvStatusCode::Internal, e, "TLS: failed to connect")
+        SdvStatus::with_cause_and_message(
+            SdvStatusCode::Internal,
+            e,
+            "TLS connection establishment error",
+        )
     })?;
     Ok(tokio_ssl)
 }
@@ -174,7 +192,9 @@ where
     // Not sure which acceptor builder is suitable for our case.
     // mozilla_intermediate_v5 is described as a 'reasonable default choice' in the doc,
     // so let's keep it like this for now.
-    let mut acceptor = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls()).unwrap();
+    let mut acceptor = SslAcceptor::mozilla_intermediate_v5(SslMethod::tls()).map_err(|e| {
+        std::io::Error::other(format!("SSL acceptor builder initialization error: {:?}", e))
+    })?;
     acceptor.set_verify(openssl::ssl::SslVerifyMode::PEER);
     security_data_setter.set_security_data(&mut acceptor).map_err(|e| {
         log::warn!("Could not set security data: {e}");
@@ -188,7 +208,8 @@ where
     acceptor.set_verify_depth(0);
     let acceptor = acceptor.build();
 
-    let ssl = openssl::ssl::Ssl::new(&acceptor.into_context()).unwrap();
+    let ssl = openssl::ssl::Ssl::new(&acceptor.into_context())
+        .map_err(|e| std::io::Error::other(format!("SSL instance creation error: {:?}", e)))?;
     let mut tokio_ssl = tokio_openssl::SslStream::new(ssl, stream).map_err(|e| {
         log::warn!("Could not create SSL Stream");
         std::io::Error::new(std::io::ErrorKind::InvalidData, e)
@@ -774,10 +795,12 @@ mod tests {
                             init_ssl_stream_server_with_data_setter(stream, &server_tls_setter)
                                 .await;
                         assert!(stream_result.is_err(), "Server connection should have failed");
-                        assert!(stream_result
-                            .unwrap_err()
-                            .to_string()
-                            .contains("CERTIFICATE_VERIFY_FAILED"));
+                        assert!(
+                            stream_result
+                                .unwrap_err()
+                                .to_string()
+                                .contains("CERTIFICATE_VERIFY_FAILED")
+                        );
                     })
                     .await
                     .unwrap();

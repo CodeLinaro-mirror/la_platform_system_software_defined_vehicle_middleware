@@ -252,7 +252,7 @@ impl ServiceUnitDefinition {
         };
 
         let aidl = ServiceUnitDefinitionAidl {
-            serviceUnitName: String::from("service_unit_name"),
+            serviceUnitName: String::from("service-unit-name"),
             identity: identity_aidl.clone(),
             unitType: unit_type.clone().into(),
             appMetadata: ApplicationMetadataAidl {

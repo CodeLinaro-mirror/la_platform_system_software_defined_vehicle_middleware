@@ -15,8 +15,10 @@
 use google_sdv_service_discovery_discovery::aidl::google::sdv::service_discovery::{
     discovery::ServiceUnitDefinition::ServiceUnitDefinition as ServiceUnitDefinitionAidl,
 };
+use sdv_comms_id::names::ServiceUnitName;
 use sdv_comms_id::{ServiceIdentity, UnitIdentifier};
-use sdv_status_rs::SdvStatus;
+use sdv_status_rs::{SdvStatus, SdvStatusCode};
+use std::str::FromStr;
 
 use crate::discovery::UnitType;
 use crate::metadata::InferredMetadata;
@@ -72,6 +74,14 @@ impl TryFrom<ServiceUnitDefinitionAidl> for ServiceUnitDefinition {
     type Error = SdvStatus;
 
     fn try_from(aidl: ServiceUnitDefinitionAidl) -> Result<Self, SdvStatus> {
+        let _ = ServiceUnitName::from_str(&aidl.serviceUnitName).map_err(|e| {
+            SdvStatus::with_cause_and_message(
+                SdvStatusCode::InvalidArgument,
+                e,
+                format!("Invalid Service Unit Name: {}", aidl.serviceUnitName),
+            )
+        })?;
+
         let unit_type = UnitType::try_from(aidl.unitType.clone())?;
         let identity = ServiceIdentity::try_from(aidl.identity.clone())?;
         let unit_metadata = UnitMetadata::try_from(aidl.appMetadata.clone())?;
@@ -114,7 +124,7 @@ mod tests {
             name: fqin.clone().into(),
         };
         let aidl = ServiceUnitDefinitionAidl {
-            serviceUnitName: String::from("service_unit_name"),
+            serviceUnitName: String::from("service-unit-name"),
             identity: identity_aidl.clone(),
             unitType: unit_type.clone().into(),
             appMetadata: ApplicationMetadataAidl {
@@ -132,7 +142,7 @@ mod tests {
         let sud = conv_result.unwrap();
         assert_eq!(sud.get_unit_type().clone(), unit_type);
         assert_eq!(sud.get_identity().clone(), ServiceIdentity::try_from(identity_aidl).unwrap());
-        assert_eq!(sud.get_service_unit_name(), "service_unit_name");
+        assert_eq!(sud.get_service_unit_name(), "service-unit-name");
         assert_eq!(
             sud.get_inferred_metadata().get_location(),
             ASDV_RelativeLocation::ASDV_LOCATION_REMOTE
@@ -149,7 +159,7 @@ mod tests {
             name: fqin.clone().into(),
         };
         let aidl = ServiceUnitDefinitionAidl {
-            serviceUnitName: String::from("service_unit_name"),
+            serviceUnitName: String::from("service-unit-name"),
             identity: identity_aidl.clone(),
             unitType: unit_type.clone().into(),
             appMetadata: ApplicationMetadataAidl {
