@@ -21,6 +21,32 @@
 
 namespace sdv_comms {
 
+namespace dt {
+
+class MockPublisher : public Publisher {
+public:
+    virtual ~MockPublisher() override { Die(); }
+    MOCK_METHOD(void, Die, ());
+
+    MOCK_METHOD(sd::PublisherUnitMetadata, GetMetadata, (), (const, override));
+    MOCK_METHOD(sdv::SdvResult<uint32_t>, WriteMessages, (const void*, uint32_t), (override));
+};
+
+class MockSubscriber : public Subscriber {
+public:
+    virtual ~MockSubscriber() override { Die(); }
+    MOCK_METHOD(void, Die, ());
+
+    MOCK_METHOD(sd::PublisherUnitMetadata, GetMetadata, (), (const, override));
+    MOCK_METHOD(sdv::SdvResult<uint32_t>, AvailableToRead, (), (const, override));
+    MOCK_METHOD(sdv::SdvResult<uint32_t>, ReadMessages, (void*, uint32_t), (override));
+    MOCK_METHOD(sdv::SdvStatus, SetNotificationHandler, (NotificationCallback, const uint32_t),
+                (override));
+    MOCK_METHOD(sdv::SdvStatus, ClearNotificationHandler, (), (override));
+};
+
+}  // namespace dt
+
 class MockSdvComms : public SdvComms {
 public:
     using SdvComms::CreateSubscriber;
