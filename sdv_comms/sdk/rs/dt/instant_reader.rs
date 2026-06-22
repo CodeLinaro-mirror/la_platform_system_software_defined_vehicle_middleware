@@ -18,14 +18,14 @@ use sdv_comms_bindgen::{
     ASDV_CallbackVTable_GetLastPublicationMessage, ASDV_MaxInstantReadMessageSize,
 };
 use sdv_comms_common::callback::sdk::OnceCallbackWrapper;
-use sdv_status_rs::{derive, SdvResult, SdvStatusCode};
+use sdv_status_rs::{SdvResult, SdvStatusCode, derive};
 use std::mem::ManuallyDrop;
 use std::sync::Mutex;
 
+use crate::ContextRef;
 use crate::dt::HistoryReader;
 use crate::id::UnitIdentifier;
 use crate::sd::UnitType;
-use crate::ContextRef;
 
 /// Data Tunnel Instant Reader
 ///

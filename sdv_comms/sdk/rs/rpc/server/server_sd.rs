@@ -81,7 +81,10 @@ impl crate::rpc::server::ServiceRegistrar for SdvServiceRegistrar {
 impl Drop for SdvServiceRegistrar {
     fn drop(&mut self) {
         if self.is_registered {
-            unregister_blocking(&self.unit_reg_args.get_unit_name());
+            let unit_name = self.unit_reg_args.get_unit_name();
+            if let Err(e) = unregister_blocking(&unit_name) {
+                log::error!("Failed to unregister service unit {} on drop: {:?}", unit_name, e);
+            }
             self.is_registered = false;
         }
     }
@@ -108,9 +111,15 @@ fn get_registration_agent_blocking() -> SdvResult<binder::Strong<dyn IServiceReg
     let descriptor = <BpServiceRegistrationAgent as IServiceRegistrationAgent>::get_descriptor()
         .to_owned()
         + "/default";
-    let registration_agent = binder::get_interface::<dyn IServiceRegistrationAgent>(&descriptor);
+    let registration_agent = binder::get_interface::<dyn IServiceRegistrationAgent>(&descriptor)
+        .map_err(|status| {
+            SdvStatus::with_message(
+                SdvStatusCode::Unavailable,
+                format!("ServiceRegistrationAgent binder interface is unavailable: {:?}", status),
+            )
+        })?;
 
-    Ok(registration_agent.unwrap())
+    Ok(registration_agent)
 }
 
 // Register service unit and obtain registration token as registration confirmation.
@@ -149,9 +158,28 @@ pub async fn register_service(unit_registration_args: &UnitRegistrationArgs) -> 
     Ok(fd.into())
 }
 
-fn unregister_blocking(service_unit_name: &str) {
-    let reg_agent = get_registration_agent_blocking().unwrap();
-    reg_agent.unregisterServiceUnit(service_unit_name).unwrap();
+fn unregister_blocking(service_unit_name: &str) -> SdvResult<()> {
+    let reg_agent = match get_registration_agent_blocking() {
+        Ok(agent) => agent,
+        Err(e) => {
+            log::warn!(
+                "Could not obtain IServiceRegistrationAgent for unregistering unit '{}': {}",
+                service_unit_name,
+                e
+            );
+            return Ok(()); // ← no panic, just skip
+        }
+    };
+
+    if let Err(e) = reg_agent.unregisterServiceUnit(service_unit_name) {
+        log::warn!(
+            "Failed to unregister service unit '{}' from service discovery: {}",
+            service_unit_name,
+            e
+        );
+        // ← no panic, cleanup continues
+    }
+    Ok(())
 }
 
 #[cfg(test)]

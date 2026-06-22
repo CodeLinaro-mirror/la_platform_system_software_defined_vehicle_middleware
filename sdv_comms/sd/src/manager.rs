@@ -83,10 +83,12 @@ impl Interface for ServiceUnitFetchListener {}
 #[allow(non_snake_case)] // AIDL generated
 impl IServiceUnitFetchListener for ServiceUnitFetchListener {
     fn onServiceUnitFound(&self, units: &[ServiceUnitDefinitionAidl]) -> BinderResult<()> {
-        self.sender.lock().unwrap().extend(units.iter().map(|item| {
-            ServiceUnitDefinition::try_from(item.clone())
-                .expect("Trusted process side (agent) should pass valid unit name")
-        }));
+        // Force rebuild comment
+        let mut sender = self.sender.lock().unwrap();
+        for item in units {
+            let unit = ServiceUnitDefinition::try_from(item.clone()).unwrap();
+            sender.push(unit);
+        }
         Ok(())
     }
 }
@@ -336,7 +338,7 @@ mod tests {
 
     use sdv_comms_ctx::initialise;
     use sdv_comms_id::names::ServiceUnitName;
-    use sdv_comms_id::{ServiceFqin, SERVICE_PUBLIC_KEY_SIZE_BYTES};
+    use sdv_comms_id::{SERVICE_PUBLIC_KEY_SIZE_BYTES, ServiceFqin};
     use std::str::FromStr;
 
     use crate::discovery::UnitType;
@@ -445,7 +447,7 @@ mod tests {
             ServiceUnitFetchListener { sender: Arc::clone(&sender) },
             BinderFeatures::default(),
         );
-        let fqin = ServiceFqin::from_str("vm-name:com.test.pkg.testBundleName/default").unwrap();
+        let fqin = ServiceFqin::from_str("vm-name:com.test.pkg.TestBundleName/default").unwrap();
         let unit_type = UnitType::from_str("com.google.sdv.WindowManager#Temperature").unwrap();
         let identity_aidl = ServiceIdentityAidl {
             sid: 1234,

@@ -15,12 +15,12 @@
 use bytemuck::TransparentWrapper;
 use sdv_comms_bindgen::{ASDV_CallbackVTable_SubscribeToHistory, ASDV_HistoryHandle};
 use sdv_comms_common::{callback::sdk::OnceCallbackWrapper, owned_opaque_ptr::OwnedOpaquePtr};
-use sdv_status_rs::{derive, SdvResult, SdvStatus, SdvStatusCode};
+use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode, derive};
 use std::ffi::c_void;
 
+use crate::ContextRef;
 use crate::id::UnitIdentifier;
 use crate::sd::{PublisherUnitMetadata, UnitType};
-use crate::ContextRef;
 
 /// Data Tunnel History Reader
 #[repr(transparent)]
@@ -136,7 +136,13 @@ impl HistoryReader {
             cb_data: cb.into_void_ptr(),
         };
 
-        let topic_name_cstr = std::ffi::CString::new(topic_name).unwrap();
+        let topic_name_cstr = std::ffi::CString::new(topic_name).map_err(|e| {
+            SdvStatus::with_cause_and_message(
+                SdvStatusCode::InvalidArgument,
+                e,
+                "Invalid topic name containing NUL byte",
+            )
+        })?;
 
         // SAFETY: `context.as_raw()`: `context` is a `ContextRef`, which wraps a `&'static
         //   ASDV_Context`. This guarantees the pointer is valid for the program's lifetime.
@@ -247,6 +253,9 @@ impl Drop for HistoryReader {
         // SAFETY: self.0 is a valid pointer to [ASDV_HistoryHandle].
         let status = unsafe { sdv_comms_bindgen::ASDV_UnsubscribeFromHistory(self.0.as_ptr()) };
 
-        SdvStatusCode::from(status).expect("ASDV_UnsubscribeFromHistory() fails!");
+        let status_code = SdvStatusCode::from(status);
+        if status_code != SdvStatusCode::Ok {
+            log::error!("ASDV_UnsubscribeFromHistory() failed: {:?}", status_code);
+        }
     }
 }

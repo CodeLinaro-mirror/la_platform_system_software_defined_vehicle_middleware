@@ -17,16 +17,16 @@ use bytemuck::TransparentWrapper;
 use sdv_comms_common::{define_callback_ffi_struct, define_once_callback_ffi_struct};
 use sdv_comms_common::{ffi_str, try_status};
 use sdv_comms_ctx::ffi::ASDV_Context;
-use sdv_comms_id::ffi::{ASDV_ServiceFqin, ASDV_ServiceIdentity, ASDV_UnitIdentifier};
+#[cfg(not(comms_stack_stub))]
+use sdv_comms_id::ServiceFqin;
 use sdv_comms_id::ffi::{
     ASDV_PACKAGE_NAME_MAX_SIZE_BYTES_INCLUDING_NUL,
     ASDV_SERVICE_BUNDLE_NAME_MAX_SIZE_BYTES_INCLUDING_NUL,
     ASDV_UNIT_NAME_MAX_SIZE_BYTES_INCLUDING_NUL, ASDV_VM_NAME_MAX_SIZE_BYTES_INCLUDING_NUL,
 };
-#[cfg(not(comms_stack_stub))]
-use sdv_comms_id::ServiceFqin;
+use sdv_comms_id::ffi::{ASDV_ServiceFqin, ASDV_ServiceIdentity, ASDV_UnitIdentifier};
 use sdv_comms_stack_ffi_macro::{comms_stack_ffi_fn, comms_stack_ffi_struct};
-use sdv_status_rs::{derive, sdv_status_t, SdvStatus, SdvStatusCode};
+use sdv_status_rs::{SdvStatus, SdvStatusCode, derive, sdv_status_t};
 use std::os::raw::c_uchar;
 
 use crate::ffi::unit_type::ASDV_UnitType;
@@ -659,8 +659,21 @@ pub unsafe extern "C" fn ASDV_ServiceDiscoveryManager_registerServiceUnitChangeL
     try_status! {
         let ctx = ASDV_Context::peel_ref(ctx);
         let unit_type = unit_type.try_into()?;
-        // SAFETY: `topic_name` is a pointer to a valid NUL-terminated string
-        let topic_name = unsafe { std::ffi::CStr::from_ptr(topic_name).to_str().unwrap() };
+        if topic_name.is_null() {
+            return Err(SdvStatus::with_message(
+                SdvStatusCode::InvalidArgument,
+                "Topic name pointer is null",
+            ));
+        }
+        // SAFETY: `topic_name` is checked for null, and must point to a valid NUL-terminated string
+        let topic_cstr = unsafe { std::ffi::CStr::from_ptr(topic_name) };
+        let topic_name = topic_cstr.to_str().map_err(|e| {
+            SdvStatus::with_cause_and_message(
+                SdvStatusCode::InvalidArgument,
+                e,
+                "Invalid UTF-8 in topic name",
+            )
+        })?;
         let listener_cb_vtable = listener_cb_vtable.into();
         let completion_callback = completion_cb_vtable.into();
 
@@ -749,5 +762,5 @@ pub unsafe extern "C" fn ASDV_ServiceUnitChangeEvent_getEventType(
 pub unsafe extern "C" fn ASDV_ServiceUnitChangeEvent_extractDefinition(
     ptr: Option<Box<ASDV_ServiceUnitChangeEvent>>,
 ) -> Option<Box<ASDV_ServiceUnitDefinition>> {
-    ptr.map(|event| event.0 .1)
+    ptr.map(|event| event.0.1)
 }

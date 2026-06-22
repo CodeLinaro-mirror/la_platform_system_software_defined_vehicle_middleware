@@ -310,7 +310,22 @@ impl SubscriberInternal {
 
     pub fn read(&mut self, messages: &mut [i8], num_messages: usize) -> SdvResult<usize> {
         let message_size = self.get_message_size();
-        assert!(messages.len() >= (num_messages * message_size as usize));
+        let bytes_to_read = num_messages.checked_mul(message_size as usize).ok_or_else(|| {
+            SdvStatus::with_message(
+                SdvStatusCode::InvalidArgument,
+                "Read size would overflow representable buffer size.".to_string(),
+            )
+        })?;
+        if messages.len() < bytes_to_read {
+            return Err(SdvStatus::with_message(
+                SdvStatusCode::InvalidArgument,
+                format!(
+                    "Buffer too small: expected at least {}, got {}",
+                    bytes_to_read,
+                    messages.len()
+                ),
+            ));
+        }
         match &mut self.delegate {
             SubscriberKind::Regular(regular) => regular.read(messages, num_messages),
             SubscriberKind::Multiplexer(multiplexer) => multiplexer.read(messages, num_messages),

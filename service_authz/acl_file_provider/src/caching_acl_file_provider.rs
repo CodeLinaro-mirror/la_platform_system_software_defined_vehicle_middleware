@@ -417,17 +417,21 @@ mod tests {
         assert_eq!(test_provider.get_calls_counter(), 0);
 
         // First call should populate the cache.
-        assert!(caching_provider
-            .get_acl_policy(&package_name, Some(&service_bundle_name))
-            .unwrap()
-            .has_service_unit(&ServiceUnitName::from_str("tire-pressure-publisher").unwrap()));
+        assert!(
+            caching_provider
+                .get_acl_policy(&package_name, Some(&service_bundle_name))
+                .unwrap()
+                .has_service_unit(&ServiceUnitName::from_str("tire-pressure-publisher").unwrap())
+        );
         assert_eq!(test_provider.get_calls_counter(), 1);
 
         // Second call should read from the cache.
-        assert!(caching_provider
-            .get_acl_policy(&package_name, Some(&service_bundle_name))
-            .unwrap()
-            .has_service_unit(&ServiceUnitName::from_str("tire-pressure-publisher").unwrap()));
+        assert!(
+            caching_provider
+                .get_acl_policy(&package_name, Some(&service_bundle_name))
+                .unwrap()
+                .has_service_unit(&ServiceUnitName::from_str("tire-pressure-publisher").unwrap())
+        );
         assert_eq!(test_provider.get_calls_counter(), 1);
     }
 
@@ -482,8 +486,10 @@ mod tests {
         let known_namespaces_set =
             HashSet::<(PackageName, Option<ServiceBundleName>)>::from_iter(namespaces);
         assert_eq!(known_namespaces_set.len(), 2);
-        assert!(known_namespaces_set
-            .contains(&(package_name.clone(), Some(service_bundle_name.clone()))));
+        assert!(
+            known_namespaces_set
+                .contains(&(package_name.clone(), Some(service_bundle_name.clone())))
+        );
         assert!(known_namespaces_set.contains(&(package_name.clone(), None)));
     }
 
@@ -568,11 +574,13 @@ mod tests {
 
         let vm_name = VmName::from_str("vm-ivi").unwrap();
 
-        assert!(caching_provider
-            .get_vm_authz_policy_proto(&vm_name)
-            .unwrap_err()
-            .to_string()
-            .contains("Failed to get VM Authz policy proto"));
+        assert!(
+            caching_provider
+                .get_vm_authz_policy_proto(&vm_name)
+                .unwrap_err()
+                .to_string()
+                .contains("Failed to get VM Authz policy proto")
+        );
     }
 
     #[test]
@@ -582,11 +590,13 @@ mod tests {
 
         let vm_name = VmName::from_str("vm-ivi").unwrap();
 
-        assert!(caching_provider
-            .get_vm_authz_policy(&vm_name)
-            .unwrap_err()
-            .to_string()
-            .contains("Failed to get VM Authz policy proto"));
+        assert!(
+            caching_provider
+                .get_vm_authz_policy(&vm_name)
+                .unwrap_err()
+                .to_string()
+                .contains("Failed to get VM Authz policy proto")
+        );
     }
 
     #[test]
@@ -606,10 +616,12 @@ mod tests {
         test_provider.set_vm_authz_policy(vm_name.clone(), vm_authz_policy_proto);
         let caching_provider = CachingAclFileProvider::new(Arc::new(test_provider));
 
-        assert!(caching_provider
-            .get_vm_authz_policy(&vm_name)
-            .unwrap_err()
-            .to_string()
-            .contains("Failed to parse VM Authz policy from proto"));
+        assert!(
+            caching_provider
+                .get_vm_authz_policy(&vm_name)
+                .unwrap_err()
+                .to_string()
+                .contains("Failed to parse VM Authz policy from proto")
+        );
     }
 }
