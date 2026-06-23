@@ -117,7 +117,7 @@ protected:
     TopicManager topic_manager_;
     FakeConnection connection_;
     RemoteAgentTopicExporter exporter_;
-    Topic* topic_ = nullptr;
+    std::shared_ptr<Topic> topic_;
     RawBuffer send_buffer_;
 };
 

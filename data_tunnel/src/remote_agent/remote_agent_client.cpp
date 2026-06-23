@@ -67,7 +67,7 @@ void RemoteAgentClient::RequestTerminate() {
     // Immediately unregister any publications imported from this peer to prevent would-be
     // subscribers from connecting to them.
     for (const auto& subscription : subscriptions_) {
-        topic_manager_.UnregisterRemoteTopic(subscription.second.topic.GetMetadata().name);
+        topic_manager_.UnregisterRemoteTopic(subscription.second.topic->GetMetadata().name);
     }
     subscriptions_.clear();
 
@@ -133,7 +133,7 @@ bool RemoteAgentClient::ActivateConnection(IConnectionHolder connection) {
     connection_ = std::move(connection);
     client_state_ = ClientState::ACTIVE;
     std::erase_if(subscriptions_, [this](const auto& entry) {
-        const auto& topic_name = entry.second.topic.GetMetadata().name;
+        const auto& topic_name = entry.second.topic->GetMetadata().name;
         if (SendSubscribeRequest(topic_name, entry.first).isOk()) {
             return false;
         }
@@ -146,7 +146,7 @@ bool RemoteAgentClient::ActivateConnection(IConnectionHolder connection) {
 ::sdv::SdvStatus RemoteAgentClient::RequestSubscribe(const std::string& topic_name) {
     ALOGD("RemoteAgentClient(%s)::RequestSubscribe(%s)", peer_vm_name_.c_str(), topic_name.c_str());
 
-    auto* topic = topic_manager_.FindTopic(topic_name, /* local_only= */ false);
+    auto topic = topic_manager_.FindTopic(topic_name, /* local_only= */ false);
     if (!topic) {
         return ::sdv::SdvStatus(::sdv::SdvStatusCode::kNotFound);
     }
@@ -163,12 +163,12 @@ bool RemoteAgentClient::ActivateConnection(IConnectionHolder connection) {
                                 "Peer connection is terminating or terminated");
     }
 
-    auto [entry_it, inserted] = subscriptions_.try_emplace(topic->GetId(), *topic);
+    auto [entry_it, inserted] = subscriptions_.try_emplace(topic->GetId(), Subscription{topic});
 
     if (!inserted) {
         // It's unexpected that we'd already have an entry; DT agent should only call this
         // method when it first creates a `Topic` record for a given remote topic.
-        if (&entry_it->second.topic == topic) {
+        if (entry_it->second.topic == topic) {
             ALOGW("RemoteAgentClient(%s): Got duplicate RequestSubscribe for %s.  Ignoring.",
                   peer_vm_name_.c_str(), topic_name.c_str());
             return ::sdv::SdvStatus(::sdv::SdvStatusCode::kOk);
@@ -259,8 +259,8 @@ void RemoteAgentClient::HandleSubscribeResult(const Payload_SubscribeResult& sub
     }
 
     auto& subscription = subscription_it->second;
-    auto& topic = subscription.topic;
-    const auto& metadata = topic.GetMetadata();
+    auto topic = subscription.topic;
+    const auto& metadata = topic->GetMetadata();
     const auto& topic_name = metadata.name;
 
     // This cleanup will run any time we return without disabling it, which happens upon success.
@@ -269,12 +269,12 @@ void RemoteAgentClient::HandleSubscribeResult(const Payload_SubscribeResult& sub
         subscriptions_.erase(subscription_it);
         guard.unlock();
         // TODO(b/432280220): Send unsubscribe request
-        if (topic.IsActive()) {
+        if (topic->IsActive()) {
             topic_manager_.UnregisterRemoteTopic(topic_name);
         }
     });
 
-    if (!topic.IsActive()) {
+    if (!topic->IsActive()) {
         ALOGW("RemoteAgentClient(%s): Subscribe result for inactive topic %s. Ignoring.",
               peer_vm_name_.c_str(), topic_name.c_str());
         return;
@@ -304,13 +304,13 @@ void RemoteAgentClient::HandleSubscribeResult(const Payload_SubscribeResult& sub
                   peer_vm_name_.c_str());
             return;
         }
-        if (!topic.Write(subscribe_result.last_message_content.Ptr(),
-                         subscribe_result.message_size)) {
+        if (!topic->Write(subscribe_result.last_message_content.Ptr(),
+                          subscribe_result.message_size)) {
             ALOGE("RemoteAgentClient(%s): Unable to write data to %s!", peer_vm_name_.c_str(),
                   topic_name.c_str());
             return;
         }
-        topic.NotifyWritten(1);
+        topic->NotifyWritten(1);
     }
 
     subscription.is_active = true;
@@ -319,7 +319,7 @@ void RemoteAgentClient::HandleSubscribeResult(const Payload_SubscribeResult& sub
     // We're succeeding, so we don't want the failure cleanup to run.
     cleanup_on_failure_guard.Disable();
 
-    topic.ReportReady();
+    topic->ReportReady();
 }
 
 void RemoteAgentClient::HandleTopicRawData(const Payload_TopicRawData& topic_raw_data) {
@@ -334,8 +334,8 @@ void RemoteAgentClient::HandleTopicRawData(const Payload_TopicRawData& topic_raw
         return;
     }
     auto& subscription = subscription_it->second;
-    auto& topic = subscription.topic;
-    const auto& metadata = topic.GetMetadata();
+    auto topic = subscription.topic;
+    const auto& metadata = topic->GetMetadata();
     const auto& topic_name = metadata.name;
     if (!subscription.is_active) {
         ALOGW("RemoteAgentClient(%s): Got data for %s before Subscribe result.  Ignoring.",
@@ -343,11 +343,11 @@ void RemoteAgentClient::HandleTopicRawData(const Payload_TopicRawData& topic_raw
         return;
     }
 
-    // Can release lock as there is no further access to subscription below; topic is not owned by
-    // subscription and will never be deleted so we don't need to hold the lock while accessing it.
+    // Can release lock as there is no further access to subscription below; topic variable
+    // holds strong ref so the topic won't be deleted even if subscription is.
     guard.unlock();
 
-    if (!topic.IsActive()) {
+    if (!topic->IsActive()) {
         ALOGW("RemoteAgentClient(%s): Got data for inactive topic %s.  Destroying subscription.",
               peer_vm_name_.c_str(), topic_name.c_str());
         // TODO(b/432280220): Send unsubscribe request
@@ -356,12 +356,12 @@ void RemoteAgentClient::HandleTopicRawData(const Payload_TopicRawData& topic_raw
         return;
     }
 
-    if (!topic.Write(topic_raw_data.buffer.Ptr(), topic_raw_data.data_size)) {
+    if (!topic->Write(topic_raw_data.buffer.Ptr(), topic_raw_data.data_size)) {
         ALOGW("RemoteAgentClient(%s): Unable to write data to %s.", peer_vm_name_.c_str(),
               topic_name.c_str());
         return;
     }
-    topic.NotifyWritten(topic_raw_data.data_size / metadata.message_size);
+    topic->NotifyWritten(topic_raw_data.data_size / metadata.message_size);
 }
 
 void RemoteAgentClient::HandleTopicDestroyed(const Payload_TopicDestroyed& topic_destroyed) {
@@ -374,7 +374,7 @@ void RemoteAgentClient::HandleTopicDestroyed(const Payload_TopicDestroyed& topic
         return;
     }
     const auto& subscription = extracted.mapped();
-    const auto& topic_name = subscription.topic.GetMetadata().name;
+    const auto& topic_name = subscription.topic->GetMetadata().name;
     if (!subscription.is_active) {
         ALOGW("RemoteAgentClient(%s): TopicDestroyed for inactive subscription %s",
               peer_vm_name_.c_str(), topic_name.c_str());

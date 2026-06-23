@@ -193,7 +193,7 @@ private:
             self->topic_manager_->ClientDisconnected(client_id);
         } else if (message.type_ == core::CommChannel::Message::SetNotificationState) {
             auto topic_id = message.args_[0];
-            auto* topic = self->topic_manager_->FindTopicById(topic_id);
+            auto topic = self->topic_manager_->FindTopicById(topic_id);
             if (!topic) {
                 ALOGW("Got EnableNotifications for unknown topic %d from client %d. Ignoring",
                       topic_id, client_id);
@@ -385,6 +385,7 @@ public:
 
     bool Resume() {
         ALOGD("Resuming...");
+        topic_manager_->ClearDeletedTopics();
         auto result = remote_agent_service_->Startup();
         if (result) {
             ALOGD("Resume complete.");

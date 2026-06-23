@@ -49,7 +49,7 @@ TEST_F(TopicManagerTest, RegisterTopic_Success) {
     auto metadata = CreateTestTopicMetadata(topic_name);
     auto mq = CreateTestAidlMQ(metadata.message_size, metadata.message_count);
 
-    Topic* topic = tm_.RegisterTopic(metadata, client_id_1_, false, std::move(mq));
+    auto topic = tm_.RegisterTopic(metadata, client_id_1_, false, std::move(mq));
 
     ASSERT_NE(topic, nullptr);
     EXPECT_EQ(topic->GetMetadata().name, topic_name);
@@ -66,11 +66,11 @@ TEST_F(TopicManagerTest, RegisterTopic_DuplicateName_ReturnsNullptr) {
     auto metadata = CreateTestTopicMetadata(topic_name);
     auto mq1 = CreateTestAidlMQ(metadata.message_size, metadata.message_count);
 
-    Topic* topic1 = tm_.RegisterTopic(metadata, client_id_1_, false, std::move(mq1));
+    auto topic1 = tm_.RegisterTopic(metadata, client_id_1_, false, std::move(mq1));
     ASSERT_NE(topic1, nullptr);
 
     auto mq2 = CreateTestAidlMQ(metadata.message_size, metadata.message_count);
-    Topic* topic2 = tm_.RegisterTopic(metadata, client_id_2_, false, std::move(mq2));
+    auto topic2 = tm_.RegisterTopic(metadata, client_id_2_, false, std::move(mq2));
 
     EXPECT_EQ(topic2, nullptr);  // Should fail to register duplicate
 }
@@ -80,7 +80,7 @@ TEST_F(TopicManagerTest, UnregisterTopic_Success) {
     auto metadata = CreateTestTopicMetadata(topic_name);
     auto mq = CreateTestAidlMQ(metadata.message_size, metadata.message_count);
 
-    Topic* topic = tm_.RegisterTopic(metadata, client_id_1_, false, std::move(mq));
+    auto topic = tm_.RegisterTopic(metadata, client_id_1_, false, std::move(mq));
     ASSERT_NE(topic, nullptr);
     core::TopicId topic_id = topic->GetId();
 
@@ -122,7 +122,7 @@ TEST_F(TopicManagerTest, UnregisterRemoteTopic_Success) {
     auto metadata = CreateTestTopicMetadata(remote_topic_name);
     auto mq = CreateTestAidlMQ(metadata.message_size, metadata.message_count);
 
-    Topic* topic = tm_.RegisterTopic(metadata, client_id_1_, true, std::move(mq));
+    auto topic = tm_.RegisterTopic(metadata, client_id_1_, true, std::move(mq));
     ASSERT_NE(topic, nullptr);
 
     bool unregistered = tm_.UnregisterRemoteTopic(remote_topic_name);
@@ -174,7 +174,7 @@ TEST_F(TopicManagerTest, NotifyWritten_TriggersCallback) {
     auto metadata = CreateTestTopicMetadata(topic_name);
     auto mq = CreateTestAidlMQ(metadata.message_size, metadata.message_count);
 
-    Topic* topic = tm_.RegisterTopic(metadata, client_id_1_, false, std::move(mq));
+    auto topic = tm_.RegisterTopic(metadata, client_id_1_, false, std::move(mq));
     ASSERT_NE(topic, nullptr);
 
     int callback_invocations = 0;
@@ -194,8 +194,8 @@ TEST_F(TopicManagerTest, DumpStats_DoesNotCrash) {
                       CreateTestAidlMQ(100, 2));
     tm_.RegisterTopic(CreateTestTopicMetadata("dump_topic_2"), client_id_2_, true,
                       CreateTestAidlMQ(100, 2));
-    Topic* topic_to_dump = tm_.RegisterTopic(CreateTestTopicMetadata("dump_topic_3"), client_id_1_,
-                                             false, CreateTestAidlMQ(100, 2));
+    auto topic_to_dump = tm_.RegisterTopic(CreateTestTopicMetadata("dump_topic_3"), client_id_1_,
+                                           false, CreateTestAidlMQ(100, 2));
     ASSERT_NE(topic_to_dump, nullptr);
 
     // Unregister one to have deleted topics
