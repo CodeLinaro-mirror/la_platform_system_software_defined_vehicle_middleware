@@ -18,12 +18,12 @@ use std::fmt;
 use std::str::FromStr;
 
 use sdv_comms_id_validator::package_identifier_validation::{
-    validate_package_name, PackageNameValidationError,
+    PackageNameValidationError, validate_package_name,
 };
 
 /// Package Name, e.g. `com.google.sdv`, `com.android.sdv.cluster`.
 #[repr(transparent)]
-#[derive(Clone, Debug, PartialEq, Default, Hash, Eq)]
+#[derive(Clone, Debug, PartialEq, Default, Hash, Eq, PartialOrd, Ord)]
 pub struct PackageName(String);
 
 impl PackageName {

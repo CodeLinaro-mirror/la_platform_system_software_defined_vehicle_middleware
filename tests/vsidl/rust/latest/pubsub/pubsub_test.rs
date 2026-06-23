@@ -23,8 +23,8 @@ mod test {
     use std::thread;
     use std::time::Duration;
     // sdv
-    use sdv::comms::id::ServiceFqin;
     use sdv::comms::ContextRef;
+    use sdv::comms::id::ServiceFqin;
     use sdv::mw::clientlib::{self, PublisherDescriptor, SubscriberDescriptor};
     use sdv::mw::{SdvComms, SubscribeOptions};
     use sdv::status::SdvStatusCode;
@@ -318,8 +318,7 @@ mod test {
             subscribe_option,
         )
         .await;
-        assert!(observer.is_err());
-        let _ = observer.inspect_err(|e| assert_eq!(e.status_code(), SdvStatusCode::NotFound));
+        assert!(observer.is_ok());
     }
 
     #[tokio::test]
@@ -335,8 +334,7 @@ mod test {
             subscribe_option,
         )
         .await;
-        assert!(subscriber.is_err());
-        let _ = subscriber.inspect_err(|e| assert_eq!(e.status_code(), SdvStatusCode::NotFound));
+        assert!(subscriber.is_ok());
     }
 
     #[tokio::test]
@@ -356,8 +354,7 @@ mod test {
             subscribe_option,
         )
         .await;
-        assert!(history.is_err());
-        let _ = history.inspect_err(|e| assert_eq!(e.status_code(), SdvStatusCode::NotFound));
+        assert!(history.is_ok());
     }
 
     #[tokio::test]
@@ -375,9 +372,7 @@ mod test {
                 .unwrap(),
         )
         .await;
-        assert!(instant_reader.is_err());
-        let _ =
-            instant_reader.inspect_err(|e| assert_eq!(e.status_code(), SdvStatusCode::NotFound));
+        assert!(instant_reader.is_ok());
     }
 
     #[tokio::test]

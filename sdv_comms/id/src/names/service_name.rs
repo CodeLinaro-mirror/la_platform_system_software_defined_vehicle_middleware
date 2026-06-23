@@ -18,12 +18,12 @@ use std::fmt;
 use std::str::FromStr;
 
 use sdv_comms_id_validator::service_name_validation::{
-    validate_service_name, ServiceNameValidationError,
+    ServiceNameValidationError, validate_service_name,
 };
 
 /// Service Name, e.g. `SomeService`, `WindowService`.
 #[repr(transparent)]
-#[derive(Clone, Debug, PartialEq, Default, Hash, Eq)]
+#[derive(Clone, Debug, PartialEq, Default, Hash, Eq, PartialOrd, Ord)]
 pub struct ServiceName(String);
 
 impl ServiceName {

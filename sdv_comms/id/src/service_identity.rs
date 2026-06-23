@@ -26,13 +26,13 @@ use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
 use crate::ffi::ASDV_ServiceIdentity;
 use crate::{ServiceFqin, ServiceFqinValidationError};
 
-use binder::{binder_impl::Binder, Interface, ThreadState};
+use binder::{Interface, ThreadState, binder_impl::Binder};
 
 /// Size in bytes of the X25519 Service Public Key.
 pub const SERVICE_PUBLIC_KEY_SIZE_BYTES: usize = 32;
 
 /// Defines the PublicKey of a Service Bundle.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ServicePublicKey([u8; SERVICE_PUBLIC_KEY_SIZE_BYTES]);
 
 impl ServicePublicKey {
@@ -60,7 +60,7 @@ impl From<ServicePublicKey> for EcPublicKeyAidl {
 }
 
 /// Defines the Service Identity of a Service Bundle.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ServiceIdentity {
     sid: u64,
     fqin: ServiceFqin,

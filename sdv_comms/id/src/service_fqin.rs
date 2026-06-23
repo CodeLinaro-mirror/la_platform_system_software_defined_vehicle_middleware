@@ -16,7 +16,7 @@
 
 use google_sdv_identity::aidl::google::sdv::identity::ServiceFqin::ServiceFqin as ServiceFqinAidl;
 use sdv_comms_common::ffi_str;
-use sdv_status_rs::{derive, SdvResult, SdvStatus, SdvStatusCode};
+use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode, derive};
 use std::fmt;
 use std::str::FromStr;
 use thiserror::Error;
@@ -24,9 +24,9 @@ use thiserror::Error;
 use crate::ffi::ASDV_ServiceFqin;
 use crate::names::{InstanceName, PackageName, ServiceName, VmName};
 use sdv_comms_id_validator::{
-    InstanceNameValidationError, PackageNameValidationError, ServiceNameValidationError,
-    VmNameValidationError, INSTANCE_NAME_MAX_LENGTH_BYTES, PACKAGE_NAME_MAX_LENGTH_BYTES,
-    SERVICE_NAME_MAX_LENGTH_BYTES, VM_NAME_MAX_LENGTH_BYTES,
+    INSTANCE_NAME_MAX_LENGTH_BYTES, InstanceNameValidationError, PACKAGE_NAME_MAX_LENGTH_BYTES,
+    PackageNameValidationError, SERVICE_NAME_MAX_LENGTH_BYTES, ServiceNameValidationError,
+    VM_NAME_MAX_LENGTH_BYTES, VmNameValidationError,
 };
 
 /// Max length of the Service FQIN in bytes.
@@ -74,7 +74,7 @@ pub enum ServiceFqinValidationError {
 
 /// Fully Qualified Instance Name of the Service.
 /// TODO(b/335912231): Replace with an AIDL object here.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ServiceFqin {
     vm_name: VmName,
     package_name: PackageName,

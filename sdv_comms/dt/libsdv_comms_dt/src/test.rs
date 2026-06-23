@@ -79,6 +79,7 @@ async fn register_publisher(
     publisher_metadata.set_version(1);
     publisher_metadata.set_message_size(message_size);
     publisher_metadata.set_message_count(message_count);
+    publisher_metadata.set_topic_name("dummy-test-topic".parse().unwrap());
     let unit_metadata = args.get_mut_unit_metadata();
     unit_metadata.set_publisher_metadata(publisher_metadata);
 
@@ -128,6 +129,12 @@ async fn end_to_end_test() {
     )
     .await
     .expect("Unable to subscribe");
+
+    // Validate that subscribe_to_publication sets the topic name.
+    assert_eq!(subscriber.get_publisher_unit_metadata().get_topic_name(), "dummy-test-topic");
+    assert_eq!(subscriber.get_publisher_unit_metadata().get_version(), 1);
+    assert_eq!(subscriber.get_publisher_unit_metadata().get_message_size(), MESSAGE_SIZE);
+    assert_eq!(subscriber.get_publisher_unit_metadata().get_message_count(), MESSAGE_COUNT);
 
     // Expect to have no messages available to read
     let mut count = subscriber.available_to_read().unwrap();
@@ -1010,6 +1017,15 @@ async fn multipub_test() {
 
     // Ensure the multipub subscriber had enough time to init
     thread::sleep(time::Duration::from_millis(300));
+
+    // Ensure the metadata is correct for subscribe_to_unit_type (topic is empty).
+    assert!(multipub_subscriber.get_publisher_unit_metadata().get_topic_name().is_empty());
+    assert_eq!(multipub_subscriber.get_publisher_unit_metadata().get_version(), 1);
+    assert_eq!(multipub_subscriber.get_publisher_unit_metadata().get_message_size(), MESSAGE_SIZE);
+    assert_eq!(
+        multipub_subscriber.get_publisher_unit_metadata().get_message_count(),
+        MESSAGE_COUNT
+    );
 
     assert_eq!(multipub_subscriber.get_multiplexer().get_publication_count(), 1);
     assert_eq!(comm_channel.read().unwrap().get_callback_count(), 0);

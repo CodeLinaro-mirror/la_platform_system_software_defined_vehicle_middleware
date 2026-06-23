@@ -19,12 +19,12 @@ use core::ffi::c_void;
 use sdv_comms_common::callback::ffi::OnceCallback;
 use sdv_comms_common::try_status;
 use sdv_comms_ctx::ffi::ASDV_Context;
+use sdv_comms_id::UnitIdentifier;
 use sdv_comms_id::ffi::ASDV_UnitIdentifier;
 use sdv_comms_id::names::TopicName;
-use sdv_comms_id::UnitIdentifier;
 use sdv_comms_sd::discovery::UnitType;
 use sdv_comms_sd::ffi::{ASDV_PublisherUnitMetadata, ASDV_UnitRegistrationArgs, ASDV_UnitType};
-use sdv_status_rs::{sdv_status_t, SdvStatus, SdvStatusCode};
+use sdv_status_rs::{SdvStatus, SdvStatusCode, sdv_status_t};
 use std::slice;
 use std::str::FromStr;
 
@@ -73,7 +73,7 @@ pub fn get_publisher_unit_metadata(
     try_status! {
         let metadata = publication_handle.publisher.get_publisher_unit_metadata();
         let publisher_metadata = ASDV_PublisherUnitMetadata::peel_mut(publisher_metadata);
-        publisher_metadata.clone_from(metadata);
+        *publisher_metadata = metadata.clone();
         Ok(())
     }
 }
@@ -91,7 +91,7 @@ pub fn get_publisher_unit_metadata_from_subscriber(
     try_status! {
         let metadata = subscription_handle.subscriber.get_publisher_unit_metadata();
         let publisher_metadata = ASDV_PublisherUnitMetadata::peel_mut(publisher_metadata);
-        publisher_metadata.clone_from(metadata);
+        *publisher_metadata = metadata;
         Ok(())
     }
 }
@@ -109,7 +109,7 @@ pub fn get_publisher_unit_metadata_from_history(
     try_status! {
         let metadata = history_handle.history.get_publisher_unit_metadata();
         let publisher_metadata = ASDV_PublisherUnitMetadata::peel_mut(publisher_metadata);
-        publisher_metadata.clone_from(metadata);
+        *publisher_metadata = metadata;
         Ok(())
     }
 }
