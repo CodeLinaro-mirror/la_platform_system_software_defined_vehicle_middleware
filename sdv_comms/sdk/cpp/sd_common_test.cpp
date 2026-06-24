@@ -268,13 +268,15 @@ TEST(ServerUnitMetadata, NotEqual) {
 TEST(PublisherUnitMetadata, AttributeSetAndGet) {
     PublisherUnitMetadata md = PublisherUnitMetadata::Create();
 
-    md.SetVersion(42);
-    md.SetMessageSize(43);
-    md.SetMessageCount(44);
+    ASSERT_TRUE(md.SetVersion(42).isOk());
+    ASSERT_TRUE(md.SetMessageSize(43).isOk());
+    ASSERT_TRUE(md.SetMessageCount(44).isOk());
+    ASSERT_TRUE(md.SetTopic("mytopic").isOk());
 
     EXPECT_EQ(md.GetVersion(), 42U);
     EXPECT_EQ(md.GetMessageSize(), 43U);
     EXPECT_EQ(md.GetMessageCount(), 44U);
+    EXPECT_EQ(md.GetTopic(), "mytopic");
 }
 
 TEST(PublisherUnitMetadata, Copyable) {
