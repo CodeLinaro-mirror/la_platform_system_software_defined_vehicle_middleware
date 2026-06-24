@@ -73,8 +73,18 @@ impl HistoryBuffer {
     // writes a single message into the buffer
     pub fn write_message(&mut self, message: &[i8]) {
         let message_size = self.message_size();
-        assert!(message.len() == message_size);
-        assert!(message_size > 0);
+        if message_size == 0 {
+            error!("HistoryInternal: write_message when message size is 0");
+            return;
+        }
+        if message.len() != message_size {
+            error!(
+                "HistoryInternal: Message size mismatch in write_message: {}, expected: {}",
+                message.len(),
+                message_size
+            );
+            return;
+        }
         let write_idx = self.write_ptr * message_size;
         self.buffer[write_idx..(write_idx + message_size)].copy_from_slice(message);
         self.write_ptr = (self.write_ptr + 1) % self.capacity;
