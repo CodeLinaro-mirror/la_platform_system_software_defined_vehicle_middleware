@@ -18,9 +18,9 @@
 
 #include "topic_manager.h"
 
-#include "dumpsys_helper.h"
-
 #include <android-base/logging.h>
+
+#include <stdio.h>
 
 namespace android::sdv::dt::agent {
 
@@ -109,28 +109,27 @@ void TopicManager::ClientDisconnected(const core::ClientId& client_id) {
     }
 }
 void TopicManager::DumpTopicEntryHeader(int fd) {
-    dumpsys::Dump(fd,
-                  "\tpublication_id,client_id,name,message_size,message_count,buffer_size_bytes,"
-                  "subscriber_callback_count,is_remote\n");
+    dprintf(fd,
+            "\tpublication_id,client_id,name,message_size,message_count,buffer_size_bytes,"
+            "subscriber_callback_count,is_remote\n");
 }
 
 void TopicManager::DumpTopicEntry(int fd, const Topic& topic) {
     // TODO: [Performance] Fetch the topic stats with a single lock
     const auto& metadata = topic.GetMetadata();
-    dumpsys::Dump(fd, "\t%08X,%08X,%s,%zu,%zu,%zu,%zu,%d\n", topic.GetId(), topic.GetClientId(),
-                  metadata.name.c_str(), metadata.message_size, metadata.message_count,
-                  metadata.message_size * metadata.message_count,
-                  topic.GetSubscriberCallbackCount(), topic.GetIsRemote());
+    dprintf(fd, "\t%08X,%08X,%s,%zu,%zu,%zu,%zu,%d\n", topic.GetId(), topic.GetClientId(),
+            metadata.name.c_str(), metadata.message_size, metadata.message_count,
+            metadata.message_size * metadata.message_count, topic.GetSubscriberCallbackCount(),
+            topic.GetIsRemote());
 }
 
 bool TopicManager::DumpStats(int fd, int32_t topic_id) {
     {
         std::lock_guard<std::mutex> active_topics_guard(active_topics_lock_);
         if (topic_id == -1) {
-            dumpsys::Dump(fd, "\nPublication Manager. Active publications: %zu\n",
-                          active_topics_.size());
+            dprintf(fd, "\nPublication Manager. Active publications: %zu\n", active_topics_.size());
         } else {
-            dumpsys::Dump(fd, "\nPublication Manager. Active publication with id: %d\n", topic_id);
+            dprintf(fd, "\nPublication Manager. Active publication with id: %d\n", topic_id);
         }
         DumpTopicEntryHeader(fd);
         for (auto& v : active_topics_) {
@@ -143,8 +142,7 @@ bool TopicManager::DumpStats(int fd, int32_t topic_id) {
 
     if (topic_id == -1) {
         std::lock_guard<std::mutex> deleted_topics_guard(deleted_topics_lock_);
-        dumpsys::Dump(fd, "\nPublication Manager. Deleted publications: %zu\n",
-                      deleted_topics_.size());
+        dprintf(fd, "\nPublication Manager. Deleted publications: %zu\n", deleted_topics_.size());
         DumpTopicEntryHeader(fd);
         for (auto& v : deleted_topics_) {
             DumpTopicEntry(fd, *v);

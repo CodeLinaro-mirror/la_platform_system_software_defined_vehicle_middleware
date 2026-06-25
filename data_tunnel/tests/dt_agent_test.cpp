@@ -33,6 +33,8 @@
 #include <gtest/gtest.h>
 
 #include <libsdv_dt_core.h>
+#include <string.h>
+#include <unistd.h>
 
 #include <future>
 #include <map>
@@ -727,6 +729,46 @@ TEST_F(DataTunnel_IAgentService_AIDL_Test, NotificationState) {
     comm_channel.SendMessage(pub2_data_available);
     std::this_thread::sleep_for(kPropagationWait);
     ASSERT_EQ(state.GetCounters().size(), 0ul);
+}
+
+TEST_F(DataTunnel_IAgentService_AIDL_Test, DumpsysLongArgument_DoesNotLeakStack) {
+    auto& state = GetDtAgentTestState();
+    ndk::SpAIBinder binder_holder = state.dt_agent->asBinder();
+    AIBinder* binder = binder_holder.get();
+    ASSERT_NE(binder, nullptr);
+
+    // Create a pipe to capture dumpsys output
+    int fds[2];
+    ASSERT_EQ(pipe(fds), 0) << "Failed to create pipe: " << strerror(errno);
+
+    // Create a very long invalid argument (e.g., 1000 'X' characters)
+    std::string long_arg(1000, 'X');
+    const char* args[] = {long_arg.c_str()};
+    ASSERT_EQ(strlen(args[0]), 1000UL);
+
+    // Invoke dump (it should return STATUS_UNKNOWN_ERROR because the argument is invalid)
+    binder_status_t status = AIBinder_dump(binder, fds[1], args, 1);
+    ASSERT_EQ(status, STATUS_UNKNOWN_ERROR);
+
+    // Close the write end of the pipe in this process so read doesn't block forever
+    close(fds[1]);
+
+    // Read the output from the pipe
+    std::string output;
+    char read_buf[256];
+    ssize_t bytes_read;
+    while ((bytes_read = read(fds[0], read_buf, sizeof(read_buf))) > 0) {
+        output.append(read_buf, bytes_read);
+    }
+    close(fds[0]);
+
+    // Verify the output matches exactly the expected format, without stack garbage
+    std::string expected_prefix = "Invalid argument [";
+    std::string expected_suffix = "]!\n";
+    std::string expected_output = expected_prefix + long_arg + expected_suffix;
+
+    ASSERT_EQ(output.size(), expected_output.size());
+    ASSERT_EQ(output, expected_output) << "Output contains unexpected data (potential stack leak)!";
 }
 
 }  // namespace android::sdv::dt::agent::test

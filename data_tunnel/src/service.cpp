@@ -31,7 +31,6 @@
 
 #include "common.h"
 #include "config.h"
-#include "dumpsys_helper.h"
 #include "get_service.h"
 #include "proto/dt_proto.h"
 #include "remote_agent/remote_agent_service.h"
@@ -54,6 +53,7 @@
 
 #include <inttypes.h>
 #include <libsdv_dt_core.h>
+#include <stdio.h>
 #include <sys/system_properties.h>
 
 #include <chrono>
@@ -315,11 +315,11 @@ public:
 
     bool DumpStats(int fd) {
         std::lock_guard<std::mutex> clients_lock_guard(clients_lock_);
-        dumpsys::Dump(fd, "\nClient Manager. Total clients: %zu\n", clients_.size());
-        dumpsys::Dump(fd, "\tactive,client_id,client_sid\n");
+        dprintf(fd, "\nClient Manager. Total clients: %zu\n", clients_.size());
+        dprintf(fd, "\tactive,client_id,client_sid\n");
         for (auto& client : clients_) {
-            dumpsys::Dump(fd, "\t%d,%08X,%016" PRIX64 "\n", client.comm_channel_->IsConnected(),
-                          client.client_id_, client.sid_);
+            dprintf(fd, "\t%d,%08X,%016" PRIX64 "\n", client.comm_channel_->IsConnected(),
+                    client.client_id_, client.sid_);
         }
         return true;
     }
@@ -719,12 +719,12 @@ public:
         uint32_t cur_arg = 0;
 
         auto show_usage = [fd] {
-            dumpsys::Dump(fd,
-                          "\t--help: show this help\n"
-                          "\t--all-stats | -a: dumps all the stats [default]\n"
-                          "\t--all-publications: dumps only the publication manager\n"
-                          "\t--publication=<pub_id>: dumps only the publication with the specified "
-                          "id\n");
+            dprintf(fd,
+                    "\t--help: show this help\n"
+                    "\t--all-stats | -a: dumps all the stats [default]\n"
+                    "\t--all-publications: dumps only the publication manager\n"
+                    "\t--publication=<pub_id>: dumps only the publication with the specified "
+                    "id\n");
         };
 
         while (cur_arg < num_args) {
@@ -746,10 +746,10 @@ public:
                 errno = 0;
                 long val = strtol(v, &p, 10);
                 if (errno != 0 || p == v || val < 0) {
-                    dumpsys::Dump(fd,
-                                  "Invalid value for --publication [%s]! Expected unsigned "
-                                  "integer.\n",
-                                  v);
+                    dprintf(fd,
+                            "Invalid value for --publication [%s]! Expected unsigned "
+                            "integer.\n",
+                            v);
                     return false;
                 }
                 dump_remote_agent_manager = false;
@@ -757,7 +757,7 @@ public:
                 topic_id_to_dump = static_cast<int32_t>(val);
                 break;
             } else {
-                dumpsys::Dump(fd, "Invalid argument [%s]!\n", args[cur_arg]);
+                dprintf(fd, "Invalid argument [%s]!\n", args[cur_arg]);
                 return false;
             }
         }
