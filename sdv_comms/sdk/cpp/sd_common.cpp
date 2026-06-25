@@ -263,7 +263,7 @@ std::string PublisherUnitMetadata::GetTopic() const {
         return "";
     }
     char buf[128];
-    size_t buf_size = 0;
+    size_t buf_size = sizeof(buf);
     auto status = ASDV_PublisherUnitMetadata_getTopic(handle_, buf, &buf_size);
     if (status != ASDV_STATUS_OK) {
         LOG(ERROR) << "ASDV_PublisherUnitMetadata_getTopic failed with status " << status;
