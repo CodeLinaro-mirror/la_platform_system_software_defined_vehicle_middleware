@@ -256,6 +256,61 @@ mod test {
     }
 
     #[tokio::test]
+    async fn test_pub_sub_read_before_publisher_exists() {
+        let instance_name = "pubsub-read-before-publisher";
+        // SdvComms requires a running binder thread.
+        binder::ProcessState::start_thread_pool();
+
+        let sdv_comms = create_sdv_comms(instance_name);
+
+        let subscribe_option =
+            &SubscribeOptions::builder().instance_name(instance_name).build().unwrap();
+
+        let sub_topic = SubscriberDescriptors::<TirePressure>::TOPIC_SIXTEEN;
+
+        // Create subscribers BEFORE publisher exists
+        let mut observer =
+            clientlib::create_observer(sdv_comms.as_ref(), sub_topic, subscribe_option)
+                .await
+                .expect("Create TirePressure observer failed.");
+        let mut subscriber =
+            clientlib::create_subscriber(sdv_comms.as_ref(), sub_topic, subscribe_option)
+                .await
+                .expect("Create TirePressure subscriber failed.");
+        let instant_reader =
+            clientlib::create_instant_reader(sdv_comms.as_ref(), sub_topic, subscribe_option)
+                .await
+                .expect("Create TirePressure instant_reader failed.");
+        let history = clientlib::create_history(
+            sdv_comms.as_ref(),
+            sub_topic,
+            &SubscribeOptions::builder()
+                .message_count(HISTORY_BUFFER_SIZE)
+                .instance_name(instance_name)
+                .build()
+                .unwrap(),
+        )
+        .await
+        .expect("Create TirePressure history failed.");
+
+        // THEN observer does not get any data
+        let result = tokio::time::timeout(OBSERVER_TIMEOUT_DURATION, observer.next()).await;
+        assert!(result.is_err(), "Expected timeout, got: {:?}", result);
+
+        // THEN subscriber can't retrieve any message
+        let read = subscriber.read_next_messages_buffered(1).unwrap();
+        assert_eq!(read.len(), 0);
+
+        // THEN history can't retrieve any message
+        let read_history = history.read_from_history(1).unwrap();
+        assert_eq!(read_history.len(), 0);
+
+        // THEN instant reader can't retrieve any message
+        let instant_read = instant_reader.read_latest_message().await.unwrap();
+        assert!(instant_read.is_none());
+    }
+
+    #[tokio::test]
     async fn test_pub_sub() {
         let instance_name = "pubsub";
 
