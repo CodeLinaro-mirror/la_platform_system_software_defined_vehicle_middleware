@@ -58,15 +58,16 @@ RemoteAgentTopicExporter::~RemoteAgentTopicExporter() {
     }
 }
 
-RemoteAgentTopicExporter::ExportedTopic::ExportedTopic(Topic& topic, int32_t sub_pub_id,
-                                                       Topic::Reader reader, uint32_t callback_id,
+RemoteAgentTopicExporter::ExportedTopic::ExportedTopic(std::shared_ptr<Topic> topic,
+                                                       int32_t sub_pub_id, Topic::Reader reader,
+                                                       uint32_t callback_id,
                                                        size_t data_payload_capacity) :
-      topic(topic),
+      topic(std::move(topic)),
       subscriber_pub_id(sub_pub_id),
       reader(std::move(reader)),
       callback_id(callback_id),
       data_payload(data_payload_capacity) {
-    const auto& metadata = topic.GetMetadata();
+    const auto& metadata = this->topic->GetMetadata();
     data_payload.subscriber_pub_id = subscriber_pub_id;
     required_send_buffer_size =
             Parcel::ParcelSize(Payload_TopicRawData::PayloadSize(data_payload_capacity));
@@ -84,7 +85,7 @@ RemoteAgentTopicExporter::ExportedTopic::ExportedTopic(ExportedTopic&& other) :
 
 RemoteAgentTopicExporter::ExportedTopic::~ExportedTopic() {
     if (callback_id) {
-        topic.UnregisterSubscriberCallback(callback_id);
+        topic->UnregisterSubscriberCallback(callback_id);
     }
 }
 
@@ -140,9 +141,8 @@ bool RemoteAgentTopicExporter::HandleSubscribeRequest(const Payload_SubscribeReq
 
     auto [entry, inserted] =
             exported_topics_.try_emplace(topic_id,
-                                         ExportedTopic(*topic, subscriber_pub_id,
-                                                       std::move(*reader), callback_id,
-                                                       data_payload_capacity));
+                                         ExportedTopic(topic, subscriber_pub_id, std::move(*reader),
+                                                       callback_id, data_payload_capacity));
 
     guard.unlock();
 
@@ -187,7 +187,7 @@ void RemoteAgentTopicExporter::MaybeSendSubscribeResult(ExportedTopic& exported_
     // Never try more than once.
     exported_topic.subscribe_result_sent = true;
 
-    auto& metadata = exported_topic.topic.GetMetadata();
+    auto& metadata = exported_topic.topic->GetMetadata();
     Payload_SubscribeResult payload;
     payload.subscriber_pub_id = exported_topic.subscriber_pub_id;
     payload.result = Payload_SubscribeResult::Result_Ok;
@@ -211,7 +211,7 @@ void RemoteAgentTopicExporter::MaybeSendSubscribeResult(ExportedTopic& exported_
                 ALOGW("RemoteAgentTopicExporter(%s): Overflow while reading last message for "
                       "SubscribeResult for topic %s!  %d attempts remaining.  Consider increasing "
                       "message_count.",
-                      vm_name_.c_str(), exported_topic.topic.GetMetadata().name.c_str(),
+                      vm_name_.c_str(), exported_topic.topic->GetMetadata().name.c_str(),
                       attempt_count - 1);
             }
         }
@@ -219,7 +219,7 @@ void RemoteAgentTopicExporter::MaybeSendSubscribeResult(ExportedTopic& exported_
             ALOGE("RemoteAgentTopicExporter(%s): Complete failure to read last message for "
                   "SubscribeResult for topic %s due to repeated overflows!  Consider "
                   "increasing message_count.",
-                  vm_name_.c_str(), exported_topic.topic.GetMetadata().name.c_str());
+                  vm_name_.c_str(), exported_topic.topic->GetMetadata().name.c_str());
         }
     }
 
@@ -231,13 +231,13 @@ void RemoteAgentTopicExporter::MaybeSendSubscribeResult(ExportedTopic& exported_
     }
     if (!SendPayload(connection_, payload, send_buffer)) {
         ALOGE("RemoteAgentTopicExporter(%s): Unable to send SubscribeResult for %s",
-              vm_name_.c_str(), exported_topic.topic.GetMetadata().name.c_str());
+              vm_name_.c_str(), exported_topic.topic->GetMetadata().name.c_str());
     }
 }
 
 void RemoteAgentTopicExporter::ProcessTopicDataAvailable(ExportedTopic& exported_topic,
                                                          RawBuffer& send_buffer) {
-    auto& topic = exported_topic.topic;
+    auto topic = exported_topic.topic;
     auto& reader = exported_topic.reader;
     auto& payload = exported_topic.data_payload;
 
@@ -252,21 +252,21 @@ void RemoteAgentTopicExporter::ProcessTopicDataAvailable(ExportedTopic& exported
         if (!reader.Read(payload.buffer.Ptr(), read_size)) {
             if (has_overflowed) {
                 ALOGE("RemoteAgentTopicExporter(%s): %s repeated overflow.", vm_name_.c_str(),
-                      topic.GetMetadata().name.c_str());
+                      topic->GetMetadata().name.c_str());
                 break;
             }
             has_overflowed = true;
             // Re-query available count after overflow read pointer repositioning
             available = reader.AvailableToRead();
             ALOGE("RemoteAgentTopicExporter(%s): Overflow on %s.  New available: %zu.",
-                  vm_name_.c_str(), topic.GetMetadata().name.c_str(), available);
+                  vm_name_.c_str(), topic->GetMetadata().name.c_str(), available);
             continue;
         }
 
         payload.data_size = read_size;
         if (!SendPayload(connection_, payload, send_buffer)) {
             ALOGE("RemoteAgentTopicExporter(%s): Unable to send topic data for %s",
-                  vm_name_.c_str(), topic.GetMetadata().name.c_str());
+                  vm_name_.c_str(), topic->GetMetadata().name.c_str());
             break;
         }
         available -= read_size;
@@ -278,7 +278,7 @@ void RemoteAgentTopicExporter::ProcessTopicException(ExportedTopic& exported_top
     auto payload = Payload_TopicDestroyed(exported_topic.subscriber_pub_id);
     if (!SendPayload(connection_, payload, send_buffer)) {
         ALOGE("RemoteAgentTopicExporter(%s): Unable to send TopicDestroyed for %s",
-              vm_name_.c_str(), exported_topic.topic.GetMetadata().name.c_str());
+              vm_name_.c_str(), exported_topic.topic->GetMetadata().name.c_str());
     }
 }
 

@@ -54,7 +54,7 @@ private:
     // serves as a "owner" for the callback we register with the Topic, ensuring that it's
     // unregistered when we're done with it.
     struct ExportedTopic final {
-        Topic& topic;
+        std::shared_ptr<Topic> topic;
         int32_t subscriber_pub_id;
         Topic::Reader reader;
         uint32_t callback_id;
@@ -65,7 +65,7 @@ private:
         std::mutex lock;
         bool destroyed = false;
 
-        ExportedTopic(Topic& topic, int32_t subscriber_pub_id, Topic::Reader reader,
+        ExportedTopic(std::shared_ptr<Topic> topic, int32_t subscriber_pub_id, Topic::Reader reader,
                       uint32_t callback_id, size_t data_payload_capacity);
         ExportedTopic(ExportedTopic&& o);
         ~ExportedTopic();

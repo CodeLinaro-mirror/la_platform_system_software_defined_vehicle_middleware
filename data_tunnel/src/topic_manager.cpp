@@ -24,8 +24,9 @@
 
 namespace android::sdv::dt::agent {
 
-Topic* TopicManager::RegisterTopic(const Topic::Metadata& metadata, const core::ClientId& client_id,
-                                   bool is_remote, std::unique_ptr<AidlMQ> mq) {
+std::shared_ptr<Topic> TopicManager::RegisterTopic(const Topic::Metadata& metadata,
+                                                   const core::ClientId& client_id, bool is_remote,
+                                                   std::unique_ptr<AidlMQ> mq) {
     CHECK(mq) << "RegisterTopic: Got null message queue!";
     std::lock_guard<std::mutex> active_topics_guard(active_topics_lock_);
     auto topic_id = static_cast<core::TopicId>(topic_id_counter_++);
@@ -33,14 +34,14 @@ Topic* TopicManager::RegisterTopic(const Topic::Metadata& metadata, const core::
 
     auto it = active_topics_.find(metadata.name);
     if (it == active_topics_.end()) {
-        std::unique_ptr<Topic> new_topic =
+        std::shared_ptr<Topic> new_topic =
                 Topic::Create(metadata, topic_id, client_id, is_remote, std::move(mq));
 
         active_topics_.emplace(metadata.name, std::move(new_topic));
         ALOGD("Active topics size is now %zu", active_topics_.size());
 
         topic_id_to_name_map_[topic_id] = metadata.name;
-        return active_topics_[metadata.name].get();
+        return active_topics_[metadata.name];
 
     } else {
         ALOGE("Publication %s already registered with id %08X!", metadata.name.c_str(),
@@ -50,10 +51,10 @@ Topic* TopicManager::RegisterTopic(const Topic::Metadata& metadata, const core::
 }
 
 bool TopicManager::UnregisterTopic(core::TopicId topic_id) {
-    std::lock_guard<std::mutex> active_topics_guard(active_topics_lock_);
+    std::unique_lock<std::mutex> active_topics_guard(active_topics_lock_);
     auto key_it = topic_id_to_name_map_.find(topic_id);
     if (key_it != topic_id_to_name_map_.end()) {
-        return UnregisterTopicUnsafe(key_it->second, active_topics_guard);
+        return UnregisterTopicInternal(key_it->second, active_topics_guard);
     }
     ALOGE("%s: Unable to find topic with id %08X in the active topic list!", __FUNCTION__,
           topic_id);
@@ -67,29 +68,34 @@ bool TopicManager::NotifyWritten(core::TopicId topic_id, size_t written) {
     return active_topics_[topic_id_to_name_map_[topic_id]]->NotifyWritten(written);
 }
 
-Topic* TopicManager::FindTopic(const std::string& topic_name, bool local_only) const {
+std::shared_ptr<Topic> TopicManager::FindTopic(const std::string& topic_name,
+                                               bool local_only) const {
     std::lock_guard<std::mutex> active_topics_guard(active_topics_lock_);
-    return FindTopicUnsafe(topic_name, local_only, active_topics_guard);
+    auto it = active_topics_.find(topic_name);
+    if (it != active_topics_.end() && !(local_only && it->second->GetIsRemote())) {
+        return it->second;
+    }
+    return nullptr;
 }
 
-Topic* TopicManager::FindTopicById(core::TopicId topic_id) const {
+std::shared_ptr<Topic> TopicManager::FindTopicById(core::TopicId topic_id) const {
     std::lock_guard<std::mutex> active_topics_guard(active_topics_lock_);
     auto key_it = topic_id_to_name_map_.find(topic_id);
     if (key_it == topic_id_to_name_map_.end()) {
         return nullptr;
     }
     auto topic_it = active_topics_.find(key_it->second);
-    return (topic_it != active_topics_.end()) ? topic_it->second.get() : nullptr;
+    return (topic_it != active_topics_.end()) ? topic_it->second : nullptr;
 }
 
 bool TopicManager::UnregisterRemoteTopic(const std::string& topic_name) {
-    std::lock_guard<std::mutex> active_topics_guard(active_topics_lock_);
-    return UnregisterTopicUnsafe(topic_name, active_topics_guard);
+    std::unique_lock<std::mutex> active_topics_guard(active_topics_lock_);
+    return UnregisterTopicInternal(topic_name, active_topics_guard);
 }
 
 void TopicManager::ClientDisconnected(const core::ClientId& client_id) {
     // Unregister all the client's publications
-    std::lock_guard<std::mutex> active_topics_guard(active_topics_lock_);
+    std::unique_lock<std::mutex> active_topics_guard(active_topics_lock_);
     std::vector<std::string> publications_to_unregister;
     for (auto& [k, v] : active_topics_) {
         if (v->GetClientId() == client_id) {
@@ -103,7 +109,7 @@ void TopicManager::ClientDisconnected(const core::ClientId& client_id) {
         }
     }
     for (auto& v : publications_to_unregister) {
-        if (!UnregisterTopicUnsafe(v, active_topics_guard)) {
+        if (!UnregisterTopicInternal(v, active_topics_guard)) {
             ALOGE("Unable to unregister %s", v.c_str());
         }
     }
@@ -154,35 +160,28 @@ bool TopicManager::DumpStats(int fd, int32_t topic_id) {
 }
 
 // This method must be called only with active_topics_lock_ locked
-bool TopicManager::UnregisterTopicUnsafe(const std::string& topic_name,
-                                         const std::lock_guard<std::mutex>&) {
-    auto topic_it = active_topics_.find(topic_name);
-    if (topic_it != active_topics_.end()) {
-        std::lock_guard<std::mutex> deleted_topics_guard(deleted_topics_lock_);
-        auto topic_id = topic_it->second->GetId();
-        ALOGD("Unregistering topic %s with id %08X", topic_name.c_str(), topic_id);
-        topic_it->second->Delete();
-        deleted_topics_.push_back(std::move(topic_it->second));
-        active_topics_.erase(topic_it);
-        topic_id_to_name_map_.erase(topic_id);
-        return true;
+bool TopicManager::UnregisterTopicInternal(const std::string& topic_name,
+                                           const std::unique_lock<std::mutex>& guard) {
+    CHECK(guard.mutex() == &active_topics_lock_ && guard.owns_lock());
+    auto extracted = active_topics_.extract(topic_name);
+    if (extracted.empty()) {
+        ALOGE("%s: Unable to find topic with name %s", __FUNCTION__, topic_name.c_str());
+        return false;
     }
-    ALOGE("%s: Unable to find topic with name %s", __FUNCTION__, topic_name.c_str());
-    return false;
+    auto topic = extracted.mapped();
+    auto topic_id = topic->GetId();
+    ALOGD("Unregistering topic %s with id %08X", topic_name.c_str(), topic_id);
+    topic->Delete();
+    std::lock_guard<std::mutex> deleted_topics_guard(deleted_topics_lock_);
+    deleted_topics_.push_back(topic);
+    topic_id_to_name_map_.erase(topic_id);
+    return true;
 }
 
-// This method must be called only with active_topics_lock_ locked
-Topic* TopicManager::FindTopicUnsafe(const std::string& topic_name, bool local_only,
-                                     const std::lock_guard<std::mutex>&) const {
-    for (auto& [k, v] : active_topics_) {
-        if (local_only && v->GetIsRemote()) continue;
-        // returns only the exact match, i.e. no substring search
-        // b/355446632
-        if (k.compare(topic_name) == 0) {
-            return v.get();
-        }
-    }
-    return nullptr;
+void TopicManager::ClearDeletedTopics() {
+    std::lock_guard<std::mutex> deleted_topics_guard(deleted_topics_lock_);
+    ALOGD("Clearing %zu deleted topics", deleted_topics_.size());
+    deleted_topics_.clear();
 }
 
 }  // namespace android::sdv::dt::agent

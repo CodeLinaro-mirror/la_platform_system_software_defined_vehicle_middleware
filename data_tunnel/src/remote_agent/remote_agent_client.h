@@ -56,7 +56,7 @@ public:
 
     // Public for testing.
     struct Subscription {
-        Topic& topic;
+        std::shared_ptr<Topic> topic;
         bool is_active = false;  // Peer is sending topic data.
     };
 

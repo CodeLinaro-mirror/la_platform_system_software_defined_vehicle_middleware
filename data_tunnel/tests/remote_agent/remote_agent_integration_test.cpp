@@ -73,12 +73,12 @@ static const ServiceIdentity kDtAgentServiceIdentity_1 = ServiceIdentity{
 struct IntegrationTestFixture {
     TopicManager server_topic_manager;
 
-    Topic* server_topic = nullptr;
+    std::shared_ptr<Topic> server_topic;
     std::unique_ptr<ConnectionManager> server_connection_manager;
     TestAcceptCallback server_accept_cb;
 
     TopicManager client_topic_manager;
-    Topic* client_topic = nullptr;
+    std::shared_ptr<Topic> client_topic;
     std::unique_ptr<ConnectionManager> client_connection_manager;
 
     static IntegrationTestFixture MakeInsecure() {
