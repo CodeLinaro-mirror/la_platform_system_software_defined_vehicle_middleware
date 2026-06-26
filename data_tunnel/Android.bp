@@ -157,6 +157,7 @@ cc_test {
         "google.sdv.service_discovery.discovery-V2-ndk",
         "google.sdv.rpc-V2-ndk",
         "libbinder_ndk",
+        "libbinder",
         "libfmq",
         "liblog",
         "libsdv_dt_core",

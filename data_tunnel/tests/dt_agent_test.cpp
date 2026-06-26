@@ -25,24 +25,32 @@
 #include <aidl/google/sdv/service_discovery/discovery/IServiceRegistrationAgent.h>
 #include <aidl/google/sdv/service_discovery/discovery/ITransportSupportAgent.h>
 #include <android-base/logging.h>
+#include <android-base/scopeguard.h>
 #include <android/binder_ibinder_platform.h>
 #include <android/binder_libbinder.h>
 #include <android/binder_manager.h>
 #include <android/binder_process.h>
+#include <binder/ProcessState.h>
 #include <fmq/AidlMessageQueue.h>
 #include <gtest/gtest.h>
 
 #include <libsdv_dt_core.h>
 #include <string.h>
+#include <sys/system_properties.h>
+#include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <condition_variable>
+#include <cstdlib>
+#include <fstream>
 #include <future>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <random>
+#include <string>
+#include <vector>
 
 #include <sdv/status.hpp>
 
@@ -93,40 +101,22 @@ static std::shared_ptr<T> GetService() {
 }
 
 // Sample Binder Class
-class SampleBinderData {
-    SampleBinderData() {
-        binder_ = AIBinder_new(SampleBinderData::kClass, static_cast<void*>(this));
-    }
-
-    AIBinder* binder_ = nullptr;
-
-    static SampleBinderData& Inst() {
-        static SampleBinderData inst;
-        return inst;
-    }
-
-public:
-    SampleBinderData(const SampleBinderData&) = delete;
-    SampleBinderData& operator=(SampleBinderData&) = delete;
-
-    static const std::string kClassDescriptor;
-    static const AIBinder_Class* kClass;
-
-    static AIBinder* GetProcessAIBinder() { return Inst().binder_; }
+struct SampleBinderData {
     static void* OnCreate(void* args) { return args; }
-    static void OnDestroy(void* /*userData*/) { /* no need to delete */ }
-
-    static binder_status_t OnTransact(AIBinder* /*binder*/, transaction_code_t /*code*/,
-                                      const AParcel* /*in*/, AParcel* /*out*/) {
+    static void OnDestroy(void*) {}
+    static binder_status_t OnTransact(AIBinder*, transaction_code_t, const AParcel*, AParcel*) {
         return STATUS_OK;
     }
-};
 
-const std::string SampleBinderData::kClassDescriptor = "CommStackDataTunnelAgentTest";
-const AIBinder_Class* SampleBinderData::kClass =
-        AIBinder_Class_define(SampleBinderData::kClassDescriptor.c_str(),
-                              SampleBinderData::OnCreate, SampleBinderData::OnDestroy,
-                              SampleBinderData::OnTransact);
+    static AIBinder* GetProcessAIBinder() {
+        static const std::string kClassDescriptor = "CommStackDataTunnelAgentTest";
+        static const AIBinder_Class* clazz =
+                AIBinder_Class_define(kClassDescriptor.c_str(), SampleBinderData::OnCreate,
+                                      SampleBinderData::OnDestroy, SampleBinderData::OnTransact);
+        static AIBinder* binder = AIBinder_new(clazz, nullptr);
+        return binder;
+    }
+};
 
 const char* g_executable_path = nullptr;
 
@@ -915,28 +905,60 @@ TEST_F(DataTunnel_IAgentService_AIDL_Test,
             << "Failed to subscribe using real SID: " << sub_status_real.getDescription();
 }
 
-static int RunStolenTokenChildProcess(const char* service_name) {
-    // Start thread pool in child if needed
-    ABinderProcess_startThreadPool();
+// Helper function to register identity and unit for child processes
+static bool RegisterChildIdentityAndUnit(const ServiceFqin& fqin, const char* unit_name,
+                                         ServiceIdentity* out_identity,
+                                         RegistrationToken* out_token) {
+    auto id_agent = GetService<IdentityAgent>();
+    if (!id_agent) {
+        ALOGE("Child: IdentityAgent not found!");
+        return false;
+    }
+    auto sr_agent = GetService<ServiceRegistrationAgent>();
+    if (!sr_agent) {
+        ALOGE("Child: ServiceRegistrationAgent not found!");
+        return false;
+    }
 
-    auto child_id_agent = GetService<IdentityAgent>();
-    if (!child_id_agent) {
-        fprintf(stderr, "Child: IdentityAgent not found!\n");
-        return 1;
+    ndk::SpAIBinder link_to_death(SampleBinderData::GetProcessAIBinder());
+    auto status = id_agent->createIdentity(kPublicKey, fqin, link_to_death, out_identity);
+    if (!status.isOk()) {
+        ALOGE("Child: createIdentity failed! %s", status.getDescription().c_str());
+        return false;
     }
-    auto child_sr_agent = GetService<ServiceRegistrationAgent>();
-    if (!child_sr_agent) {
-        fprintf(stderr, "Child: ServiceRegistrationAgent not found!\n");
-        return 1;
+
+    auto unit_type = UnitType{/*sdvPackageName*/ fqin.sdvPackageName,
+                              /*serviceBundleName*/ fqin.serviceBundleName,
+                              /*typeName*/ "Default"};
+    auto access_control = AccessControl{};
+    constexpr size_t message_size = 128;
+    constexpr size_t message_count = 32;
+    auto app_metadata =
+            ApplicationMetadata{/*typedMetadata*/ ApplicationMetadata::TypedMetadata{
+                                        PublisherUnitMetadata{/*version*/ 1, message_size,
+                                                              message_count}},
+                                /*valueHolder*/ {0, 1, 2, 3, 4}};
+
+    status = sr_agent->registerServiceUnit(unit_name, unit_type, access_control, app_metadata,
+                                           out_token);
+    if (!status.isOk()) {
+        ALOGE("Child: registerServiceUnit failed! %s", status.getDescription().c_str());
+        return false;
     }
+    return true;
+}
+
+static int RunStolenTokenChildProcess(const char* service_name) {
+    // Start thread pool in child
+    ABinderProcess_startThreadPool();
 
     AIBinder* parent_binder = AServiceManager_waitForService(service_name);
     if (!parent_binder) {
-        fprintf(stderr, "Child: Failed to get parent binder for service %s!\n", service_name);
+        ALOGE("Child: Failed to get parent binder for service %s!", service_name);
         return 1;
     }
     if (!AIBinder_associateClass(parent_binder, TokenReceiverBinder::kClass)) {
-        fprintf(stderr, "Child: Failed to associate class with parent binder!\n");
+        ALOGE("Child: Failed to associate class with parent binder!");
         return 1;
     }
 
@@ -944,59 +966,100 @@ static int RunStolenTokenChildProcess(const char* service_name) {
     child_fqin.sdvPackageName = "com.android.sdv.data_tunnel.agent_test_child";
 
     ServiceIdentity child_identity;
-    ndk::SpAIBinder link_to_death;
-    link_to_death.set(SampleBinderData::GetProcessAIBinder());
-
-    auto call_status =
-            child_id_agent->createIdentity(kPublicKey, child_fqin, link_to_death, &child_identity);
-    if (!call_status.isOk()) {
-        fprintf(stderr, "Child: createIdentity failed: %s\n", call_status.getDescription().c_str());
-        return 1;
-    }
-
-    constexpr size_t message_size = 128;
-    constexpr size_t message_count = 32;
-    const char* service_unit_name = "data-tunnel-agent-spoof-test-child";
-    auto unit_type = UnitType{/*sdvPackageName*/ child_fqin.sdvPackageName,
-                              /*serviceBundleName*/ child_fqin.serviceBundleName,
-                              /*typeName*/ "Default"};
-
-    auto access_control = AccessControl{};
-    auto app_metadata =
-            ApplicationMetadata{/*typedMetadata*/ ApplicationMetadata::TypedMetadata{
-                                        PublisherUnitMetadata{/*version*/ 1, message_size,
-                                                              message_count}},
-                                /*valueHolder*/ {0, 1, 2, 3, 4}};
-
     RegistrationToken registration_token;
-    call_status = child_sr_agent->registerServiceUnit(service_unit_name, unit_type, access_control,
-                                                      app_metadata, &registration_token);
-    if (!call_status.isOk()) {
-        fprintf(stderr, "Child: registerServiceUnit failed: %s\n",
-                call_status.getDescription().c_str());
-        return 1;
+    if (!RegisterChildIdentityAndUnit(child_fqin, "data-tunnel-agent-spoof-test-child",
+                                      &child_identity, &registration_token)) {
+        return 2;
     }
 
     // Pass the token back to the parent
     AParcel* in = nullptr;
     if (AIBinder_prepareTransaction(parent_binder, &in) != STATUS_OK) {
-        fprintf(stderr, "Child: AIBinder_prepareTransaction failed!\n");
-        return 1;
+        ALOGE("Child: AIBinder_prepareTransaction failed!");
+        return 3;
     }
     if (registration_token.writeToParcel(in) != STATUS_OK) {
-        fprintf(stderr, "Child: writeToParcel failed!\n");
-        return 1;
+        ALOGE("Child: writeToParcel failed!");
+        return 4;
     }
     AParcel* out = nullptr;
     if (AIBinder_transact(parent_binder, 1, &in, &out, 0) != STATUS_OK) {
-        fprintf(stderr, "Child: AIBinder_transact failed!\n");
-        return 1;
+        ALOGE("Child: AIBinder_transact failed!");
+        return 5;
     }
     AParcel_delete(out);
 
     return 0;
 }
 
+int RunMismatchedSidFqinChildProcess(int write_fd) {
+    // Initialize Binder thread pool
+    ABinderProcess_startThreadPool();
+
+    // Create a different identity for the victim (child)
+    ServiceFqin victim_fqin = ServiceFqin{
+            .sdvVmName = "",
+            .sdvPackageName = "com.android.sdv.data_tunnel.agent_test",
+            .serviceBundleName = "DataTunnelAgentTest",
+            .serviceInstanceName = "victim",
+    };
+
+    ServiceIdentity victim_identity;
+    RegistrationToken victim_registration_token;
+    if (!RegisterChildIdentityAndUnit(victim_fqin, "victim-unit-test", &victim_identity,
+                                      &victim_registration_token)) {
+        return 2;
+    }
+
+    // Fetch the system DT Agent
+    auto dt_agent = GetService<DataTunnelAgent>();
+    if (!dt_agent) {
+        ALOGE("Child: Failed to get system DT agent service!");
+        return 3;
+    }
+
+    // Connect victim to the DT Agent
+    ::aidl::google::sdv::data_tunnel::ClientDescriptor client_descriptor;
+    auto call_status = dt_agent->Connect(victim_identity.sid, &client_descriptor);
+    if (!call_status.isOk()) {
+        ALOGE("Child: Connect failed! %s", call_status.getDescription().c_str());
+        return 4;
+    }
+
+    // Create FMQ for publisher
+    constexpr size_t message_size = 128;
+    constexpr size_t message_count = 32;
+    auto pub_mq = std::make_unique<AidlMQ>(message_size * message_count);
+    auto pub_mq_desc = pub_mq->dupeDesc();
+    if (ashmem_set_prot_region(pub_mq_desc.handle.fds[0].get(), PROT_READ) != 0) {
+        ALOGE("Child: ashmem_set_prot_region failed!");
+        return 7;
+    }
+
+    // Register the publication under the victim identity
+    PublicationDescriptor victim_publication_desc;
+    call_status = dt_agent->RegisterPublication(victim_registration_token, pub_mq_desc,
+                                                &victim_publication_desc);
+    if (!call_status.isOk()) {
+        ALOGE("Child: RegisterPublication failed! %s", call_status.getDescription().c_str());
+        return 8;
+    }
+
+    // Write the victim SID to the pipe
+    int64_t victim_sid = victim_identity.sid;
+    if (write(write_fd, &victim_sid, sizeof(victim_sid)) != sizeof(victim_sid)) {
+        ALOGE("Child: Failed to write SID to pipe!");
+        return 9;
+    }
+    close(write_fd);
+
+    // Keep the child process alive to maintain the identity and publication;
+    // The parent will kill it when no longer needed.
+    while (true) {
+        sleep(1);
+    }
+    return 0;
+}
 TEST_F(DataTunnel_IAgentService_AIDL_Test, RegisterPublicationWithStolenToken_Fails) {
     // Start thread pool so we can receive binder transactions
     ABinderProcess_startThreadPool();
@@ -1026,7 +1089,7 @@ TEST_F(DataTunnel_IAgentService_AIDL_Test, RegisterPublicationWithStolenToken_Fa
         }
         execl(g_executable_path, g_executable_path, "--run-stolen-token", service_name, nullptr);
         // If execl returns, it failed!
-        fprintf(stderr, "Child: execl failed: %s (path: %s)\n", strerror(errno), g_executable_path);
+        ALOGE("Child: execl failed: %s", strerror(errno));
         exit(1);
     }
 
@@ -1072,6 +1135,139 @@ TEST_F(DataTunnel_IAgentService_AIDL_Test, RegisterPublicationWithStolenToken_Fa
             << "Expected ERROR_ACCESS_DENIED, got: " << call_status.getDescription();
 }
 
+TEST_F(DataTunnel_IAgentService_AIDL_Test, SubscribeToPublication_MismatchedSidAndFqin_Fail) {
+    auto& state = GetDtAgentTestState();
+
+    // Create a pipe for child-to-parent communication
+    int pipefd[2];
+    ASSERT_NE(pipe(pipefd), -1) << "Failed to create pipe!";
+
+    pid_t pid = fork();
+    ASSERT_NE(pid, -1) << "Failed to fork child process!";
+
+    if (pid == 0) {
+        // --- Child Process (before exec) ---
+        close(pipefd[0]);  // Close read end
+
+        // Exec ourselves with the --child_victim flag and the write fd.
+        // This clears the parent's binder context and allows the child to establish a fresh binder
+        // context.
+        std::string fd_str = std::to_string(pipefd[1]);
+        if (g_executable_path == nullptr) {
+            fprintf(stderr, "Child: g_executable_path is null!\n");
+            exit(1);
+        }
+        execl(g_executable_path, g_executable_path, "--mismatched_sid_fqin_child", fd_str.c_str(),
+              nullptr);
+
+        // If execl returns, it failed!
+        ALOGE("Child: execl failed! %s", strerror(errno));
+        _exit(99);
+    } else {
+        // --- Parent Process (Attacker) ---
+        close(pipefd[1]);  // Close write end
+
+        // Read the victim's SID from the pipe
+        int64_t victim_sid = 0;
+        int read_bytes = read(pipefd[0], &victim_sid, sizeof(victim_sid));
+        close(pipefd[0]);
+
+        if (read_bytes != static_cast<int>(sizeof(victim_sid))) {
+            int status = 0;
+            pid_t result = waitpid(pid, &status, WNOHANG);
+            if (result == pid) {
+                if (WIFEXITED(status)) {
+                    FAIL() << "Parent: Failed to read victim's SID from pipe! Child exited with "
+                              "code: "
+                           << WEXITSTATUS(status);
+                } else if (WIFSIGNALED(status)) {
+                    FAIL() << "Parent: Failed to read victim's SID from pipe! Child was terminated "
+                              "by signal: "
+                           << WTERMSIG(status);
+                } else {
+                    FAIL() << "Parent: Failed to read victim's SID from pipe! Child exited "
+                              "abnormally.";
+                }
+            } else {
+                FAIL() << "Parent: Failed to read victim's SID from pipe! Child is still running.";
+            }
+        }
+        ASSERT_NE(victim_sid, 0) << "Parent: Received invalid victim's SID!";
+
+        // Fetch the system DT Agent
+        auto dt_agent = GetService<DataTunnelAgent>();
+        ASSERT_NE(dt_agent, nullptr) << "Parent: Failed to get system DT agent!";
+
+        // Connect the parent to the system DT Agent
+        ::aidl::google::sdv::data_tunnel::ClientDescriptor parent_client_desc;
+        auto connect_status = dt_agent->Connect(state.service_identity.sid, &parent_client_desc);
+        ASSERT_TRUE(connect_status.isOk()) << "Parent: Failed to connect to system DT Agent! "
+                                           << connect_status.getDescription();
+
+        // Attempt the exploit: Subscribe to the victim's publication on the system DT Agent
+        // We use our own authorized FQIN as the target's FQIN (the decoy FQIN) in the request,
+        // but we pass the victim's SID.
+        auto unit_identifier = UnitIdentifier{
+                .service_identity =
+                        ServiceIdentity{
+                                .sid = victim_sid,  // Victim's SID
+                                .publicKey = kPublicKey,
+                                .name = state.service_identity
+                                                .name,  // Decoy FQIN (our own authorized FQIN)
+                        },
+                .unit_name = "victim-unit-test",
+        };
+
+        // Read the original AuthZ enforcement setting to make this test side-effect-free
+        char orig_authz[PROP_VALUE_MAX] = {0};
+        int len = __system_property_get("sdv.authz.enable", orig_authz);
+        std::string orig_authz_str = (len > 0) ? orig_authz : "disabled";
+
+        auto restore_authz_guard = android::base::make_scope_guard([orig_authz_str]() {
+            if (__system_property_set("sdv.authz.enable", orig_authz_str.c_str()) != 0) {
+                ALOGE("Parent: Failed to restore sdv.authz.enable to %s", orig_authz_str.c_str());
+            }
+        });
+
+        // Temporarily enable strict AuthZ enforcement for the exploit attempt if not already strict
+        if (orig_authz_str != "strict") {
+            ASSERT_EQ(__system_property_set("sdv.authz.enable", "strict"), 0)
+                    << "Parent: Failed to set sdv.authz.enable to strict!";
+        }
+
+        auto publication_descriptor_subs = PublicationDescriptor();
+        auto subscribe_status =
+                dt_agent->SubscribeToPublication(unit_identifier, &publication_descriptor_subs);
+
+        std::vector<uint8_t> last_message;
+        auto last_msg_status = dt_agent->GetLastPublicationMessage(unit_identifier, &last_message);
+
+        // --- Clean up the child process first ---
+        kill(pid, SIGKILL);
+        waitpid(pid, nullptr, 0);
+
+        // --- Evaluate the Exploit Attempt ---
+        // Without the fix, the AuthZ check on the decoy FQIN passes, the topic is resolved by the
+        // victim's SID, and the subscription and get-last-message calls SUCCEED. With the fix, the
+        // target SID is resolved to the victim's FQIN, which we are NOT authorized to access. Thus,
+        // the AuthZ check must FAIL and return ERROR_ACCESS_DENIED.
+
+        // Assert that the exploit was successfully BLOCKED for SubscribeToPublication.
+        ASSERT_FALSE(subscribe_status.isOk())
+                << "Exploit succeeded! The attacker was able to subscribe to the victim's topic.";
+        ASSERT_EQ(subscribe_status.getServiceSpecificError(), DataTunnelAgent::ERROR_ACCESS_DENIED)
+                << "Expected ERROR_ACCESS_DENIED for SubscribeToPublication, got: "
+                << subscribe_status.getDescription();
+
+        // Assert that the exploit was successfully BLOCKED for GetLastPublicationMessage.
+        ASSERT_FALSE(last_msg_status.isOk())
+                << "Exploit succeeded! The attacker was able to get the victim's last message.";
+        ASSERT_EQ(last_msg_status.getServiceSpecificError(), DataTunnelAgent::ERROR_ACCESS_DENIED)
+                << "Expected ERROR_ACCESS_DENIED for GetLastPublicationMessage, got: "
+                << last_msg_status.getDescription();
+    }
+}
+
 }  // namespace android::sdv::dt::agent::test
 
 int main(int argc, char** argv) {
@@ -1081,6 +1277,13 @@ int main(int argc, char** argv) {
             return 1;
         }
         return android::sdv::dt::agent::test::RunStolenTokenChildProcess(argv[2]);
+    }
+    if (argc > 1 && strcmp(argv[1], "--mismatched_sid_fqin_child") == 0) {
+        if (argc < 3) {
+            return 1;
+        }
+        int write_fd = std::atoi(argv[2]);
+        return android::sdv::dt::agent::test::RunMismatchedSidFqinChildProcess(write_fd);
     }
     testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
