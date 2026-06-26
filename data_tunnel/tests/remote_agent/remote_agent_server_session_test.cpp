@@ -129,7 +129,7 @@ protected:
     StrictMock<MockHandshaker> handshaker_;
     StrictMock<MockFunction<RemoteAgentServerSession::HandshakeCallback>> handshake_callback_;
     TopicManager topic_manager_;
-    Topic* topic_ = nullptr;
+    std::shared_ptr<Topic> topic_;
     std::optional<RemoteAgentServerSession> session_;
 };
 

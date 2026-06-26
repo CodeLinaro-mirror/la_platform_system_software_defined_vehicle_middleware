@@ -208,7 +208,7 @@ protected:
     ConnectionManager::ConnectCallback connect_cb_;
     StrictMock<MockHandshaker> handshaker_;
     TopicManager topic_manager_;
-    Topic* topic_ = nullptr;
+    std::shared_ptr<Topic> topic_;
     uint32_t topic_id_ = 0;
     std::optional<Topic::Reader> topic_reader_;
     std::optional<RemoteAgentClient> client_;
