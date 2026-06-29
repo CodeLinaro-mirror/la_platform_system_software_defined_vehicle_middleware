@@ -37,6 +37,7 @@ service_bundle {
     topic: "topic-thirteen"
     topic: "topic-fourteen"
     topic: "topic-fifteen"
+    topic: "topic-sixteen"
     capacity: 8
   }
 }
@@ -62,5 +63,6 @@ service_bundle {
     topic: "topic-thirteen"
     topic: "topic-fourteen"
     topic: "topic-fifteen"
+    topic: "topic-sixteen"
   }
 }
