@@ -300,6 +300,10 @@ pub unsafe fn read_messages(
 ) -> sdv_status_t {
     try_status! {
         let message_size = subscription_handle.subscriber.get_message_size();
+        if message_size == 0 {
+            *read = 0;
+            return Ok(());
+        }
         let messages_to_read = buffer_size
         .checked_rem(message_size)
         .filter(|&remainder| remainder == 0)
@@ -452,6 +456,13 @@ pub unsafe fn read_history_messages(
 ) -> sdv_status_t {
     try_status! {
         let message_size = history_handle.history.get_message_size();
+        if message_size == 0 {
+            // SAFETY: caller ensures read points to a valid mutable u32
+            unsafe {
+                *read = 0;
+            }
+            return Ok(());
+        }
 
         let message_count = buffer_size
         .checked_rem(message_size)

@@ -43,6 +43,7 @@ fn to_simple_power_state(power_state_report: PowerStateReport) -> SimplePowerSta
     if matches!(
         power_state_report,
         PowerStateReport::REPORT_UNSPECIFIED
+            | PowerStateReport::POWER_OFF_ENTER
             | PowerStateReport::POWER_OFF_EXIT
             | PowerStateReport::SUSPEND_TO_RAM_EXIT
             | PowerStateReport::SUSPEND_TO_DISK_EXIT
@@ -188,5 +189,22 @@ pub(crate) async fn run_power_state_reporter(
             "Retrying connection to PowerStateClientApi after a {SUBSCRIBE_RETRY_DELAY:?} delay..."
         );
         sleep(SUBSCRIBE_RETRY_DELAY).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_stay_on_until_power_off_post_finish() {
+        // Simulate the power off flow. The sdv_sd_agent should only transition to Off
+        // at the end.
+        assert_eq!(to_simple_power_state(PowerStateReport::POWER_OFF_ENTER), SimplePowerState::On);
+        assert_eq!(to_simple_power_state(PowerStateReport::WAIT_FOR_FINISH), SimplePowerState::On);
+        assert_eq!(
+            to_simple_power_state(PowerStateReport::POWER_OFF_POST_FINISH),
+            SimplePowerState::Off
+        );
     }
 }

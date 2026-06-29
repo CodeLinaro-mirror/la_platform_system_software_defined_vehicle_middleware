@@ -315,6 +315,61 @@ async fn dt_e2e_read_after_publisher_shutdown() {
 }
 
 #[tokio::test]
+async fn dt_e2e_read_before_publisher_created() {
+    // Spawn a new task to ensure all futures are Send.
+    tokio::spawn(async {
+        let mut sub_buff = [0x00_u8; BUFFER_SIZE];
+
+        let fqin = ServiceFqin::from_str(
+            "vm-name:com.google.comms_stack_tests.DTE2EReadBeforePublisherCreated/instance",
+        )
+        .expect("ServiceFqin should not be malformed");
+        let ctx = ContextRef::create(fqin);
+
+        let unit_type = make_unit_type("TestTopic").expect("Valid UnitType");
+        let topic_name = "test-topic";
+        let subscriber = Subscriber::create_for_topic(
+            ctx,
+            &unit_type,
+            topic_name,
+            SubscriberOptions { fetch_last_message: false },
+        )
+        .await
+        .expect("Subscriber creation failed");
+        let history = HistoryReader::create_for_topic(ctx, &unit_type, topic_name, 10)
+            .await
+            .expect("HistoryReader creation failed");
+        let mut observer = SubscriberStream::create_for_topic(
+            ctx,
+            &unit_type,
+            topic_name,
+            Duration::ZERO,
+            SubscriberOptions { fetch_last_message: false },
+        )
+        .await
+        .expect("SubscriberStream creation failed");
+
+        // Observer hangs forever (wait for a short timeout)
+        let result = tokio::time::timeout(Duration::from_millis(50), observer.next()).await;
+        assert!(result.is_err(), "Observer should hang before publisher creates messages");
+
+        // Subscriber returns 0 messages
+        assert_eq!(subscriber.read_messages(&mut sub_buff).unwrap(), 0);
+
+        // History returns 0 messages
+        assert_eq!(history.read_last_messages(&mut sub_buff).unwrap(), 0);
+
+        // InstantRead returns empty messages
+        let instant_reader =
+            InstantReader::create_for_topic(ctx, &unit_type, topic_name).await.unwrap();
+        let empty_message = instant_reader.read_last_message().await.unwrap();
+        assert!(empty_message.is_empty(), "InstantRead should return empty");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn dt_publisher_drop_success() {
     // Spawn a new task to ensure all futures are Send.
     tokio::spawn(async {
