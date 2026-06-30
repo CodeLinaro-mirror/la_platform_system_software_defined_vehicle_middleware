@@ -14,14 +14,14 @@
 
 //! Generates X509 UDS certificate chains for testing.
 
-use anyhow::{anyhow, Context};
+use anyhow::{Context, anyhow};
 use crypto_rpc::cert::{
     public_from_private, set_cert_sign_key_usage, set_indefinite_validity_period,
     set_issuer_and_subject, set_subject_public_key, set_v3, sign_certificate, to_x509_common_name,
 };
 use diced_open_dice::Cdi;
 use openssl::pkey::{PKey, Private, Public};
-use openssl::x509::{X509Builder, X509Name, X509NameRef, X509};
+use openssl::x509::{X509, X509Builder, X509Name, X509NameRef};
 use test_dice_artifacts_builder::uds_public_key_from_uds;
 use vvmtruststore::ec_or_okp_cose_key_to_pkey;
 
@@ -81,8 +81,7 @@ pub fn create_x509_uds_cert_chain_for_uds_pub_from_pkey_secrets(
 
     let mut previous_private_key = root_ca_private_key;
     let mut previous_cert = root_cert;
-    let mut ca_index = 1;
-    for intermediate_ca_private_key in intermediate_private_keys {
+    for (ca_index, intermediate_ca_private_key) in (1..).zip(intermediate_private_keys.iter()) {
         let intermediate_ca_public_key = public_from_private(intermediate_ca_private_key)?;
         let intermediate_ca_cert = UdsIntermediateCaCertificateBuilder::new()
             .set_issuer_private_key(previous_private_key)
@@ -92,7 +91,6 @@ pub fn create_x509_uds_cert_chain_for_uds_pub_from_pkey_secrets(
             .build()?;
         uds_certificate_chain.push(intermediate_ca_cert.clone());
 
-        ca_index += 1;
         previous_cert = intermediate_ca_cert;
         previous_private_key = intermediate_ca_private_key;
     }
