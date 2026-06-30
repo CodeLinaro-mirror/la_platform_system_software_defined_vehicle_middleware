@@ -434,7 +434,15 @@ public:
     ndk::ScopedAStatus RegisterCommsPublication(const CommsRegistrationToken& token,
                                                 const AidlMQDescriptor& mq_desc,
                                                 CommsPublicationDescriptor* publication_desc) {
-        const auto sid = token.identity.sid;
+        auto caller_sid =
+                InternalCommsSD::GetProcessSid(AIBinder_getCallingPid(), AIBinder_getCallingUid());
+        if (!caller_sid) {
+            ALOGE("Unable to get caller SID!");
+            return ndk::ScopedAStatus::
+                    fromServiceSpecificErrorWithMessage(CommsAgentService::ERROR_ACCESS_DENIED,
+                                                        "Caller does not have a known SID!");
+        }
+
         CommsServiceUnitDefinition service_unit_definition;
         auto res = getCachedService<CommsITransportSupportAgent>()
                            ->getServiceUnitForToken(token, &service_unit_definition);
@@ -448,6 +456,24 @@ public:
                                                  "provided registration token.");
         }
 
+        // Verify that the registration token was for a service unit associated with the caller.
+        if (service_unit_definition.identity.sid != *caller_sid) {
+            ALOGE("Caller with sid %" PRId64 " presented registration token belonging to sid "
+                  "%" PRId64,
+                  *caller_sid, service_unit_definition.identity.sid);
+            return ndk::ScopedAStatus::
+                    fromServiceSpecificErrorWithMessage(CommsAgentService::ERROR_ACCESS_DENIED,
+                                                        "Not your token!");
+        }
+
+        if (service_unit_definition.appMetadata.typedMetadata.getTag() !=
+            CommsApplicationMetadata::TypedMetadata::Tag::publisherUnit) {
+            return ndk::ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT,
+                                                                    "Service unit for token lacks "
+                                                                    "publisher metadata!");
+        }
+
+        const auto& sid = service_unit_definition.identity.sid;
         const auto& unit_name = service_unit_definition.serviceUnitName;
         const auto& publisher_metadata =
                 service_unit_definition.appMetadata.typedMetadata
