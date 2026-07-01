@@ -18,5 +18,5 @@
 
 # Service bundle FQIN with instance.
 package_name: "com.android.sdv.test.authz.foo"
-service_bundle_name: "ServiceBundleTestAuthzFoo"
+service_bundle_name: "AuthzTestedService"
 instance: "instance"

@@ -46,3 +46,10 @@ rust_defaults {
     // SDK version when the library was introduced. Enables apexes with this library to be updatable.
     min_sdk_version: "35",
 }
+
+prebuilt_etc {
+    name: "vm_authz_test_orch_config.textproto",
+    src: "vm_authz_test_orch_config.textproto",
+    sub_dir: "orch",
+    product_specific: true,
+}
