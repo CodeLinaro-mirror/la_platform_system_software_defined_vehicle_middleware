@@ -30,13 +30,13 @@ pub(crate) fn check_dice_policy(
 
     android_sdv_dice_policy
         .matches_dice_chain(&explicitkeydice::to_explicit_chain(&claims.android_sdv)?)
-        .map_err(|e| anyhow!("DICE policy mismatch: {e}"))?;
+        .map_err(|e| anyhow!("Android SDV DICE policy mismatch: {e}"))?;
 
     secure_world_dice_policy
         .matches_dice_chain(&explicitkeydice::to_explicit_chain(&extract_secure_world_dice_chain(
             &claims.rkp_csr,
         )?)?)
-        .map_err(|e| anyhow!("DICE policy mismatch: {e}"))?;
+        .map_err(|e| anyhow!("Secure World DICE policy mismatch: {e}"))?;
 
     Ok(())
 }
@@ -87,6 +87,13 @@ pub(crate) mod tests {
     const PRODUCT_SECURITY_PATCH_KEY: i64 = -71003;
     const VENDOR_SECURITY_PATCH_KEY: i64 = -71004;
     const BOOT_SECURITY_PATCH_KEY: i64 = -71005;
+    /// The length of a policy that matches the length of the sample Android SDV DICE Chain
+    /// that we use.
+    /// (policy version, root, CDI0, CDI1 and CDI2 (Android HLOS))
+    const ANDROID_SDV_DICE_CHAIN_POLICY_LENGTH: usize = 5;
+    /// The length of a policy that matches the DICE Chain that KeyMint gives us in Cuttlefish.
+    /// (policy version, root, CDI0 and CDI1)
+    const SECURE_WORLD_DICE_CHAIN_POLICY_LENGTH: usize = 4;
 
     fn generate_android_sdv_dice_chain() -> anyhow::Result<Vec<u8>> {
         let dice_artifacts = SdvDiceArtifactsBuilder::new_with_sample_values().build()?;
@@ -337,6 +344,9 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn create_good_secure_world_policy() -> anyhow::Result<DicePolicy> {
+        // Note: Must match what Keymint produces in Cuttlefish.
+        // Just like system/software_defined_vehicle/samples/vvmconfig_generator/vvmconfig.json
+        // does.
         Ok(DicePolicy {
             version: 1,
             node_constraints_list: vec![
@@ -350,13 +360,39 @@ pub(crate) mod tests {
                         Constraint::new(
                             EXACT_MATCH_CONSTRAINT,
                             vec![ISS],
-                            ciborium::Value::Text("Issuer".to_string()),
+                            ciborium::Value::Text("UDS".to_string()),
                         )
                         .map_err(|s| anyhow!(s))?,
                         Constraint::new(
                             EXACT_MATCH_CONSTRAINT,
                             vec![SUB],
-                            ciborium::Value::Text("Subject".to_string()),
+                            ciborium::Value::Text("Stage 1".to_string()),
+                        )
+                        .map_err(|s| anyhow!(s))?,
+                        Constraint::new(
+                            EXACT_MATCH_CONSTRAINT,
+                            vec![KEY_USAGE],
+                            ciborium::Value::Bytes(vec_try![0x20].map_err(|s| {
+                                anyhow!("Failed to create CBOR bytes for key usage field: {s:?}")
+                            })?),
+                        )
+                        .map_err(|s| anyhow!(s))?,
+                    ]
+                    .into_boxed_slice(),
+                ),
+                // Expects to match CDI1 dice node
+                NodeConstraints(
+                    vec![
+                        Constraint::new(
+                            EXACT_MATCH_CONSTRAINT,
+                            vec![ISS],
+                            ciborium::Value::Text("Stage 1".to_string()),
+                        )
+                        .map_err(|s| anyhow!(s))?,
+                        Constraint::new(
+                            EXACT_MATCH_CONSTRAINT,
+                            vec![SUB],
+                            ciborium::Value::Text("Stage 2 (KeyMint)".to_string()),
                         )
                         .map_err(|s| anyhow!(s))?,
                         Constraint::new(
@@ -418,7 +454,7 @@ pub(crate) mod tests {
     #[test]
     fn check_android_sdv_dice_policy_succeed() -> anyhow::Result<()> {
         let android_sdv_dice_policy = create_good_android_sdv_policy()?;
-        let secure_world_dice_policy = create_empty_policy(3);
+        let secure_world_dice_policy = create_empty_policy(SECURE_WORLD_DICE_CHAIN_POLICY_LENGTH);
         let vvm_config =
             build_vvm_config(android_sdv_dice_policy, secure_world_dice_policy, "testvm")?;
         let claims = create_sd_certificate_claims("testvm")?;
@@ -431,7 +467,7 @@ pub(crate) mod tests {
     #[test]
     fn check_android_sdv_dice_policy_fail_with_unknown_vm() -> anyhow::Result<()> {
         let android_sdv_dice_policy = create_good_android_sdv_policy()?;
-        let secure_world_dice_policy = create_empty_policy(3);
+        let secure_world_dice_policy = create_empty_policy(SECURE_WORLD_DICE_CHAIN_POLICY_LENGTH);
         let vvm_config =
             build_vvm_config(android_sdv_dice_policy, secure_world_dice_policy, "testvm")?;
         let claims = create_sd_certificate_claims("unknown")?;
@@ -446,7 +482,7 @@ pub(crate) mod tests {
     #[test]
     fn check_android_sdv_dice_policy_fail_with_smaller_number() -> anyhow::Result<()> {
         let android_sdv_dice_policy = create_bad_android_sdv_policy_bigger_number()?;
-        let secure_world_dice_policy = create_empty_policy(3);
+        let secure_world_dice_policy = create_empty_policy(SECURE_WORLD_DICE_CHAIN_POLICY_LENGTH);
         let vvm_config =
             build_vvm_config(android_sdv_dice_policy, secure_world_dice_policy, "testvm")?;
         let claims = create_sd_certificate_claims("testvm")?;
@@ -461,7 +497,7 @@ pub(crate) mod tests {
     #[test]
     fn check_android_sdv_dice_policy_fail_with_wrong_string() -> anyhow::Result<()> {
         let android_sdv_dice_policy = create_bad_android_sdv_policy_string_mismatch()?;
-        let secure_world_dice_policy = create_empty_policy(3);
+        let secure_world_dice_policy = create_empty_policy(SECURE_WORLD_DICE_CHAIN_POLICY_LENGTH);
         let vvm_config =
             build_vvm_config(android_sdv_dice_policy, secure_world_dice_policy, "testvm")?;
         let claims = create_sd_certificate_claims("testvm")?;
@@ -475,7 +511,7 @@ pub(crate) mod tests {
 
     #[test]
     fn check_secure_world_dice_policy_succeed() -> anyhow::Result<()> {
-        let android_sdv_dice_policy = create_empty_policy(5);
+        let android_sdv_dice_policy = create_empty_policy(ANDROID_SDV_DICE_CHAIN_POLICY_LENGTH);
         let secure_world_dice_policy = create_good_secure_world_policy()?;
         let vvm_config =
             build_vvm_config(android_sdv_dice_policy, secure_world_dice_policy, "testvm")?;
@@ -488,7 +524,7 @@ pub(crate) mod tests {
 
     #[test]
     fn check_secure_world_dice_policy_fail_with_smaller_number() -> anyhow::Result<()> {
-        let android_sdv_dice_policy = create_empty_policy(5);
+        let android_sdv_dice_policy = create_empty_policy(ANDROID_SDV_DICE_CHAIN_POLICY_LENGTH);
         let secure_world_dice_policy = create_bad_secure_world_policy_bigger_number()?;
         let vvm_config =
             build_vvm_config(android_sdv_dice_policy, secure_world_dice_policy, "testvm")?;
@@ -503,7 +539,7 @@ pub(crate) mod tests {
 
     #[test]
     fn check_secure_world_dice_policy_fail_with_wrong_string() -> anyhow::Result<()> {
-        let android_sdv_dice_policy = create_empty_policy(5);
+        let android_sdv_dice_policy = create_empty_policy(ANDROID_SDV_DICE_CHAIN_POLICY_LENGTH);
         let secure_world_dice_policy = create_bad_secure_world_policy_string_mismatch()?;
         let vvm_config =
             build_vvm_config(android_sdv_dice_policy, secure_world_dice_policy, "testvm")?;
