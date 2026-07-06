@@ -13,37 +13,44 @@
   limitations under the License.
 -->
 
-## Local VM ACL Policy Provider Factory
+## Local VM Authorization Policy Provider Factory
 
 This directory has factory functions to create two different implementations of
-SingleVmAclPolicyProvider for use by Service Discovery Agent on SDV or IVI.
+LocallyStoredAuthzPoliciesProvider for use by Service Discovery Agent on SDV or IVI.
 
-### SDV ACL Policy Provider
+### SDV Authorization Policy Provider
 
-The SDV provider reads [(package name, bundle name) -> ACL textproto path]
+The SDV provider reads [(package name, bundle name) -> authorization policy textproto path]
 mappings from the Service Bundle Registry, which in turn reads them from APEXes.
 This system is described more completely in go/sdv-authz-manifesto.
 
-### IVI ACL Policy Provider
+### IVI Authorization Policy Provider
 
 SBR does not run on IVI, so as an alternate solution the IVI provider scans a
-set of predefined directories to find ACL policy textproto files. The scanned
+set of predefined directories to find authorization policy textproto files. The scanned
 directories are:
+
+-   `/product/etc/sdv_authz_policies`
+-   `/system/etc/sdv_authz_policies`
+-   `/system_ext/etc/sdv_authz_policies`
+-   `/vendor/etc/sdv_authz_policies`
+
+And the following deprecated directories (for backward compatibility):
 
 -   `/product/etc/sdv_authz_acls`
 -   `/system/etc/sdv_authz_acls`
 -   `/system_ext/etc/sdv_authz_acls`
 -   `/vendor/etc/sdv_authz_acls`
 
-The ACL textproto file for a given bundle must be placed in one of these
+The authorization policy textproto file for a given bundle must be placed in one of these
 directories, with a relative path of the form
 `<package_name>/<bundle_name>.textproto`.
 
-So for example, the ACL for `my.package.MyBundle` could be placed at
-`/product/etc/sdv_authz_acls/my.package/MyBundle.textproto`.
+So for example, the authorization policy for `my.package.MyBundle` could be placed at
+`/product/etc/sdv_authz_policies/my.package/MyBundle.textproto`.
 
-**Note:** In the event an ACL policy is found for the same bundle in more than
-one of the root ACL directories, Service Discovery Agent will fail with an error
+**Note:** In the event an authorization policy is found for the same bundle in more than
+one of the root directories, Service Discovery Agent will fail with an error
 on startup.
 
 ### Build Configuration
