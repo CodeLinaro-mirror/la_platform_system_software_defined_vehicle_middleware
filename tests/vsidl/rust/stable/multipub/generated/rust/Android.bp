@@ -20,11 +20,10 @@ package {
 }
 
 genrule {
-    name: "vsidlc_catalog_test_stable_proto_metadata",
+    name: "vsidlc_catalog_vsidl_test_stable_multipub",
     srcs: [
-        ":catalog_test_stable_proto_metadata",
+        ":catalog_vsidl_test_stable_multipub",
         ":sdv_vsidl_v1_protos",
-        ":catalog_test_stable_proto_metadata_another",
     ],
     tools: [
         "vsidlc",
@@ -32,14 +31,13 @@ genrule {
         "generate_zip_catalog",
     ],
     out: [
-        "generated_rs.zip",
+        "generated.zip",
     ],
     cmd: "bash $(location generate_zip_catalog) " +
         "$(location vsidlc) " +
         "$(location soong_zip) " +
-        "'$(locations :catalog_test_stable_proto_metadata)' " +
+        "'$(locations :catalog_vsidl_test_stable_multipub)' " +
         "$(genDir) " +
         "$(out)" +
-        " '$(locations :catalog_test_stable_proto_metadata_another)'" +
         " -- --target-api pdk29",
 }
