@@ -96,31 +96,31 @@ rust_test {
 }
 
 prebuilt_etc {
-    name: "ivi_acl_provider_vendor_acl_textproto",
-    sub_dir: "sdv_authz_acls/com.android.sdv.test.authz.local_vm_acl_policy_provider",
+    name: "ivi_acl_provider_vendor_permissions_textproto",
+    sub_dir: "sdv_authz_policies/com.android.sdv.test.authz.local_vm_acl_policy_provider",
     src: "tests/VendorBundle.textproto",
     filename: "VendorBundle.textproto",
     vendor: true,
 }
 
 prebuilt_etc {
-    name: "ivi_acl_provider_product_acl_textproto",
-    sub_dir: "sdv_authz_acls/com.android.sdv.test.authz.local_vm_acl_policy_provider",
+    name: "ivi_acl_provider_product_permissions_textproto",
+    sub_dir: "sdv_authz_policies/com.android.sdv.test.authz.local_vm_acl_policy_provider",
     src: "tests/ProductBundle.textproto",
     filename: "ProductBundle.textproto",
     product_specific: true,
 }
 
 prebuilt_etc {
-    name: "ivi_acl_provider_system_acl_textproto",
-    sub_dir: "sdv_authz_acls/com.android.sdv.test.authz.local_vm_acl_policy_provider",
+    name: "ivi_acl_provider_system_permissions_textproto",
+    sub_dir: "sdv_authz_policies/com.android.sdv.test.authz.local_vm_acl_policy_provider",
     src: "tests/SystemBundle.textproto",
     filename: "SystemBundle.textproto",
 }
 
 prebuilt_etc {
-    name: "ivi_acl_provider_system_ext_acl_textproto",
-    sub_dir: "sdv_authz_acls/com.android.sdv.test.authz.local_vm_acl_policy_provider",
+    name: "ivi_acl_provider_system_ext_permissions_textproto",
+    sub_dir: "sdv_authz_policies/com.android.sdv.test.authz.local_vm_acl_policy_provider",
     src: "tests/SystemExtBundle.textproto",
     filename: "SystemExtBundle.textproto",
     system_ext_specific: true,

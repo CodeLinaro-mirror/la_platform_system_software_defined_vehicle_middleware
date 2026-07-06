@@ -13,9 +13,9 @@
   limitations under the License.
 -->
 
-# ACL policy
+# Authorization policy
 
-This library declares the ACL policy format and implements "parsing and
+This library declares the authorization policy format and implements "parsing and
 verifying of the SDV Authorization Policy".
 
 Related design docs:
