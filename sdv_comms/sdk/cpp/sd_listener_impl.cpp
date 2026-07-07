@@ -109,6 +109,14 @@ ServiceUnitChangeListenerImpl::CreateByType(const ctx::Context& context, const U
 }
 
 sdv::SdvResult<std::unique_ptr<ServiceUnitChangeListener>>
+ServiceUnitChangeListenerImpl::CreateByTopic(const ctx::Context& context, const UnitType& unit_type,
+                                             const std::string& topic_name,
+                                             ListenerCallback listener_cb) {
+    return Create<ASDV_ServiceDiscoveryManager_registerServiceUnitChangeListenerByTopic>(
+            context, std::move(listener_cb), &unit_type.AsAbiStruct(), topic_name.c_str());
+}
+
+sdv::SdvResult<std::unique_ptr<ServiceUnitChangeListener>>
 ServiceUnitChangeListenerImpl::CreateByName(const ctx::Context& context,
                                             const UnitNameDiscoveryArgs& unit_name_args,
                                             ListenerCallback listener_cb) {

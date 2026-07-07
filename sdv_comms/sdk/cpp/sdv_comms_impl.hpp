@@ -30,6 +30,10 @@ public:
             const sd::UnitType& unit_type,
             sd::ServiceUnitChangeListener::ListenerCallback listener_cb) override;
 
+    CreateResult<sd::ServiceUnitChangeListener> CreateServiceUnitChangeListenerByTopic(
+            const sd::UnitType& unit_type, const std::string& topic_name,
+            sd::ServiceUnitChangeListener::ListenerCallback listener_cb) override;
+
     CreateResult<sd::ServiceUnitChangeListener> CreateServiceUnitChangeListenerByName(
             const sd::UnitNameDiscoveryArgs& unit_name_args,
             sd::ServiceUnitChangeListener::ListenerCallback listener_cb) override;

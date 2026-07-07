@@ -61,6 +61,24 @@ public:
             sd::ServiceUnitChangeListener::ListenerCallback listener_cb) = 0;
 
     /**
+     * Create a listener for Service Units matching the given Unit Type and Topic Name.
+     *
+     * Blocking.
+     *
+     * Parameters:
+     *    [IN] unit_type: UnitType to match Service Units against.
+     *    [IN] topic_name: Topic name to match Service Units against.
+     *    [IN] listener_cb: Callback to receive notifications of matching service unit changes.
+     *
+     * Return value:
+     *    An SdvResult containing either a ServiceUnitChangeListener, or a non-OK SdvStatus
+     *    if an error was encountered.
+     */
+    virtual CreateResult<sd::ServiceUnitChangeListener> CreateServiceUnitChangeListenerByTopic(
+            const sd::UnitType& unit_type, const std::string& topic_name,
+            sd::ServiceUnitChangeListener::ListenerCallback listener_cb) = 0;
+
+    /**
      * Create a listener for Service Units matching the given Unit Name criteria.
      *
      * Blocking.

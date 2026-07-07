@@ -40,6 +40,14 @@ SdvCommsImpl::CreateServiceUnitChangeListenerByType(
 }
 
 SdvComms::CreateResult<sd::ServiceUnitChangeListener>
+SdvCommsImpl::CreateServiceUnitChangeListenerByTopic(
+        const sd::UnitType& unit_type, const std::string& topic_name,
+        sd::ServiceUnitChangeListener::ListenerCallback listener_cb) {
+    return sd::ServiceUnitChangeListenerImpl::CreateByTopic(context_, unit_type, topic_name,
+                                                            std::move(listener_cb));
+}
+
+SdvComms::CreateResult<sd::ServiceUnitChangeListener>
 SdvCommsImpl::CreateServiceUnitChangeListenerByName(
         const sd::UnitNameDiscoveryArgs& unit_name_args,
         sd::ServiceUnitChangeListener::ListenerCallback listener_cb) {

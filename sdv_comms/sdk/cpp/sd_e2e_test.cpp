@@ -77,6 +77,7 @@ struct _PublisherSpec {
     uint32_t message_size = 32;
     uint32_t message_count = 8;
     uint8_t app_metadata[2];
+    std::string topic;
 
     // Create a publisher using the given SdvComms.
     std::unique_ptr<dt::Publisher> CreatePublisher(SdvComms& comms) const {
@@ -92,6 +93,9 @@ struct _PublisherSpec {
         CHECK(pub_md.SetVersion(version).isOk());
         CHECK(pub_md.SetMessageSize(message_size).isOk());
         CHECK(pub_md.SetMessageCount(message_count).isOk());
+        if (!topic.empty()) {
+            CHECK(pub_md.SetTopic(topic).isOk());
+        }
         CHECK(ura.SetPublisherUnitMetadata(pub_md).isOk());
 
         CHECK(ura.SetApplicationMetadata(app_metadata, sizeof(app_metadata)).isOk());
@@ -119,6 +123,9 @@ struct _PublisherSpec {
         EXPECT_EQ(unit_pub_md.GetVersion(), version);
         EXPECT_EQ(unit_pub_md.GetMessageSize(), message_size);
         EXPECT_EQ(unit_pub_md.GetMessageCount(), message_count);
+        if (!topic.empty()) {
+            EXPECT_EQ(unit_pub_md.GetTopic(), topic);
+        }
 
         // Check that there's no ServerUnitMetadata present since this is a Publisher
         EXPECT_FALSE(std::holds_alternative<ServerUnitMetadata>(sud.unit_metadata));
@@ -372,6 +379,138 @@ TEST(ServiceUnitChangeListener, ListenByNameSuccess) {
     ASSERT_TRUE(recorder->WaitForNthEvent(initial_event_count + 2));
     auto ev2 = recorder->GetEvent(initial_event_count + 1);
     EXPECT_FALSE(ev2);
+}
+
+TEST(ServiceUnitChangeListener, ListenByTopicExistingPublisher) {
+    android::ProcessState::self()->startThreadPool();
+    auto comms = _TestComms();
+    auto context = _TestContext();
+
+    std::string topic_name = "topic-for-existing-pub";
+    _PublisherSpec spec{.unit_name = "unit-topic-exist",
+                        .unit_type = std::string(kSampleUnitType1Str) + "_topic_exist",
+                        .version = 10,
+                        .message_size = 11,
+                        .message_count = 12,
+                        .app_metadata = {13, 14},
+                        .topic = topic_name};
+
+    auto [recorder, callback] = MakeEventRecordingCallback<ServiceUnitChangeEvent>();
+
+    // Publisher created before listener
+    auto pub = spec.CreatePublisher(*comms);
+
+    // Create listener
+    auto unit_type = sd::UnitType::FromString(spec.unit_type).value();
+    auto listener_result = comms->CreateServiceUnitChangeListenerByTopic(unit_type, topic_name,
+                                                                         std::move(callback));
+    ASSERT_TRUE(listener_result.has_value());
+    auto listener = std::move(listener_result.value());
+
+    // At listener creation event generated for existing publisher.
+    ASSERT_TRUE(recorder->WaitForNthEvent(1));
+    auto ev0 = recorder->GetEvent(0);
+    ASSERT_TRUE(ev0);
+    EXPECT_EQ(ev0->event_type, ServiceUnitChangeEvent::Type::Registered);
+    spec.ValidateServiceUnitDefinition(context, ev0->unit_definition);
+
+    // Stop the listener and check that we see the terminal event.
+    listener->Stop();
+    ASSERT_TRUE(recorder->WaitForNthEvent(2));
+    auto ev1 = recorder->GetEvent(1);
+    EXPECT_FALSE(ev1);
+}
+
+TEST(ServiceUnitChangeListener, ListenByTopicOnlyReceivesEventsForMatchingTopic) {
+    android::ProcessState::self()->startThreadPool();
+    auto comms = _TestComms();
+    auto context = _TestContext();
+
+    std::string topic_name = "topic-for-new-pub";
+    _PublisherSpec spec0{.unit_name = "unit0-topic-new",
+                         .unit_type = std::string(kSampleUnitType1Str) + "_topic_new",
+                         .version = 10,
+                         .message_size = 11,
+                         .message_count = 12,
+                         .app_metadata = {13, 14},
+                         .topic = topic_name};
+
+    _PublisherSpec spec1{.unit_name = "unit1-topic-new",
+                         .unit_type = std::string(kSampleUnitType1Str) + "_topic_new",
+                         .version = 20,
+                         .message_size = 21,
+                         .message_count = 22,
+                         .app_metadata = {23, 24},
+                         .topic = "different-topic"};
+
+    auto [recorder, callback] = MakeEventRecordingCallback<ServiceUnitChangeEvent>();
+
+    // Create listener
+    auto unit_type = sd::UnitType::FromString(spec0.unit_type).value();
+    auto listener_result = comms->CreateServiceUnitChangeListenerByTopic(unit_type, topic_name,
+                                                                         std::move(callback));
+    ASSERT_TRUE(listener_result.has_value());
+    auto listener = std::move(listener_result.value());
+
+    // Create publisher with matching topic after listener.
+    auto pub_0 = spec0.CreatePublisher(*comms);
+
+    // Event generated for new publisher.
+    ASSERT_TRUE(recorder->WaitForNthEvent(1));
+    auto ev0 = recorder->GetEvent(0);
+    ASSERT_TRUE(ev0);
+    EXPECT_EQ(ev0->event_type, ServiceUnitChangeEvent::Type::Registered);
+    spec0.ValidateServiceUnitDefinition(context, ev0->unit_definition);
+
+    // Create publisher with non-matching topic, no event comes.
+    auto pub_1 = spec1.CreatePublisher(*comms);
+    ASSERT_FALSE(recorder->WaitForNthEvent(2));
+}
+
+TEST(ServiceUnitChangeListener, ListenByTopicOnlyReceivesEventsForMatchingUnitType) {
+    android::ProcessState::self()->startThreadPool();
+    auto comms = _TestComms();
+    auto context = _TestContext();
+
+    std::string topic_name = "topic-for-type-match";
+    _PublisherSpec spec0{.unit_name = "unit0-type-match",
+                         .unit_type = std::string(kSampleUnitType1Str) + "_type_match",
+                         .version = 10,
+                         .message_size = 11,
+                         .message_count = 12,
+                         .app_metadata = {13, 14},
+                         .topic = topic_name};
+
+    _PublisherSpec spec1{.unit_name = "unit1-type-match",
+                         .unit_type = std::string(kSampleUnitType2Str) + "_type_match",
+                         .version = 20,
+                         .message_size = 21,
+                         .message_count = 22,
+                         .app_metadata = {23, 24},
+                         .topic = topic_name};
+
+    auto [recorder, callback] = MakeEventRecordingCallback<ServiceUnitChangeEvent>();
+
+    // Create listener for spec0's unit type.
+    auto unit_type = sd::UnitType::FromString(spec0.unit_type).value();
+    auto listener_result = comms->CreateServiceUnitChangeListenerByTopic(unit_type, topic_name,
+                                                                         std::move(callback));
+    ASSERT_TRUE(listener_result.has_value());
+    auto listener = std::move(listener_result.value());
+
+    // Create publisher with matching unit type.
+    auto pub_0 = spec0.CreatePublisher(*comms);
+
+    // Event generated for new publisher.
+    ASSERT_TRUE(recorder->WaitForNthEvent(1));
+    auto ev0 = recorder->GetEvent(0);
+    ASSERT_TRUE(ev0);
+    EXPECT_EQ(ev0->event_type, ServiceUnitChangeEvent::Type::Registered);
+    spec0.ValidateServiceUnitDefinition(context, ev0->unit_definition);
+
+    // Create publisher with non-matching unit type, no event comes.
+    auto pub_1 = spec1.CreatePublisher(*comms);
+    ASSERT_FALSE(recorder->WaitForNthEvent(2));
 }
 
 }  // namespace sdv_comms::sd::test
