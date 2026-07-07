@@ -25,10 +25,12 @@ const PACKAGE_NAME: &str = "com.android.sdv.test.authz.local_vm_acl_policy_provi
 #[test]
 fn test_vendor_partition_has_acl_policy() {
     // Check that the file is in the correct location.
-    assert!(PathBuf::from(format!(
-        "/vendor/etc/sdv_authz_acls/{PACKAGE_NAME}/VendorBundle.textproto"
-    ))
-    .exists());
+    assert!(
+        PathBuf::from(format!(
+            "/vendor/etc/sdv_authz_policies/{PACKAGE_NAME}/VendorBundle.textproto"
+        ))
+        .exists()
+    );
 
     // Should create IVI ACL policy provider.
     let provider = create_local_vm_acl_policy_provider().unwrap();
@@ -40,16 +42,20 @@ fn test_vendor_partition_has_acl_policy() {
 
     assert!(acl_policy.has_unit_type(&UnitTypeName::from_str("VendorTopic").unwrap()));
 
-    assert!(acl_policy.has_service_unit(&ServiceUnitName::from_str("vendor-service-unit").unwrap()));
+    assert!(
+        acl_policy.has_service_unit(&ServiceUnitName::from_str("vendor-service-unit").unwrap())
+    );
 }
 
 #[test]
 fn test_product_partition_has_acl_policy() {
     // Check that the file is in the correct location.
-    assert!(PathBuf::from(format!(
-        "/product/etc/sdv_authz_acls/{PACKAGE_NAME}/ProductBundle.textproto"
-    ))
-    .exists());
+    assert!(
+        PathBuf::from(format!(
+            "/product/etc/sdv_authz_policies/{PACKAGE_NAME}/ProductBundle.textproto"
+        ))
+        .exists()
+    );
 
     // Should create IVI ACL policy provider.
     let provider = create_local_vm_acl_policy_provider().unwrap();
@@ -69,10 +75,12 @@ fn test_product_partition_has_acl_policy() {
 #[test]
 fn test_system_partition_has_acl_policy() {
     // Check that the file is in the correct location.
-    assert!(PathBuf::from(format!(
-        "/system/etc/sdv_authz_acls/{PACKAGE_NAME}/SystemBundle.textproto"
-    ))
-    .exists());
+    assert!(
+        PathBuf::from(format!(
+            "/system/etc/sdv_authz_policies/{PACKAGE_NAME}/SystemBundle.textproto"
+        ))
+        .exists()
+    );
 
     // Should create IVI ACL policy provider.
     let provider = create_local_vm_acl_policy_provider().unwrap();
@@ -84,16 +92,20 @@ fn test_system_partition_has_acl_policy() {
 
     assert!(acl_policy.has_unit_type(&UnitTypeName::from_str("SystemTopic").unwrap()));
 
-    assert!(acl_policy.has_service_unit(&ServiceUnitName::from_str("system-service-unit").unwrap()));
+    assert!(
+        acl_policy.has_service_unit(&ServiceUnitName::from_str("system-service-unit").unwrap())
+    );
 }
 
 #[test]
 fn test_system_ext_partition_has_acl_policy() {
     // Check that the file is in the correct location.
-    assert!(PathBuf::from(format!(
-        "/system_ext/etc/sdv_authz_acls/{PACKAGE_NAME}/SystemExtBundle.textproto"
-    ))
-    .exists());
+    assert!(
+        PathBuf::from(format!(
+            "/system_ext/etc/sdv_authz_policies/{PACKAGE_NAME}/SystemExtBundle.textproto"
+        ))
+        .exists()
+    );
 
     // Should create IVI ACL policy provider.
     let provider = create_local_vm_acl_policy_provider().unwrap();

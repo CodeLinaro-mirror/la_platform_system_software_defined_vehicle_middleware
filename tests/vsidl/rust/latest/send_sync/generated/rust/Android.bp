@@ -20,23 +20,24 @@ package {
 }
 
 genrule {
-    name: "vsidlc_catalog_pubsub_test",
+    name: "vsidlc_vsidl_tests_send_sync_catalog",
     srcs: [
-        ":catalog_pubsub_test",
+        ":vsidl_tests_send_sync_catalog",
         ":sdv_vsidl_v1_protos",
     ],
     tools: [
         "vsidlc",
         "soong_zip",
         "generate_zip_catalog",
+        "avbtool",
     ],
     out: [
-        "generated_rs.zip",
+        "generated.zip",
     ],
     cmd: "bash $(location generate_zip_catalog) " +
         "$(location vsidlc) " +
         "$(location soong_zip) " +
-        "'$(locations :catalog_pubsub_test)' " +
+        "'$(locations :vsidl_tests_send_sync_catalog)' " +
         "$(genDir) " +
         "$(out)" +
         " -- --target-api latest",
