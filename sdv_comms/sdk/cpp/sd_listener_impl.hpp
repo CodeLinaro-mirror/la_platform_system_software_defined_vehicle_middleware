@@ -37,6 +37,10 @@ public:
     static sdv::SdvResult<std::unique_ptr<ServiceUnitChangeListener>> CreateByType(
             const ctx::Context& context, const UnitType& unit_type, ListenerCallback listener_cb);
 
+    static sdv::SdvResult<std::unique_ptr<ServiceUnitChangeListener>> CreateByTopic(
+            const ctx::Context& context, const UnitType& unit_type, const std::string& topic_name,
+            ListenerCallback listener_cb);
+
     static sdv::SdvResult<std::unique_ptr<ServiceUnitChangeListener>> CreateByName(
             const ctx::Context& context, const UnitNameDiscoveryArgs& unit_name_args,
             ListenerCallback listener_cb);
