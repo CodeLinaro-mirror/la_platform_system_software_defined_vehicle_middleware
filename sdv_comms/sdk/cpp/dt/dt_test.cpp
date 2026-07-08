@@ -500,4 +500,129 @@ TEST(InstantReader, ReadWhenNothingAvailable) {
     ASSERT_EQ(read_message.size(), 0U);
 }
 
+TEST(Subscriber, CreateForTopicNoPublisherExists) {
+    auto comms = _MakeTestComms();
+
+    auto unit_type_str = std::string(kSampleUnitTypeStr) + "_sub_no_pub";
+    auto sample_ut = sd::UnitType::FromString(unit_type_str);
+    ASSERT_TRUE(sample_ut.has_value());
+
+    std::string topic_name = "topic-sub-no-pub";
+
+    // Create Subscriber for topic before any publisher exists
+    auto sub_result = comms->CreateSubscriberForTopic(sample_ut.value(), topic_name);
+    ASSERT_TRUE(sub_result.has_value());
+    auto sub = std::move(sub_result.value());
+
+    // Verify metadata is default/empty
+    auto metadata = sub->GetMetadata();
+    EXPECT_EQ(metadata.GetMessageSize(), 0U);
+    EXPECT_EQ(metadata.GetMessageCount(), 0U);
+
+    // Verify available to read is 0
+    auto available_res = sub->AvailableToRead();
+    ASSERT_TRUE(available_res.has_value());
+    EXPECT_EQ(available_res.value(), 0U);
+
+    // Read should return 0
+    uint8_t read_buf[8];
+    auto read_res = sub->ReadMessages(read_buf, sizeof(read_buf));
+    ASSERT_TRUE(read_res.has_value());
+    EXPECT_EQ(read_res.value(), 0U);
+}
+
+TEST(Subscriber, CreateForTopicSuccess) {
+    auto comms = _MakeTestComms();
+
+    // Register a publisher with a topic name
+    auto ura = sd::UnitRegistrationArgs::Create();
+    auto unit_name = _MakeTestUnitName();
+    CHECK(ura.SetUnitName(unit_name).isOk());
+
+    auto unit_type_str = std::string(kSampleUnitTypeStr) + "_sub_create";
+    auto sample_ut = sd::UnitType::FromString(unit_type_str);
+    ASSERT_TRUE(sample_ut.has_value());
+    CHECK(ura.SetUnitType(sample_ut.value()).isOk());
+
+    std::string topic_name = "topic-sub-create";
+    auto pub_md = sd::PublisherUnitMetadata::Create();
+    CHECK(pub_md.SetVersion(10).isOk());
+    CHECK(pub_md.SetMessageSize(8).isOk());
+    CHECK(pub_md.SetMessageCount(100).isOk());
+    CHECK(pub_md.SetTopic(topic_name).isOk());
+    CHECK(ura.SetPublisherUnitMetadata(pub_md).isOk());
+
+    auto pub_result = comms->CreatePublisher(std::move(ura));
+    ASSERT_TRUE(pub_result.has_value());
+
+    // Create Subscriber for topic
+    auto sub_result = comms->CreateSubscriberForTopic(sample_ut.value(), topic_name);
+    ASSERT_TRUE(sub_result.has_value());
+
+    // Wait for subscriber to discover publisher
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    // Verify correct metadata
+    auto metadata = sub_result.value()->GetMetadata();
+    ASSERT_TRUE(metadata.IsValid());
+    EXPECT_EQ(metadata.GetMessageSize(), 8U);
+    EXPECT_EQ(metadata.GetMessageCount(), 100U);
+}
+
+TEST(Subscriber, CreateForTopicWriteRead) {
+    auto comms = _MakeTestComms();
+
+    uint8_t msg_buf[] = {1, 2, 3, 4, 5, 6, 7, 8};
+    constexpr size_t kMsgSize = sizeof(msg_buf);
+
+    // Register a publisher with a topic name
+    auto ura = sd::UnitRegistrationArgs::Create();
+    auto unit_name = _MakeTestUnitName();
+    CHECK(ura.SetUnitName(unit_name).isOk());
+
+    auto unit_type_str = std::string(kSampleUnitTypeStr) + "_sub_read";
+    auto sample_ut = sd::UnitType::FromString(unit_type_str);
+    ASSERT_TRUE(sample_ut.has_value());
+    CHECK(ura.SetUnitType(sample_ut.value()).isOk());
+
+    std::string topic_name = "topic-sub-read";
+    auto pub_md = sd::PublisherUnitMetadata::Create();
+    CHECK(pub_md.SetVersion(10).isOk());
+    CHECK(pub_md.SetMessageSize(kMsgSize).isOk());
+    CHECK(pub_md.SetMessageCount(100).isOk());
+    CHECK(pub_md.SetTopic(topic_name).isOk());
+    CHECK(ura.SetPublisherUnitMetadata(pub_md).isOk());
+
+    auto pub_result = comms->CreatePublisher(std::move(ura));
+    ASSERT_TRUE(pub_result.has_value());
+    auto pub = std::move(pub_result.value());
+
+    // Create Subscriber for topic
+    auto sub_result = comms->CreateSubscriberForTopic(sample_ut.value(), topic_name);
+    ASSERT_TRUE(sub_result.has_value());
+    auto sub = std::move(sub_result.value());
+
+    // Wait for subscriber to discover publisher
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    // Write a message
+    auto write_res = pub->WriteMessages(msg_buf, kMsgSize);
+    ASSERT_TRUE(write_res.has_value());
+    EXPECT_EQ(write_res.value(), 1U);
+
+    // Wait a short time to ensure delivery
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    // Verify message available and read
+    auto available_res = sub->AvailableToRead();
+    ASSERT_TRUE(available_res.has_value());
+    EXPECT_EQ(available_res.value(), 1U);
+
+    uint8_t read_buf[kMsgSize];
+    auto read_res = sub->ReadMessages(read_buf, kMsgSize);
+    ASSERT_TRUE(read_res.has_value());
+    EXPECT_EQ(read_res.value(), 1U);
+    EXPECT_EQ(memcmp(msg_buf, read_buf, kMsgSize), 0);
+}
+
 }  // namespace sdv_comms::dt::test

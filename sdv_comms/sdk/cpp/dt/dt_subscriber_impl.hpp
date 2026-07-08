@@ -54,6 +54,11 @@ public:
                                                               const id::UnitIdentifier& unit_id,
                                                               CreateOptions options);
 
+    static sdv::SdvResult<std::unique_ptr<Subscriber>> CreateForTopic(const ctx::Context& context,
+                                                                      const sd::UnitType& unit_type,
+                                                                      const std::string& topic_name,
+                                                                      CreateOptions options);
+
     // Implementations of dt::Subscriber interface methods; see documentation in
     // ../../include_cpp/sdv/dt_subscriber.hpp.
     sd::PublisherUnitMetadata GetMetadata() const override;

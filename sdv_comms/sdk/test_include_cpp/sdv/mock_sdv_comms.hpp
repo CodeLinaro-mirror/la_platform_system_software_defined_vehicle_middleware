@@ -50,6 +50,7 @@ public:
 class MockSdvComms : public SdvComms {
 public:
     using SdvComms::CreateSubscriber;
+    using SdvComms::CreateSubscriberForTopic;
 
     MOCK_METHOD(sdv::SdvResult<id::ServiceIdentity>, GetSelfIdentity, (), (const, override));
 
@@ -79,6 +80,10 @@ public:
 
     MOCK_METHOD(CreateResult<dt::Subscriber>, CreateSubscriber,
                 (const id::UnitIdentifier&, dt::Subscriber::CreateOptions), (override));
+
+    MOCK_METHOD(CreateResult<dt::Subscriber>, CreateSubscriberForTopic,
+                (const sd::UnitType&, const std::string&, dt::Subscriber::CreateOptions),
+                (override));
 };
 
 }  // namespace sdv_comms

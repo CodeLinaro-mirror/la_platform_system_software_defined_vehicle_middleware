@@ -71,6 +71,26 @@ sdv::SdvResult<std::unique_ptr<Subscriber>> SubscriberImpl::Create(
     return std::unique_ptr<Subscriber>(new SubscriberImpl(res.value()));
 }
 
+sdv::SdvResult<std::unique_ptr<Subscriber>> SubscriberImpl::CreateForTopic(
+        const ctx::Context& context, const sd::UnitType& unit_type, const std::string& topic_name,
+        CreateOptions options) {
+    if (!context.ToABIPtr()) {
+        return unexpected<SdvStatus>(SdvStatusCode::kInvalidArgument);
+    }
+    auto res = MakeSynchronousAbiCall<ASDV_SubscribeToTopic>(context.ToABIPtr(),
+                                                             &unit_type.AsAbiStruct(),
+                                                             topic_name.c_str(),
+                                                             OptionsToFlags(options));
+    if (!res.has_value()) {
+        return unexpected(res.error());
+    }
+    if (!res.value()) {
+        LOG(ERROR) << "ASDV_SubscribeToTopic returned null handle!";
+        return unexpected<SdvStatus>(SdvStatusCode::kInternal);
+    }
+    return std::unique_ptr<Subscriber>(new SubscriberImpl(res.value()));
+}
+
 sd::PublisherUnitMetadata SubscriberImpl::GetMetadata() const {
     auto result = sd::PublisherUnitMetadata::Create();
 

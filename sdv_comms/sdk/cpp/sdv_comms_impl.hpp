@@ -51,6 +51,10 @@ public:
     CreateResult<dt::Subscriber> CreateSubscriber(const id::UnitIdentifier& unit_id,
                                                   dt::Subscriber::CreateOptions options) override;
 
+    CreateResult<dt::Subscriber> CreateSubscriberForTopic(
+            const sd::UnitType& unit_type, const std::string& topic_name,
+            dt::Subscriber::CreateOptions options) override;
+
 private:
     ctx::Context context_;
 };
