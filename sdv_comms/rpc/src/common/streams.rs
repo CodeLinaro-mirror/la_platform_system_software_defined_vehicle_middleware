@@ -12,16 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::pin::Pin;
-use std::task::{Context, Poll};
+use openssl::x509::X509;
 
 use sdv_status_rs::SdvResult;
 use sdv_status_rs::SdvStatus;
 use sdv_status_rs::SdvStatusCode;
+
+use std::pin::Pin;
+use std::task::{Context, Poll};
+
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tonic::transport::server::Connected;
-
-use openssl::x509::X509;
 
 fn clone_io_error(err: &std::io::Error) -> std::io::Error {
     std::io::Error::new(err.kind(), err.to_string())
@@ -37,7 +38,9 @@ fn clone_io_error(err: &std::io::Error) -> std::io::Error {
 // Because of that we have to defer revealing of the failed TLS handshake to
 // a later data transfer stage.
 // In addition this is a wrapper that implements Tonic server::Connected trait.
-pub struct ServerSslStream<S>(pub Result<tokio_openssl::SslStream<S>, std::io::Error>);
+pub(crate) struct ServerSslStream<S>(
+    pub(crate) Result<tokio_openssl::SslStream<S>, std::io::Error>,
+);
 
 impl<S> AsyncRead for ServerSslStream<S>
 where
@@ -92,8 +95,8 @@ where
 }
 
 #[derive(Clone)]
-pub struct SslStreamConnectInfo {
-    pub peer_cert: tonic::Result<X509>,
+pub(crate) struct SslStreamConnectInfo {
+    pub(crate) peer_cert: tonic::Result<X509>,
 }
 
 impl<T: Connected> Connected for ServerSslStream<T> {
@@ -133,9 +136,12 @@ pub(crate) fn extract_cert<T>(ssl_stream: &tokio_openssl::SslStream<T>) -> SdvRe
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::common::streams::{Context, Pin, Poll, ReadBuf, ServerSslStream, extract_cert};
+
+    use sdv_status_rs::SdvStatusCode;
+
     use futures::task::noop_waker_ref;
-    use tokio::io::duplex;
+    use tokio::io::{AsyncRead, AsyncWrite, duplex};
 
     #[test]
     fn test_extract_cert_no_peer_certificate() {

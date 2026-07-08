@@ -13,8 +13,6 @@
 // limitations under the License.
 
 //! SDV RPC Server APIs
-mod authorizer;
-mod server_sd;
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -35,22 +33,20 @@ use tonic::transport::server::TcpIncoming as TonicTcpIncoming;
 
 use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
 
-use crate::ContextRef;
-use crate::id::ServiceFqin;
-use crate::rpc::certificate_provider::ProdTlsProvider;
-use crate::rpc::streams::ServerSslStream;
-use crate::rpc::streams::SslStreamConnectInfo;
-use crate::sd::{UnitRegistrationArgs, UnitType};
+use sdv_comms_id::ServiceFqin;
+use sdv_comms_sd::UnitRegistrationArgs;
+use sdv_comms_sd::discovery::UnitType;
 
-use super::codec::NoOpCodec;
-use super::tls::{TlsProvider, init_ssl_stream_server, verify_issuer_vm_matches_fqin};
-use super::util;
+use crate::common::certificate_provider::ProdTlsProvider;
+use crate::common::codec::NoOpCodec;
+use crate::common::streams::{ServerSslStream, SslStreamConnectInfo};
+use crate::common::tls::{TlsProvider, init_ssl_stream_server, verify_issuer_vm_matches_fqin};
 
-use authorizer::{CachedAuthorizer, SdvAuthorizer};
-use server_sd::SdvServiceRegistrar;
-use tonic::Streaming;
+use super::authorizer::{CachedAuthorizer, SdvAuthorizer};
+use super::server_sd::SdvServiceRegistrar;
 
 use openssl::x509::X509;
+use tonic::Streaming;
 
 /// Implementation of this trait should provide functionality
 /// for registering a service instance.
@@ -68,30 +64,18 @@ pub(crate) trait Authorizer {
 
 /// Configurable options for the RPC server.
 #[derive(Default, Clone)]
-pub struct ServerOptions {
-    max_incoming_message_size_bytes: Option<usize>,
-}
-
-impl ServerOptions {
-    /// Create new instance of the options.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets maximum size of the incoming message in bytes.
-    pub fn set_max_incoming_message_size_bytes(&mut self, size: usize) {
-        self.max_incoming_message_size_bytes = Some(size);
-    }
+pub(crate) struct ServerOptions {
+    pub(crate) max_incoming_message_size_bytes: Option<usize>,
 }
 
 /// A unary RPC method.
-pub type UnaryRpcMethod = Arc<
+pub(crate) type UnaryRpcMethod = Arc<
     dyn Fn(ServiceFqin, &[u8]) -> Pin<Box<dyn Future<Output = SdvResult<Vec<u8>>> + Send>>
         + Send
         + Sync,
 >;
 /// A server-streaming RPC method.
-pub type ServerStreamingRpcMethod = Arc<
+pub(crate) type ServerStreamingRpcMethod = Arc<
     dyn Fn(
             ServiceFqin,
             &[u8],
@@ -106,7 +90,7 @@ pub type ServerStreamingRpcMethod = Arc<
 >;
 
 /// A client-streaming RPC method.
-pub type ClientStreamingRpcMethod = Arc<
+pub(crate) type ClientStreamingRpcMethod = Arc<
     dyn Fn(
             ServiceFqin,
             Pin<Box<dyn Stream<Item = SdvResult<bytes::BytesMut>> + Send>>,
@@ -117,7 +101,7 @@ pub type ClientStreamingRpcMethod = Arc<
 
 #[derive(Clone)]
 /// RPC method
-pub enum RpcMethod {
+pub(crate) enum RpcMethod {
     /// Unary RPC method.
     Unary(UnaryRpcMethod),
 
@@ -453,7 +437,7 @@ impl<A: Authorizer + Clone + Send + 'static> tower::Service<http::Request<tonic:
 }
 
 /// A type that represents an instance of RPC server.
-pub struct Server {
+pub(crate) struct Server {
     // Connection handle is used to stop receiving new connections.
     // It will be part of graceful shutdown API.
     #[allow(dead_code)]
@@ -478,31 +462,6 @@ impl Drop for Server {
 impl Server {
     /// Non blocking.
     ///
-    /// Creates a running and listening RPC server asynchronously.
-    ///
-    /// Parameters:
-    ///    [IN] context: Reference to the local SDV Comm Stack Context object
-    ///    [IN] unit_reg_args: Unit registration arguments
-    ///    [IN] unary_methods_map: map between the unary methods name and the corresponding handler;
-    ///    [IN] server_options: options for the RPC server.
-    ///
-    /// Return value:
-    ///   Returns a Future of SdvResult that contains a connected RPC
-    ///   server instance, or a non-Ok SdvStatus to indicate any error.
-    pub async fn create(
-        _context: ContextRef,
-        unit_reg_args: UnitRegistrationArgs,
-        unary_methods_map: HashMap<String, UnaryRpcMethod>,
-        server_options: &ServerOptions,
-    ) -> SdvResult<Server> {
-        let methods_map =
-            unary_methods_map.into_iter().map(|(k, v)| (k, RpcMethod::Unary(v))).collect();
-        Self::create_with_generic_handlers(_context, unit_reg_args, methods_map, server_options)
-            .await
-    }
-
-    /// Non blocking.
-    ///
     /// Creates a running and listening RPC server asynchronously, accepts both unary and
     /// server-streaming handlers.
     ///
@@ -515,21 +474,30 @@ impl Server {
     /// Return value:
     ///   Returns a Future of SdvResult that contains a connected RPC
     ///   server instance, or a non-Ok SdvStatus to indicate any error.
-    pub async fn create_with_generic_handlers(
-        context: ContextRef,
+    pub(crate) async fn create_with_generic_handlers(
+        self_fqin: &ServiceFqin,
         unit_reg_args: UnitRegistrationArgs,
         methods_map: HashMap<String, RpcMethod>,
         server_options: &ServerOptions,
     ) -> SdvResult<Server> {
-        let sdv_authorizer =
-            SdvAuthorizer::new(&context.get_self_fqin(), &unit_reg_args.get_unit_name()).await;
+        let sdv_authorizer = SdvAuthorizer::new(
+            self_fqin,
+            &unit_reg_args
+                .get_unit_name()
+                .ok_or(SdvStatus::with_message(
+                    SdvStatusCode::FailedPrecondition,
+                    "Unit name not set",
+                ))?
+                .to_string(),
+        )
+        .await;
 
-        let unit_type: UnitType = unit_reg_args.get_unit_type();
+        let service_name = unit_reg_args.get_unit_type().to_string();
         let service_registrar = Arc::new(Mutex::new(SdvServiceRegistrar::new(unit_reg_args)));
-        let tls_provider = ProdTlsProvider::new(&context.get_self_fqin().to_string()).await?;
+        let tls_provider = ProdTlsProvider::new(&self_fqin.to_string()).await?;
 
         Self::create_impl(
-            unit_type,
+            service_name,
             methods_map,
             service_registrar,
             tls_provider,
@@ -540,8 +508,8 @@ impl Server {
     }
 
     // This function creates a new gRPC server.
-    pub(crate) async fn create_impl<A: Authorizer + Clone + Send + Sync + 'static>(
-        unit_type: UnitType,
+    async fn create_impl<A: Authorizer + Clone + Send + Sync + 'static>(
+        service_name: String,
         methods_map: HashMap<String, RpcMethod>,
         service_registrar: Arc<Mutex<dyn ServiceRegistrar>>,
         tls_provider: Option<impl TlsProvider + 'static>,
@@ -551,7 +519,6 @@ impl Server {
         let tcp_listener: TokioTcpListener = service_registrar.lock().await.register().await?;
 
         let incoming_stream = TonicTcpIncoming::from(tcp_listener).with_nodelay(Some(true));
-        let service_name = util::get_service_name_from_unit_type(&unit_type);
         let request_path_prefix = format!("/{service_name}/");
 
         log::info!("Setting up the RPC server with a path {}", &request_path_prefix);
@@ -627,17 +594,16 @@ fn tonic_status_to_sdv_status(status: &tonic::Status) -> SdvStatus {
 // implementation of many SDV types in shared library behind FFI layer.
 #[cfg(test)]
 mod tests {
-    use crate::id::ServiceFqin;
-    use crate::rpc::server::get_fqin;
-    use crate::rpc::server::sdv_status_to_tonic_status;
-    use crate::rpc::testing::fake_authorizer::Access;
-    use crate::rpc::testing::fake_certificate_provider::{
-        FakeCertificateAuthority, FakeTlsProvider,
+    use crate::server::server_internal::{
+        ClientStreamingRpcMethod, RpcMethod, Server, ServerStreamingRpcMethod, UnaryRpcMethod,
+        get_fqin, sdv_status_to_tonic_status,
     };
-    use crate::rpc::testing::fake_connector::RegistrationRecord;
-    use crate::rpc::{
-        ClientStreamingRpcMethod, RpcMethod, ServerStreamingRpcMethod, UnaryRpcMethod,
-    };
+
+    use crate::testing::fake_authorizer::Access;
+    use crate::testing::fake_certificate_provider::{FakeCertificateAuthority, FakeTlsProvider};
+    use crate::testing::fake_connector::RegistrationRecord;
+
+    use sdv_comms_id::ServiceFqin;
     use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
 
     use http::HeaderMap;
@@ -657,25 +623,28 @@ mod tests {
     // This module contains functions that return the default and most used
     // values in the unit tests.
     mod test_default {
-        use crate::id::ServiceFqin;
-        use crate::rpc::Client;
-        use crate::rpc::ClientOptions;
-        use crate::rpc::RpcMethod;
-        use crate::rpc::Server;
-        use crate::rpc::ServerOptions;
-        use crate::rpc::UnaryRpcMethod;
-        use crate::rpc::client::internal::TargetServiceInfo;
-        use crate::rpc::server::tests::CLIENT_FQIN_STR;
-        use crate::rpc::server::tests::SERVER_FQIN_STR;
-        use crate::rpc::testing::fake_authorizer::Access;
-        use crate::rpc::testing::fake_authorizer::FakeAuthorizer;
-        use crate::rpc::testing::fake_certificate_provider::FakeTlsProvider;
-        use crate::rpc::testing::fake_connector::FakeConnector;
-        use crate::rpc::testing::fake_connector::FakeServiceRegistrar;
-        use crate::rpc::testing::fake_connector::RegistrationRecord;
-        use crate::sd::UnitRegistrationArgs;
-        use crate::sd::UnitType;
+        use crate::client::client_internal::Client;
+        use crate::client::client_internal::ClientOptions;
+        use crate::client::client_internal::TargetServiceInfo;
+        use crate::server::server_internal::RpcMethod;
+        use crate::server::server_internal::Server;
+        use crate::server::server_internal::ServerOptions;
+        use crate::server::server_internal::UnaryRpcMethod;
+        use crate::server::server_internal::tests::CLIENT_FQIN_STR;
+        use crate::server::server_internal::tests::SERVER_FQIN_STR;
+        use crate::testing::fake_authorizer::Access;
+        use crate::testing::fake_authorizer::FakeAuthorizer;
+        use crate::testing::fake_certificate_provider::FakeTlsProvider;
+        use crate::testing::fake_connector::FakeConnector;
+        use crate::testing::fake_connector::FakeServiceRegistrar;
+        use crate::testing::fake_connector::RegistrationRecord;
+
+        use sdv_comms_id::ServiceFqin;
+        use sdv_comms_id::names::ServiceUnitName;
+        use sdv_comms_sd::UnitRegistrationArgs;
+        use sdv_comms_sd::discovery::UnitType;
         use sdv_status_rs::SdvResult;
+
         use std::collections::HashMap;
         use std::str::FromStr;
         use std::sync::Arc;
@@ -694,20 +663,21 @@ mod tests {
 
         pub(super) fn get_server_unit_type() -> UnitType {
             UnitType::builder()
-                .set_sdv_package_name("com.example.unit.type")
-                .set_service_bundle_name("UnitTypeBundleName")
-                .set_unit_type_name("Typename")
+                .package_name("com.example.unit.type")
+                .service_bundle_name("UnitTypeBundleName")
+                .unit_type_name("Typename")
                 .build()
                 .expect("Can't create unit type")
         }
 
         pub(super) fn get_server_reg_arguments() -> UnitRegistrationArgs {
-            let mut unit_registration_args = UnitRegistrationArgs::new();
-            unit_registration_args.set_unit_name(UNIT_NAME);
+            let mut unit_registration_args = UnitRegistrationArgs::default();
+            unit_registration_args
+                .set_service_unit_name(ServiceUnitName::from_str(UNIT_NAME).unwrap());
 
             let ut = get_server_unit_type();
 
-            unit_registration_args.set_unit_type(&ut);
+            unit_registration_args.set_unit_type(ut);
             unit_registration_args
         }
 
@@ -734,7 +704,7 @@ mod tests {
         pub(super) async fn create_server(
             service_db: Arc<Mutex<HashMap<String, RegistrationRecord>>>,
             tls_provider: Option<FakeTlsProvider>,
-        ) -> crate::rpc::Server {
+        ) -> super::Server {
             let methods_map: HashMap<String, RpcMethod> = create_default_methods_map();
             create_custom_server(methods_map, Access::Allow, service_db, tls_provider).await
         }
@@ -744,15 +714,15 @@ mod tests {
             access: Access,
             service_db: Arc<Mutex<HashMap<String, RegistrationRecord>>>,
             tls_provider: Option<FakeTlsProvider>,
-        ) -> crate::rpc::Server {
+        ) -> super::Server {
             let reg_args = get_server_reg_arguments();
             let registrar = Arc::new(tokio::sync::Mutex::new(FakeServiceRegistrar::new(
                 service_db,
-                reg_args.get_unit_name(),
+                reg_args.get_service_unit_name().unwrap().name().to_string(),
             )));
 
             Server::create_impl(
-                reg_args.get_unit_type(),
+                reg_args.get_unit_type().to_string(),
                 methods_map,
                 registrar,
                 tls_provider,
@@ -803,7 +773,7 @@ mod tests {
 
     fn get_vm_name_of_fqin(fqin: &str) -> String {
         let fqin = ServiceFqin::from_str(fqin).expect("Valid ServiceFqin is expected");
-        fqin.get_sdv_vm_name().to_owned()
+        fqin.vm_name().name().to_owned()
     }
 
     fn to_methods_map(method_name: &str, callback: UnaryRpcMethod) -> HashMap<String, RpcMethod> {

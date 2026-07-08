@@ -12,19 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::pin::Pin;
-use std::vec::Vec;
-
+use crypto_rpc::cert::base32_x509_common_name_to_string;
 use openssl::pkey::{PKey, Private};
 use openssl::ssl::select_next_proto;
 use openssl::ssl::{AlpnError, SslAcceptor, SslConnector, SslMethod};
 use openssl::x509::{X509, store::X509Store, store::X509StoreBuilder};
-use tokio::io::{AsyncRead, AsyncWrite};
 
-use crypto_rpc::cert::base32_x509_common_name_to_string;
+use sdv_comms_id::ServiceFqin;
 use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
 
-use crate::id::ServiceFqin;
+use std::pin::Pin;
+use std::vec::Vec;
+
+use tokio::io::{AsyncRead, AsyncWrite};
 
 // A constant containing the HTTP/2 protocol identifier ("h2") in the
 // wire format required for ALPN by OpenSSL. This consists of a
@@ -239,7 +239,7 @@ pub(crate) fn verify_issuer_vm_matches_fqin(
     peer_cert: &X509,
     peer_fqin: &ServiceFqin,
 ) -> SdvResult<()> {
-    let peer_vm_name = peer_fqin.get_sdv_vm_name();
+    let peer_vm_name = peer_fqin.vm_name().name();
     let issuer_name = peer_cert.issuer_name();
     let issuer_name = base32_x509_common_name_to_string(issuer_name).map_err(|err| {
         SdvStatus::with_message(
@@ -260,10 +260,17 @@ pub(crate) fn verify_issuer_vm_matches_fqin(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::rpc::testing::fake_certificate_provider::{
-        FakeCertificateAuthority, FakeTlsProvider,
+    use crate::common::tls::{
+        PKey, Private, SecurityDataSetter, TlsProvider, X509, build_cert_store,
+        create_unauthenticated_error, init_ssl_stream_client,
+        init_ssl_stream_client_with_data_setter, init_ssl_stream_server,
+        init_ssl_stream_server_with_data_setter, verify_issuer_vm_matches_fqin,
     };
+    use crate::testing::fake_certificate_provider::{FakeCertificateAuthority, FakeTlsProvider};
+
+    use sdv_comms_id::ServiceFqin;
+    use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
+
     use anyhow::Context;
     use crypto_rpc::cert::{
         build_ec_private_key, build_leaf_certificate, build_root_certificate, public_from_private,

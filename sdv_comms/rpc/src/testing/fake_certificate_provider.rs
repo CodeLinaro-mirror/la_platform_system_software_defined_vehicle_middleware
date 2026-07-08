@@ -14,8 +14,8 @@
 
 #![cfg(test)]
 
-use crate::rpc::tls::TlsData;
-use crate::rpc::tls::TlsProvider;
+use crate::common::tls::TlsData;
+use crate::common::tls::TlsProvider;
 
 use crypto_rpc::cert::build_ec_private_key;
 use crypto_rpc::cert::build_leaf_certificate;

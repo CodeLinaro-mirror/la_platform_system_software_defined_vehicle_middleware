@@ -24,28 +24,28 @@ use google_sdv_authz::aidl::google::sdv::authz::IAuthzService::{
 };
 use google_sdv_identity::aidl::google::sdv::identity::ServiceFqin::ServiceFqin as ServiceFqinAidl;
 
-use crate::id::ServiceFqin;
-use crate::rpc::server::Authorizer;
+use crate::server::server_internal::Authorizer;
+use sdv_comms_id::ServiceFqin;
 
 #[derive(Clone)]
-pub struct SdvAuthorizer {
+pub(crate) struct SdvAuthorizer {
     authz_service: binder::Strong<dyn IAuthzServiceAsync<Tokio>>,
     object_fqin_aidl: ServiceFqinAidl,
     object_service_unit_name: String,
 }
 
 impl SdvAuthorizer {
-    pub async fn new(
+    pub(crate) async fn new(
         callee_fqin: &ServiceFqin,
         callee_service_unit_name: &String,
     ) -> SdvAuthorizer {
         let authz_service = get_authz_service().await;
 
         let object_fqin_aidl = ServiceFqinAidl {
-            sdvVmName: callee_fqin.get_sdv_vm_name().to_string(),
-            sdvPackageName: callee_fqin.get_sdv_package_name().to_string(),
-            serviceBundleName: callee_fqin.get_service_bundle_name().to_string(),
-            serviceInstanceName: callee_fqin.get_service_instance_name().to_string(),
+            sdvVmName: callee_fqin.vm_name().to_string(),
+            sdvPackageName: callee_fqin.package_name().to_string(),
+            serviceBundleName: callee_fqin.service_name().to_string(),
+            serviceInstanceName: callee_fqin.instance_name().to_string(),
         };
 
         SdvAuthorizer {
@@ -60,10 +60,10 @@ impl SdvAuthorizer {
 impl Authorizer for SdvAuthorizer {
     async fn is_authorized(&self, subject_fqin: &ServiceFqin) -> SdvResult<bool> {
         let subject_fqin_aidl = ServiceFqinAidl {
-            sdvVmName: subject_fqin.get_sdv_vm_name().to_string(),
-            sdvPackageName: subject_fqin.get_sdv_package_name().to_string(),
-            serviceBundleName: subject_fqin.get_service_bundle_name().to_string(),
-            serviceInstanceName: subject_fqin.get_service_instance_name().to_string(),
+            sdvVmName: subject_fqin.vm_name().to_string(),
+            sdvPackageName: subject_fqin.package_name().to_string(),
+            serviceBundleName: subject_fqin.service_name().to_string(),
+            serviceInstanceName: subject_fqin.instance_name().to_string(),
         };
 
         self.authz_service
@@ -92,7 +92,7 @@ async fn get_authz_service() -> binder::Strong<dyn IAuthzServiceAsync<Tokio>> {
 
 /// A wrapper that adds caching to any type that implements the Authorizer trait.
 #[derive(Clone)]
-pub struct CachedAuthorizer<T: Authorizer> {
+pub(crate) struct CachedAuthorizer<T: Authorizer> {
     wrapped_authorizer: T,
     // Caches ACL check results for gRPC clients. Entries in this
     // cache are assumed to be valid for the entire lifetime of the server
@@ -132,8 +132,12 @@ impl<T: Authorizer + std::marker::Sync> Authorizer for CachedAuthorizer<T> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::server::authorizer::{CachedAuthorizer, HashMap, ServiceFqin};
+    use crate::server::server_internal::Authorizer;
 
+    use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
+
+    use async_trait::async_trait;
     use std::str::FromStr;
     use std::sync::atomic::{AtomicUsize, Ordering};
 

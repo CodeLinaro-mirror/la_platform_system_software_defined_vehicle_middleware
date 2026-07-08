@@ -14,9 +14,9 @@
 
 #![cfg(test)]
 
-use crate::id::ServiceFqin;
-use crate::rpc::server::Authorizer;
+use crate::server::server_internal::Authorizer;
 
+use sdv_comms_id::ServiceFqin;
 use sdv_status_rs::SdvResult;
 
 use async_trait::async_trait;

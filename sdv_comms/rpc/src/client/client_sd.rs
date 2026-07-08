@@ -29,13 +29,12 @@ use google_sdv_rpc::aidl::google::sdv::rpc::IRpcAgent::{
 use google_sdv_service_discovery_discovery::aidl::google::sdv::service_discovery::discovery::IServiceDiscoveryAgent::{
     BpServiceDiscoveryAgent, IServiceDiscoveryAgent, IServiceDiscoveryAgentAsync
 };
-use sdv_status_rs::SdvResult;
-use sdv_status_rs::SdvStatus;
-use sdv_status_rs::SdvStatusCode;
+use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
 
-use crate::id::ServiceFqin;
-use crate::rpc::client::internal::TargetServiceInfo;
-use crate::sd::UnitType;
+use super::client_internal::Connector;
+use super::client_internal::TargetServiceInfo;
+use sdv_comms_id::ServiceFqin;
+use sdv_comms_sd::discovery::UnitType;
 
 async fn get_rpc_agent() -> SdvResult<binder::Strong<dyn IRpcAgentAsync<Tokio>>> {
     let descriptor = <BpRpcAgent as IRpcAgent>::get_descriptor().to_owned() + "/default";
@@ -63,21 +62,16 @@ async fn get_identity_agent() -> SdvResult<binder::Strong<dyn IIdentityAgent>> {
 }
 
 #[derive(Clone)]
-pub struct SdvServiceDiscoverer;
+pub(crate) struct SdvServiceDiscoverer;
 
 #[async_trait]
-impl crate::rpc::client::Connector for SdvServiceDiscoverer {
+impl super::client_internal::Connector for SdvServiceDiscoverer {
     async fn connect(&self, fqin: &ServiceFqin, unit_name: &str) -> SdvResult<TokioTcpStream> {
         let rpc_agent = get_rpc_agent().await?;
         let identity_agent: binder::Strong<dyn IIdentityAgentAsync<Tokio>> =
             get_identity_agent().await?.clone().into_async();
 
-        let fqin = ServiceFqinAidl {
-            sdvVmName: fqin.get_sdv_vm_name().to_string(),
-            sdvPackageName: fqin.get_sdv_package_name().to_string(),
-            serviceBundleName: fqin.get_service_bundle_name().to_string(),
-            serviceInstanceName: fqin.get_service_instance_name().to_string(),
-        };
+        let fqin = ServiceFqinAidl::from(fqin.clone());
         let identity = identity_agent.findIdentityByName(&fqin).await?.ok_or_else(|| {
             SdvStatus::with_message(SdvStatusCode::Internal, "Failed to find server identity")
         })?;
@@ -101,7 +95,7 @@ impl crate::rpc::client::Connector for SdvServiceDiscoverer {
 // of an RPC server by a given FQIN and service unit name.
 //
 // Returns TargetServiceInfo which also contains input FQIN and service unit name.
-pub async fn get_service_unit_type(
+pub(crate) async fn get_service_unit_type(
     fqin: &ServiceFqin,
     unit_name: &str,
 ) -> SdvResult<TargetServiceInfo> {
@@ -117,12 +111,7 @@ async fn do_get_service_unit_type(
     let sd_agent: binder::Strong<dyn IServiceDiscoveryAgentAsync<Tokio>> =
         sd_agent.clone().into_async();
 
-    let fqin_aidl = ServiceFqinAidl {
-        sdvVmName: fqin.get_sdv_vm_name().to_string(),
-        sdvPackageName: fqin.get_sdv_package_name().to_string(),
-        serviceBundleName: fqin.get_service_bundle_name().to_string(),
-        serviceInstanceName: fqin.get_service_instance_name().to_string(),
-    };
+    let fqin_aidl = ServiceFqinAidl::from(fqin.clone());
     let unit_definition =
         sd_agent.getServiceUnit(&fqin_aidl, unit_name).await?.ok_or_else(|| {
             SdvStatus::with_message(SdvStatusCode::Internal, "Failed to get service unit")
@@ -130,9 +119,9 @@ async fn do_get_service_unit_type(
     let unit_type = unit_definition.unitType;
 
     let unit_type = UnitType::builder()
-        .set_sdv_package_name(unit_type.sdvPackageName)
-        .set_service_bundle_name(unit_type.serviceBundleName)
-        .set_unit_type_name(unit_type.typeName)
+        .package_name(unit_type.sdvPackageName)
+        .service_bundle_name(unit_type.serviceBundleName)
+        .unit_type_name(unit_type.typeName)
         .build()
         .map_err(|e| {
             SdvStatus::with_cause_and_message(
@@ -147,13 +136,15 @@ async fn do_get_service_unit_type(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use crate::client::client_sd::do_get_service_unit_type;
+
     use binder::BinderFeatures;
     use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::UnitType::UnitType as AidlUnitType;
     use google_sdv_service_discovery_discovery::aidl::google::sdv::service_discovery::discovery::{
         IServiceDiscoveryAgent::{BnServiceDiscoveryAgent, IServiceDiscoveryAgent, MockIServiceDiscoveryAgent},
         ServiceUnitDefinition::ServiceUnitDefinition as AidlServiceUnitDefinition,
     };
+    use sdv_comms_id::ServiceFqin;
 
     const TEST_VM_NAME: &str = "vm";
     const TEST_PKG_NAME: &str = "com.google.pkg";
@@ -164,10 +155,10 @@ mod tests {
 
     fn get_default_fqin() -> ServiceFqin {
         ServiceFqin::builder()
-            .sdv_vm_name(TEST_VM_NAME)
-            .sdv_package_name(TEST_PKG_NAME)
-            .service_bundle_name(TEST_BUNDLE_NAME)
-            .service_instance_name(TEST_INSTANCE_NAME)
+            .vm_name(TEST_VM_NAME)
+            .package_name(TEST_PKG_NAME)
+            .service_name(TEST_BUNDLE_NAME)
+            .instance_name(TEST_INSTANCE_NAME)
             .build()
             .expect("Failed to create fqin")
     }
@@ -204,14 +195,14 @@ mod tests {
         assert_eq!(result.service_unit_name, TEST_UNIT_NAME);
 
         // Assert FQIN fields (derived from identity's FQIN)
-        assert_eq!(result.fqin.get_sdv_vm_name(), TEST_VM_NAME);
-        assert_eq!(result.fqin.get_sdv_package_name(), TEST_PKG_NAME);
-        assert_eq!(result.fqin.get_service_bundle_name(), TEST_BUNDLE_NAME);
-        assert_eq!(result.fqin.get_service_instance_name(), TEST_INSTANCE_NAME);
+        assert_eq!(result.fqin.vm_name().name(), TEST_VM_NAME);
+        assert_eq!(result.fqin.package_name().name(), TEST_PKG_NAME);
+        assert_eq!(result.fqin.service_name().name(), TEST_BUNDLE_NAME);
+        assert_eq!(result.fqin.instance_name().name(), TEST_INSTANCE_NAME);
 
         // Assert UnitType fields (derived from unit definition's unitType)
-        assert_eq!(result.unit_type.get_sdv_package_name(), TEST_PKG_NAME);
-        assert_eq!(result.unit_type.get_unit_type_name(), TEST_UNIT_TYPE_NAME);
+        assert_eq!(result.unit_type.package_name().name(), TEST_PKG_NAME);
+        assert_eq!(result.unit_type.unit_type_name().name(), TEST_UNIT_TYPE_NAME);
     }
 
     #[tokio::test]

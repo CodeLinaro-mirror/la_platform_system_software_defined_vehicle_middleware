@@ -12,10 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::sd::UnitRegistrationArgs;
-
 use async_trait::async_trait;
 use binder_tokio::Tokio;
+use sdv_comms_sd::UnitRegistrationArgs;
 use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
 use std::os::fd::OwnedFd;
 use google_sdv_rpc::aidl::google::sdv::rpc::IRpcAgent::{
@@ -44,7 +43,7 @@ pub(crate) struct SdvServiceRegistrar {
 }
 
 #[async_trait]
-impl crate::rpc::server::ServiceRegistrar for SdvServiceRegistrar {
+impl crate::server::server_internal::ServiceRegistrar for SdvServiceRegistrar {
     async fn register(&mut self) -> SdvResult<tokio::net::TcpListener> {
         if self.is_registered {
             return Err(SdvStatus::with_message(
@@ -81,11 +80,10 @@ impl crate::rpc::server::ServiceRegistrar for SdvServiceRegistrar {
 impl Drop for SdvServiceRegistrar {
     fn drop(&mut self) {
         if self.is_registered {
-            let unit_name = self.unit_reg_args.get_unit_name();
-            if let Err(e) = unregister_blocking(&unit_name) {
-                log::error!("Failed to unregister service unit {} on drop: {:?}", unit_name, e);
+            if let Some(unit_name) = self.unit_reg_args.get_unit_name() {
+                unregister_blocking(unit_name.name());
+                self.is_registered = false;
             }
-            self.is_registered = false;
         }
     }
 }
@@ -129,18 +127,31 @@ async fn request_registration_token(
     let registration_agent = get_registration_agent().await?;
     let registered_unit_type = unit_registration_args.get_unit_type();
     let unit_type = UnitType {
-        sdvPackageName: registered_unit_type.get_sdv_package_name().to_string(),
+        sdvPackageName: registered_unit_type.package_name().to_string(),
         serviceBundleName: "".to_string(), // service bundle name as part of unit types is deprecated
-        typeName: registered_unit_type.get_unit_type_name().to_string(),
+        typeName: registered_unit_type.unit_type_name().to_string(),
     };
     let acl: AccessControl = AccessControl { connectAcls: Vec::new() };
     let application_metadata = ApplicationMetadata {
         typedMetadata: ServerUnit(ServerUnitMetadata { version: 1 }),
-        valueHolder: unit_registration_args.get_application_metadata()?,
+        valueHolder: unit_registration_args
+            .get_unit_metadata()
+            .ok_or(SdvStatus::with_message(
+                SdvStatusCode::FailedPrecondition,
+                "Unit metadata not set",
+            ))?
+            .get_application_metadata()
+            .to_vec(),
     };
     let token = registration_agent
         .registerServiceUnit(
-            &unit_registration_args.get_unit_name(),
+            &unit_registration_args
+                .get_service_unit_name()
+                .ok_or(SdvStatus::with_message(
+                    SdvStatusCode::FailedPrecondition,
+                    "Unit name not set",
+                ))?
+                .to_string(),
             &unit_type,
             &acl,
             &application_metadata,
@@ -150,7 +161,9 @@ async fn request_registration_token(
 }
 
 /// Registers the service in service discovery. At this moment it works with IP and Port.
-pub async fn register_service(unit_registration_args: &UnitRegistrationArgs) -> SdvResult<OwnedFd> {
+pub(crate) async fn register_service(
+    unit_registration_args: &UnitRegistrationArgs,
+) -> SdvResult<OwnedFd> {
     let token = request_registration_token(unit_registration_args).await?;
 
     let rpc_agent = get_rpc_agent().await?;
@@ -184,20 +197,25 @@ fn unregister_blocking(service_unit_name: &str) -> SdvResult<()> {
 
 #[cfg(test)]
 mod tests {
+    use crate::server::server_sd::{
+        SdvServiceRegistrar, get_rpc_agent, request_registration_token,
+    };
+
+    use crate::server::server_internal::ServiceRegistrar;
+
     use lazy_static::lazy_static;
     use sdv_status_rs::SdvStatusCode;
     use std::str::FromStr;
 
-    use crate::ContextRef;
-    use crate::id::ServiceFqin;
-    use crate::rpc::server::SdvServiceRegistrar;
-    use crate::rpc::server::ServiceRegistrar;
-    use crate::sd::{ServerUnitMetadata, UnitMetadata, UnitRegistrationArgs, UnitType};
+    use sdv_comms_ctx::initialise;
+    use sdv_comms_id::ServiceFqin;
+    use sdv_comms_id::names::ServiceUnitName;
+    use sdv_comms_sd::UnitRegistrationArgs;
+    use sdv_comms_sd::discovery::UnitType;
+    use sdv_comms_sd::metadata::{ServerUnitMetadata, UnitMetadata};
+
     use binder::Interface;
     use binder::binder_impl::Binder;
-
-    use crate::rpc::server::server_sd::get_rpc_agent;
-    use crate::rpc::server::server_sd::request_registration_token;
 
     use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::RegistrationToken::RegistrationToken;
 
@@ -246,12 +264,13 @@ mod tests {
     }
 
     fn make_unit_registration_args() -> UnitRegistrationArgs {
-        let mut server_unit_metadata = ServerUnitMetadata::new();
+        let mut server_unit_metadata = ServerUnitMetadata::default();
         server_unit_metadata.set_version(1);
-        let mut unit_registration_args = UnitRegistrationArgs::new();
-        unit_registration_args.set_unit_metadata(&UnitMetadata::Server(server_unit_metadata));
-        unit_registration_args.set_unit_name(UNIT_NAME);
-        unit_registration_args.set_unit_type(&UNIT_TYPE);
+        let mut unit_registration_args = UnitRegistrationArgs::default();
+        unit_registration_args.set_service_unit_name(ServiceUnitName::from_str(UNIT_NAME).unwrap());
+        unit_registration_args.set_unit_type(UNIT_TYPE.clone());
+        let unit_metadata = unit_registration_args.get_mut_unit_metadata();
+        unit_metadata.set_server_metadata(server_unit_metadata);
         unit_registration_args
     }
 
@@ -259,7 +278,8 @@ mod tests {
     async fn test_modified_registration_token() {
         let fqin =
             ServiceFqin::from_str(&format!("{FQIN_PREFIX}ModifiedRegToken/instance")).unwrap();
-        let _ctx = ContextRef::create(fqin);
+        // _ctx needs to be held to keep the Binder context alive for the test.
+        let _ctx = initialise(fqin).unwrap();
 
         let ura = make_unit_registration_args();
 
@@ -298,7 +318,7 @@ mod tests {
         let fqin =
             ServiceFqin::from_str(&format!("{FQIN_PREFIX}AlreadyRegistered/instance")).unwrap();
         // _ctx needs to be held to keep the Binder context alive for the test.
-        let _ctx = ContextRef::create(fqin);
+        let _ctx = initialise(fqin).unwrap();
 
         let ura = make_unit_registration_args();
         let mut registrar = SdvServiceRegistrar::new(ura);

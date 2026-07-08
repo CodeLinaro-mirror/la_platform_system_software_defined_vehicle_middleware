@@ -18,10 +18,10 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use crate::id::ServiceFqin;
-use crate::rpc::client::Connector;
-use crate::rpc::server::ServiceRegistrar;
+use crate::client::client_internal::Connector;
+use crate::server::server_internal::ServiceRegistrar;
 
+use sdv_comms_id::ServiceFqin;
 use sdv_status_rs::SdvResult;
 use sdv_status_rs::SdvStatus;
 use sdv_status_rs::SdvStatusCode;

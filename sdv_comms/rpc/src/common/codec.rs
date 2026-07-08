@@ -18,7 +18,7 @@ use bytes::BufMut;
 use tonic::codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder};
 
 #[derive(Default)]
-pub(super) struct NoOpCodec {}
+pub(crate) struct NoOpCodec {}
 
 impl Codec for NoOpCodec {
     type Decode = bytes::BytesMut;
@@ -33,7 +33,7 @@ impl Codec for NoOpCodec {
     }
 }
 
-pub(super) struct NoOpDecoder {}
+pub(crate) struct NoOpDecoder {}
 impl Decoder for NoOpDecoder {
     type Item = bytes::BytesMut;
     type Error = tonic::Status;
@@ -44,7 +44,7 @@ impl Decoder for NoOpDecoder {
     }
 }
 
-pub(super) struct NoOpEncoder {}
+pub(crate) struct NoOpEncoder {}
 impl Encoder for NoOpEncoder {
     type Item = bytes::BytesMut;
     type Error = tonic::Status;

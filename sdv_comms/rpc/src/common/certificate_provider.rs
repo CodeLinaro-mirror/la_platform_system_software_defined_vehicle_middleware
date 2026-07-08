@@ -11,15 +11,9 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-use crate::rpc::tls::TlsData;
-use crate::rpc::tls::TlsProvider;
 
-use google_sdv_ca::aidl::google::sdv::ca::IAuthoritiesListener::{
-    BnAuthoritiesListener, IAuthoritiesListener, IAuthoritiesListenerAsyncServer,
-};
-use google_sdv_ca::aidl::google::sdv::ca::ICertificateAuthority::{
-    BpCertificateAuthority, ICertificateAuthority, ICertificateAuthorityAsync,
-};
+use super::tls::TlsData;
+use super::tls::TlsProvider;
 
 use async_trait::async_trait;
 use binder::Strong;
@@ -29,6 +23,14 @@ use crypto_rpc::cert::build_certification_request;
 use crypto_rpc::cert::build_ec_private_key;
 use crypto_rpc::cert::csr_to_pem;
 use crypto_rpc::cert::pems_to_x509;
+
+use google_sdv_ca::aidl::google::sdv::ca::IAuthoritiesListener::{
+    BnAuthoritiesListener, IAuthoritiesListener, IAuthoritiesListenerAsyncServer,
+};
+use google_sdv_ca::aidl::google::sdv::ca::ICertificateAuthority::{
+    BpCertificateAuthority, ICertificateAuthority, ICertificateAuthorityAsync,
+};
+
 use openssl::ec::EcKey;
 use openssl::pkey::{PKey, Private};
 use openssl::x509::X509;
@@ -84,7 +86,7 @@ impl IAuthoritiesListenerAsyncServer for AuthoritiesListener {
 }
 
 impl AuthoritiesListener {
-    pub fn new(
+    pub(crate) fn new(
         all_root_certs: Arc<Mutex<Vec<X509>>>,
         init_complete_sender: oneshot::Sender<()>,
     ) -> AuthoritiesListener {
@@ -131,7 +133,7 @@ async fn obtain_certs(
 // the root certificates in TlsData correspond to the VMs in mesh.
 // Don't make it 'clone' as it will cause problems with listener
 // subscription/unsubscription.
-pub struct ProdTlsProvider {
+pub(crate) struct ProdTlsProvider {
     private_key: PKey<Private>,
     certs: Certs,
     #[allow(dead_code)] // this variable should be kept alive to receive updates on root certs
@@ -147,7 +149,7 @@ pub struct ProdTlsProvider {
 }
 
 impl ProdTlsProvider {
-    pub async fn new(fqin: &str) -> SdvResult<Option<ProdTlsProvider>> {
+    pub(crate) async fn new(fqin: &str) -> SdvResult<Option<ProdTlsProvider>> {
         let cert_authority = get_certificate_authority().await?;
         Self::new_impl(fqin, cert_authority).await
     }
@@ -253,7 +255,8 @@ impl Drop for ProdTlsProvider {
 
 #[cfg(test)]
 mod tests {
-    use crate::rpc::certificate_provider::ProdTlsProvider;
+    use crate::common::certificate_provider::ProdTlsProvider;
+
     use binder::BinderFeatures;
     use binder::Status;
     use crypto_rpc::cert::build_ec_private_key;
