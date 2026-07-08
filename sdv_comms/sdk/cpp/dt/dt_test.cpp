@@ -625,4 +625,323 @@ TEST(Subscriber, CreateForTopicWriteRead) {
     EXPECT_EQ(memcmp(msg_buf, read_buf, kMsgSize), 0);
 }
 
+TEST(InstantReader, CreateForTopicReadWhenNothingAvailable) {
+    auto comms = _MakeTestComms();
+
+    // Register a publisher with a topic name
+    auto ura = sd::UnitRegistrationArgs::Create();
+    auto unit_name = _MakeTestUnitName();
+    ASSERT_TRUE(ura.SetUnitName(unit_name).isOk());
+
+    auto unit_type_str = std::string(kSampleUnitTypeStr) + "_instant_create";
+    auto sample_ut = sd::UnitType::FromString(unit_type_str);
+    ASSERT_TRUE(sample_ut.has_value());
+    ASSERT_TRUE(ura.SetUnitType(sample_ut.value()).isOk());
+
+    std::string topic_name = "topic-instant-nothing-available";
+    auto pub_md = sd::PublisherUnitMetadata::Create();
+    ASSERT_TRUE(pub_md.SetVersion(10).isOk());
+    ASSERT_TRUE(pub_md.SetMessageSize(8).isOk());
+    ASSERT_TRUE(pub_md.SetMessageCount(100).isOk());
+    ASSERT_TRUE(pub_md.SetTopic(topic_name).isOk());
+    ASSERT_TRUE(ura.SetPublisherUnitMetadata(pub_md).isOk());
+
+    auto pub_result = comms->CreatePublisher(std::move(ura));
+    ASSERT_TRUE(pub_result.has_value());
+
+    // Create InstantReader for topic
+    auto context = _MakeTestContext();
+    auto reader_res = InstantReader::CreateForTopic(context, sample_ut.value(), topic_name);
+    ASSERT_TRUE(reader_res.has_value());
+    auto reader = std::move(reader_res.value());
+    EXPECT_TRUE(reader.IsValid());
+
+    auto read_res = reader.ReadLastMessage();
+    ASSERT_TRUE(read_res.has_value());
+    EXPECT_EQ(read_res.value().size(), 0U);
+}
+
+TEST(InstantReader, ReadLastMessageForTopic) {
+    auto comms = _MakeTestComms();
+
+    // Register a publisher with a topic name
+    auto ura1 = sd::UnitRegistrationArgs::Create();
+    auto unit_name1 = _MakeTestUnitName();
+    ASSERT_TRUE(ura1.SetUnitName(unit_name1).isOk());
+
+    auto unit_type_str = std::string(kSampleUnitTypeStr) + "_instant_read";
+    auto sample_ut = sd::UnitType::FromString(unit_type_str);
+    ASSERT_TRUE(sample_ut.has_value());
+    ASSERT_TRUE(ura1.SetUnitType(sample_ut.value()).isOk());
+
+    // Message values
+    uint8_t msg_buf1[] = {0xa, 0xb, 0xc, 0xd, 0xe, 0xf, 0x1, 0x2};
+    uint8_t msg_buf2[] = {0x1, 0x2, 0x3, 0x4, 0x5, 0x6, 0x7, 0x8};
+    constexpr size_t kMsgSize = sizeof(msg_buf1);
+    static_assert(sizeof(msg_buf1) == sizeof(msg_buf2));
+
+    std::string topic_name = "topic-instant-read";
+    auto pub_md1 = sd::PublisherUnitMetadata::Create();
+    ASSERT_TRUE(pub_md1.SetVersion(10).isOk());
+    ASSERT_TRUE(pub_md1.SetMessageSize(kMsgSize).isOk());
+    ASSERT_TRUE(pub_md1.SetMessageCount(100).isOk());
+    ASSERT_TRUE(pub_md1.SetTopic(topic_name).isOk());
+    ASSERT_TRUE(ura1.SetPublisherUnitMetadata(pub_md1).isOk());
+
+    auto pub_result1 = comms->CreatePublisher(std::move(ura1));
+    ASSERT_TRUE(pub_result1.has_value());
+    auto pub1 = std::move(pub_result1.value());
+
+    // Write a message
+    auto write_res1 = pub1->WriteMessages(msg_buf1, kMsgSize);
+    ASSERT_TRUE(write_res1.has_value());
+    EXPECT_EQ(write_res1.value(), 1U);
+
+    // Create InstantReader and read last message
+    auto context = _MakeTestContext();
+    auto reader_res = InstantReader::CreateForTopic(context, sample_ut.value(), topic_name);
+    ASSERT_TRUE(reader_res.has_value());
+    auto reader = std::move(reader_res.value());
+
+    // Wait a short time to ensure delivery
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    // Check the result from first publisher
+    auto read_res1 = reader.ReadLastMessage();
+    ASSERT_TRUE(read_res1.has_value());
+    auto read_msg1 = read_res1.value();
+    ASSERT_EQ(read_msg1.size(), kMsgSize);
+    EXPECT_EQ(memcmp(msg_buf1, read_msg1.data(), kMsgSize), 0);
+
+    // Register a second publisher with the same topic name and unit type, but different unit name
+    auto ura2 = sd::UnitRegistrationArgs::Create();
+    auto unit_name2 = _MakeTestUnitName();
+    ASSERT_TRUE(ura2.SetUnitName(unit_name2).isOk());
+    ASSERT_TRUE(ura2.SetUnitType(sample_ut.value()).isOk());
+
+    auto pub_md2 = sd::PublisherUnitMetadata::Create();
+    ASSERT_TRUE(pub_md2.SetVersion(10).isOk());
+    ASSERT_TRUE(pub_md2.SetMessageSize(kMsgSize).isOk());
+    ASSERT_TRUE(pub_md2.SetMessageCount(100).isOk());
+    ASSERT_TRUE(pub_md2.SetTopic(topic_name).isOk());
+    ASSERT_TRUE(ura2.SetPublisherUnitMetadata(pub_md2).isOk());
+
+    auto pub_result2 = comms->CreatePublisher(std::move(ura2));
+    ASSERT_TRUE(pub_result2.has_value());
+    auto pub2 = std::move(pub_result2.value());
+
+    // Write from second publisher
+    auto write_res2 = pub2->WriteMessages(msg_buf2, kMsgSize);
+    ASSERT_TRUE(write_res2.has_value());
+    EXPECT_EQ(write_res2.value(), 1U);
+
+    // Wait a short time to ensure delivery
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    // Check last message is now from pub2
+    auto read_res2 = reader.ReadLastMessage();
+    ASSERT_TRUE(read_res2.has_value());
+    auto read_msg2 = read_res2.value();
+    ASSERT_EQ(read_msg2.size(), kMsgSize);
+    EXPECT_EQ(memcmp(msg_buf2, read_msg2.data(), kMsgSize), 0);
+}
+
+TEST(HistoryReader, CreateForTopicSuccess) {
+    auto comms = _MakeTestComms();
+
+    // Register a publisher with a topic name
+    auto ura = sd::UnitRegistrationArgs::Create();
+    auto unit_name = _MakeTestUnitName();
+    ASSERT_TRUE(ura.SetUnitName(unit_name).isOk());
+
+    auto unit_type_str = std::string(kSampleUnitTypeStr) + "_history_create";
+    auto sample_ut = sd::UnitType::FromString(unit_type_str);
+    ASSERT_TRUE(sample_ut.has_value());
+    ASSERT_TRUE(ura.SetUnitType(sample_ut.value()).isOk());
+
+    std::string topic_name = "topic-history-create";
+    auto pub_md = sd::PublisherUnitMetadata::Create();
+    ASSERT_TRUE(pub_md.SetVersion(10).isOk());
+    ASSERT_TRUE(pub_md.SetMessageSize(8).isOk());
+    ASSERT_TRUE(pub_md.SetMessageCount(100).isOk());
+    ASSERT_TRUE(pub_md.SetTopic(topic_name).isOk());
+    ASSERT_TRUE(ura.SetPublisherUnitMetadata(pub_md).isOk());
+
+    auto pub_result = comms->CreatePublisher(std::move(ura));
+    ASSERT_TRUE(pub_result.has_value());
+
+    // Create HistoryReader for topic
+    auto context = _MakeTestContext();
+    auto result = HistoryReader::CreateForTopic(context, sample_ut.value(), topic_name,
+                                                /* history_size = */ 10);
+    ASSERT_TRUE(result.has_value());
+
+    // Wait a short time to ensure discovery
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    // Verify correct metadata
+    auto pub_md_out = result.value().GetMetadata();
+    ASSERT_TRUE(pub_md_out.IsValid());
+    EXPECT_EQ(pub_md_out.GetMessageSize(), 8U);
+    EXPECT_EQ(pub_md_out.GetMessageCount(), 100U);
+}
+
+TEST(HistoryReader, CreateForTopicReadWhenNothingAvailable) {
+    auto comms = _MakeTestComms();
+
+    // Register a publisher with a topic name
+    auto ura = sd::UnitRegistrationArgs::Create();
+    auto unit_name = _MakeTestUnitName();
+    ASSERT_TRUE(ura.SetUnitName(unit_name).isOk());
+
+    auto unit_type_str = std::string(kSampleUnitTypeStr) + "_history_nothing";
+    auto sample_ut = sd::UnitType::FromString(unit_type_str);
+    ASSERT_TRUE(sample_ut.has_value());
+    ASSERT_TRUE(ura.SetUnitType(sample_ut.value()).isOk());
+
+    std::string topic_name = "topic-history-nothing-available";
+    auto pub_md = sd::PublisherUnitMetadata::Create();
+    ASSERT_TRUE(pub_md.SetVersion(10).isOk());
+    ASSERT_TRUE(pub_md.SetMessageSize(8).isOk());
+    ASSERT_TRUE(pub_md.SetMessageCount(100).isOk());
+    ASSERT_TRUE(pub_md.SetTopic(topic_name).isOk());
+    ASSERT_TRUE(ura.SetPublisherUnitMetadata(pub_md).isOk());
+
+    auto pub_result = comms->CreatePublisher(std::move(ura));
+    ASSERT_TRUE(pub_result.has_value());
+
+    // Create HistoryReader for topic
+    auto context = _MakeTestContext();
+    auto hr_res = HistoryReader::CreateForTopic(context, sample_ut.value(), topic_name,
+                                                /* history_size = */ 10);
+    ASSERT_TRUE(hr_res.has_value());
+    auto hr = std::move(hr_res.value());
+    EXPECT_TRUE(hr.IsValid());
+
+    // Wait a short time to ensure discovery
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    auto available_res = hr.AvailableToRead();
+    ASSERT_TRUE(available_res.has_value());
+    EXPECT_EQ(available_res.value(), 0U);
+
+    uint8_t read_buf[8];
+    auto read_res = hr.ReadLastMessages(read_buf, sizeof(read_buf));
+    ASSERT_TRUE(read_res.has_value());
+    EXPECT_EQ(read_res.value(), 0U);
+}
+
+TEST(HistoryReader, WriteAndReadMessagesForTopic) {
+    auto comms = _MakeTestComms();
+
+    auto unit_type_str = std::string(kSampleUnitTypeStr) + "_history_read";
+    auto sample_ut = sd::UnitType::FromString(unit_type_str);
+    ASSERT_TRUE(sample_ut.has_value());
+
+    std::string topic_name = "topic-history-read";
+
+    // Message values
+    uint8_t msg_buf1[] = {0xa, 0xb, 0xc, 0xd, 0xe, 0xf, 0x1, 0x2};
+    uint8_t msg_buf2[] = {0x1, 0x2, 0x3, 0x4, 0x5, 0x6, 0x7, 0x8};
+    constexpr size_t kMsgSize = sizeof(msg_buf1);
+    static_assert(sizeof(msg_buf1) == sizeof(msg_buf2), "Message sizes must be identical");
+
+    // Register 1st publisher
+    auto ura1 = sd::UnitRegistrationArgs::Create();
+    auto unit_name1 = _MakeTestUnitName();
+    ASSERT_TRUE(ura1.SetUnitName(unit_name1).isOk());
+    ASSERT_TRUE(ura1.SetUnitType(sample_ut.value()).isOk());
+
+    auto pub_md1 = sd::PublisherUnitMetadata::Create();
+    ASSERT_TRUE(pub_md1.SetVersion(10).isOk());
+    ASSERT_TRUE(pub_md1.SetMessageSize(kMsgSize).isOk());
+    ASSERT_TRUE(pub_md1.SetMessageCount(100).isOk());
+    ASSERT_TRUE(pub_md1.SetTopic(topic_name).isOk());
+    ASSERT_TRUE(ura1.SetPublisherUnitMetadata(pub_md1).isOk());
+
+    auto pub_res1 = comms->CreatePublisher(std::move(ura1));
+    ASSERT_TRUE(pub_res1.has_value());
+    auto pub1 = std::move(pub_res1.value());
+
+    // Register 2nd publisher
+    auto ura2 = sd::UnitRegistrationArgs::Create();
+    auto unit_name2 = _MakeTestUnitName();
+    ASSERT_TRUE(ura2.SetUnitName(unit_name2).isOk());
+    ASSERT_TRUE(ura2.SetUnitType(sample_ut.value()).isOk());
+
+    auto pub_md2 = sd::PublisherUnitMetadata::Create();
+    ASSERT_TRUE(pub_md2.SetVersion(10).isOk());
+    ASSERT_TRUE(pub_md2.SetMessageSize(kMsgSize).isOk());
+    ASSERT_TRUE(pub_md2.SetMessageCount(100).isOk());
+    ASSERT_TRUE(pub_md2.SetTopic(topic_name).isOk());
+    ASSERT_TRUE(ura2.SetPublisherUnitMetadata(pub_md2).isOk());
+
+    auto pub_res2 = comms->CreatePublisher(std::move(ura2));
+    ASSERT_TRUE(pub_res2.has_value());
+    auto pub2 = std::move(pub_res2.value());
+
+    // Create HistoryReader for topic (history_size = 5)
+    auto context = _MakeTestContext();
+    auto hr_res = HistoryReader::CreateForTopic(context, sample_ut.value(), topic_name,
+                                                /* history_size = */ 5);
+    ASSERT_TRUE(hr_res.has_value());
+    auto hr = std::move(hr_res.value());
+
+    // Wait a short time to ensure discovery of both publishers
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+
+    // Write message to 1st publisher
+    auto write_res1 = pub1->WriteMessages(msg_buf1, kMsgSize);
+    ASSERT_TRUE(write_res1.has_value());
+    EXPECT_EQ(write_res1.value(), 1U);
+
+    // Wait for message to be available in HistoryReader.
+    bool data_available = false;
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    for (; !data_available && (std::chrono::steady_clock::now() < deadline);
+         std::this_thread::sleep_for(std::chrono::milliseconds(100))) {
+        auto available_result = hr.AvailableToRead();
+        ASSERT_TRUE(available_result.has_value());
+        data_available = (available_result.value() >= 1U);
+    }
+    ASSERT_TRUE(data_available);
+
+    // Read the message from history, expect msg1
+    uint8_t read_buf[kMsgSize];
+    auto read_result = hr.ReadLastMessages(read_buf, sizeof(read_buf));
+    ASSERT_TRUE(read_result.has_value());
+    EXPECT_EQ(read_result.value(), 1U);
+    EXPECT_EQ(memcmp(read_buf, msg_buf1, kMsgSize), 0);
+
+    // Write message to 2nd publisher
+    auto write_res2 = pub2->WriteMessages(msg_buf2, kMsgSize);
+    ASSERT_TRUE(write_res2.has_value());
+    EXPECT_EQ(write_res2.value(), 1U);
+
+    // Wait for the second message to be available
+    data_available = false;
+    deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    for (; !data_available && (std::chrono::steady_clock::now() < deadline);
+         std::this_thread::sleep_for(std::chrono::milliseconds(100))) {
+        auto available_result = hr.AvailableToRead();
+        ASSERT_TRUE(available_result.has_value());
+        data_available = (available_result.value() >= 2U);
+    }
+    ASSERT_TRUE(data_available);
+
+    // Read the last message (request 1 message), expect msg2 (the newest)
+    read_result = hr.ReadLastMessages(read_buf, sizeof(read_buf));
+    ASSERT_TRUE(read_result.has_value());
+    EXPECT_EQ(read_result.value(), 1U);
+    EXPECT_EQ(memcmp(read_buf, msg_buf2, kMsgSize), 0);
+
+    // Read all messages (request 2 messages), expect msg1 followed by msg2
+    uint8_t read_buf2[2 * kMsgSize];
+    read_result = hr.ReadLastMessages(read_buf2, sizeof(read_buf2));
+    ASSERT_TRUE(read_result.has_value());
+    EXPECT_EQ(read_result.value(), 2U);
+    EXPECT_EQ(memcmp(read_buf2, msg_buf1, kMsgSize), 0);
+    EXPECT_EQ(memcmp(read_buf2 + kMsgSize, msg_buf2, kMsgSize), 0);
+}
+
 }  // namespace sdv_comms::dt::test

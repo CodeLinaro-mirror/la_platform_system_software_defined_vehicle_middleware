@@ -61,4 +61,49 @@ InstantReader::Result InstantReader::GetLastMessage(const ctx::Context& context,
     return result_bytes;
 }
 
+InstantReader::InstantReader(HistoryReader&& history_reader) :
+      history_reader_(std::move(history_reader)) {}
+
+bool InstantReader::IsValid() const {
+    return history_reader_.IsValid();
+}
+
+InstantReader::CreateResult InstantReader::CreateForTopic(const ctx::Context& context,
+                                                          const sd::UnitType& unit_type,
+                                                          const std::string& topic) {
+    constexpr uint32_t kHistorySize = 1;
+    auto history_reader_res =
+            HistoryReader::CreateForTopic(context, unit_type, topic, kHistorySize);
+    if (!history_reader_res.has_value()) {
+        return unexpected(history_reader_res.error());
+    }
+    return InstantReader(std::move(history_reader_res.value()));
+}
+
+sdv::SdvResult<InstantReader::Message> InstantReader::ReadLastMessage() {
+    auto available_res = history_reader_.AvailableToRead();
+    if (!available_res.has_value()) {
+        return unexpected(available_res.error());
+    }
+    if (available_res.value() == 0) {
+        return Message();
+    }
+
+    auto metadata = history_reader_.GetMetadata();
+    if (!metadata.IsValid()) {
+        return unexpected(SdvStatus(SdvStatusCode::kInternal));
+    }
+    uint32_t message_size = metadata.GetMessageSize();
+    Message buffer(message_size);
+
+    auto read_res = history_reader_.ReadLastMessages(buffer.data(), message_size);
+    if (!read_res.has_value()) {
+        return unexpected(read_res.error());
+    }
+    if (read_res.value() == 1) {
+        return buffer;
+    }
+    return Message();
+}
+
 }  // namespace sdv_comms::dt

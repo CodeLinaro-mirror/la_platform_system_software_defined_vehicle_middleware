@@ -64,6 +64,18 @@ CreateResult HistoryReader::Create(const ctx::Context& context, const id::UnitId
     return HistoryReader(res.value());
 }
 
+CreateResult HistoryReader::CreateForTopic(const ctx::Context& context,
+                                           const sd::UnitType& unit_type, const std::string& topic,
+                                           const uint32_t history_size) {
+    auto res = MakeSynchronousAbiCall<ASDV_SubscribeToHistoryByTopic>(context.ToABIPtr(),
+                                                                      &unit_type.AsAbiStruct(),
+                                                                      topic.c_str(), history_size);
+    if (!res.has_value()) {
+        return unexpected(res.error());
+    }
+    return HistoryReader(res.value());
+}
+
 sd::PublisherUnitMetadata HistoryReader::GetMetadata() const {
     if (!IsValid()) {
         LOG(ERROR) << "GetMetadata() called on invalid HistoryReader.  Returning invalid value.";
