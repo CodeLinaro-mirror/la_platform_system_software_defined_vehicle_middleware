@@ -56,6 +56,11 @@ public:
     MOCK_METHOD(CreateResult<sd::ServiceUnitChangeListener>, CreateServiceUnitChangeListenerByType,
                 (const sd::UnitType&, sd::ServiceUnitChangeListener::ListenerCallback), (override));
 
+    MOCK_METHOD(CreateResult<sd::ServiceUnitChangeListener>, CreateServiceUnitChangeListenerByTopic,
+                (const sd::UnitType&, const std::string&,
+                 sd::ServiceUnitChangeListener::ListenerCallback),
+                (override));
+
     MOCK_METHOD(CreateResult<sd::ServiceUnitChangeListener>, CreateServiceUnitChangeListenerByName,
                 (const sd::UnitNameDiscoveryArgs&, sd::ServiceUnitChangeListener::ListenerCallback),
                 (override));
