@@ -151,6 +151,17 @@ static std::optional<int64_t> GetProcessSid(int64_t pid, int64_t uid) {
     return service_identity->sid;
 }
 
+static std::optional<CommsServiceIdentity> GetServiceIdentityBySid(int64_t sid) {
+    std::optional<CommsServiceIdentity> service_identity;
+    auto res = getCachedService<CommsIIdentityAgent>()->findIdentityByUid(sid, &service_identity);
+    if (!res.isOk()) {
+        ALOGE("IIdentityAgent::findIdentityByUid() failed! Error: %s",
+              res.getDescription().c_str());
+        return std::nullopt;
+    }
+    return service_identity;
+}
+
 }  // namespace InternalCommsSD
 
 static void SubscriberCallback(core::CommChannel::Message::Type event_type, core::TopicId topic_id,
@@ -888,12 +899,24 @@ public:
                                                         "identity!");
         }
 
+        auto target_identity =
+                InternalCommsSD::GetServiceIdentityBySid(in_unit_identifier.service_identity.sid);
+        if (!target_identity.has_value()) {
+            return ndk::ScopedAStatus::
+                    fromServiceSpecificErrorWithMessage(CommsAgentService::ERROR_UNKNOWN,
+                                                        "Unable to resolve target service "
+                                                        "identity!");
+        }
+
+        CommsUnitIdentifier resolved_unit_identifier = in_unit_identifier;
+        resolved_unit_identifier.service_identity = *target_identity;
+
         // AuthZ
         bool authz_result;
         auto res = getCachedService<IAuthzService>()
                            ->isAuthorized(client_service_identity->name,
-                                          in_unit_identifier.service_identity.name,
-                                          in_unit_identifier.unit_name, &authz_result);
+                                          resolved_unit_identifier.service_identity.name,
+                                          resolved_unit_identifier.unit_name, &authz_result);
         if (!res.isOk()) {
             ALOGE("IAuthzService::isAuthorized() failed");
             return res;
@@ -903,7 +926,7 @@ public:
             return ndk::ScopedAStatus::
                     fromServiceSpecificErrorWithMessage(CommsAgentService::ERROR_ACCESS_DENIED,
                                                         "You aren't authorized to access the "
-                                                        "specifiedpublication!");
+                                                        "specified publication!");
         }
 
         if (!out_publication_desc) {
@@ -920,7 +943,7 @@ public:
         }
 
         if (!instance_->SubscribeToCommsPublication(client_service_identity->sid,
-                                                    in_unit_identifier, *out_publication_desc,
+                                                    resolved_unit_identifier, *out_publication_desc,
                                                     on_ready)) {
             ALOGE("SubscribeToPublication() failed!");
             return ndk::ScopedAStatus::
@@ -969,12 +992,24 @@ public:
                                                         "identity!");
         }
 
+        auto target_identity =
+                InternalCommsSD::GetServiceIdentityBySid(in_unit_identifier.service_identity.sid);
+        if (!target_identity.has_value()) {
+            return ndk::ScopedAStatus::
+                    fromServiceSpecificErrorWithMessage(CommsAgentService::ERROR_UNKNOWN,
+                                                        "Unable to resolve target service "
+                                                        "identity!");
+        }
+
+        CommsUnitIdentifier resolved_unit_identifier = in_unit_identifier;
+        resolved_unit_identifier.service_identity = *target_identity;
+
         // AuthZ
         bool authz_result;
         auto res = getCachedService<IAuthzService>()
                            ->isAuthorized(client_service_identity->name,
-                                          in_unit_identifier.service_identity.name,
-                                          in_unit_identifier.unit_name, &authz_result);
+                                          resolved_unit_identifier.service_identity.name,
+                                          resolved_unit_identifier.unit_name, &authz_result);
         if (!res.isOk()) {
             ALOGE("IAuthzService::isAuthorized() failed");
             return res;
@@ -984,7 +1019,7 @@ public:
             return ndk::ScopedAStatus::
                     fromServiceSpecificErrorWithMessage(CommsAgentService::ERROR_ACCESS_DENIED,
                                                         "You aren't authorized to access the "
-                                                        "specifiedpublication!");
+                                                        "specified publication!");
         }
 
         if (!out_message) {
@@ -992,7 +1027,7 @@ public:
                     fromExceptionCodeWithMessage(EX_NULL_POINTER, "out_message can't be nullptr!");
         }
         if (auto message = instance_->GetLastPublicationMessage(client_service_identity->sid,
-                                                                in_unit_identifier)) {
+                                                                resolved_unit_identifier)) {
             *out_message = std::move(*message);
         } else {
             ALOGE("GetLastMessage() failed!");
