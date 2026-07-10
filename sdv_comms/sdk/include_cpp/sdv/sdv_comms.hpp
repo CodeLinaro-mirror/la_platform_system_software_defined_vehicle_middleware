@@ -158,10 +158,8 @@ public:
     virtual CreateResult<dt::Publisher> CreatePublisher(sd::UnitRegistrationArgs unit_reg_args) = 0;
 
     /**
-     * Subscribes to a publication specified in unit_id and creates
-     * a DataTunnel subscription. Creating more than one Subscriber instance for
-     * the same UnitIdentifier will create independent objects with separate
-     * subscription related resources.
+     * Creates a subscriber that aggregates all publications with the given unit_type
+     * and topic name.
      *
      * Remote blocking.
      *
@@ -179,6 +177,31 @@ public:
     // See dt::Subscriber::CreateOptions definition for default values.
     CreateResult<dt::Subscriber> CreateSubscriber(const id::UnitIdentifier& unit_id) {
         return CreateSubscriber(unit_id, dt::Subscriber::CreateOptions{});
+    }
+
+    /**
+     * Subscribes to all publications of specified unit_type and topic name, wires them into a
+     * single DataTunnel publication and creates a DataTunnel subscription for it.
+     * The subscription is made dynamically to all current and future publications of the specified
+     * UnitType and topic name.
+     *
+     * Remote blocking.
+     *
+     * Parameters:
+     *    [IN] unit_type: Unit Type to subscribe.
+     *    [IN] topic_name: Topic name to subscribe.
+     *    [IN] options: See Subscriber::CreateOptions struct for details.
+     *
+     * Return value:
+     *    SdvResult containing either a Subscriber or a non-OK SdvStatus.
+     */
+    virtual CreateResult<dt::Subscriber> CreateSubscriberForTopic(
+            const sd::UnitType& unit_type, const std::string& topic_name,
+            dt::Subscriber::CreateOptions options) = 0;
+
+    CreateResult<dt::Subscriber> CreateSubscriberForTopic(const sd::UnitType& unit_type,
+                                                          const std::string& topic_name) {
+        return CreateSubscriberForTopic(unit_type, topic_name, dt::Subscriber::CreateOptions{});
     }
 };
 

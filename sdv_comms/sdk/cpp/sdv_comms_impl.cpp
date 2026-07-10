@@ -79,6 +79,12 @@ SdvComms::CreateResult<dt::Subscriber> SdvCommsImpl::CreateSubscriber(
     return dt::SubscriberImpl::Create(context_, unit_id, options);
 }
 
+SdvComms::CreateResult<dt::Subscriber> SdvCommsImpl::CreateSubscriberForTopic(
+        const sd::UnitType& unit_type, const std::string& topic_name,
+        dt::Subscriber::CreateOptions options) {
+    return dt::SubscriberImpl::CreateForTopic(context_, unit_type, topic_name, options);
+}
+
 sdv::SdvResult<std::reference_wrapper<SdvComms>> GetSdvComms(const id::ServiceFqin& fqin) {
     static id::ServiceFqin gFqin = fqin;
     if (fqin != gFqin) {
