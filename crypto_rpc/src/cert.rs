@@ -443,7 +443,7 @@ pub fn base32_x509_common_name_to_string(x509_name: &X509NameRef) -> anyhow::Res
 mod tests {
     use super::*;
     use openssl::pkey::PKey;
-    use rand::Rng;
+    use rand::prelude::*;
 
     // The largest FQIN possible. 255 human-readable chars (256 if you count a null terminator).
     const LARGEST_FQIN: &str = "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv:pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu";
@@ -519,7 +519,7 @@ mod tests {
         // The chars that are used in FQIN
         const ALLOWED_CHARS: &[u8] =
             b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ:/";
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         let mut generated_string = String::with_capacity(str_length);
         for _ in 0..str_length {
             let idx = rng.random_range(0..ALLOWED_CHARS.len());
