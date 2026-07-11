@@ -64,6 +64,15 @@ public:
                                const uint32_t history_size);
 
     /**
+     * Remote blocking.
+     * Subscribes to all publications of specified unit_type and topic, wires them into a
+     * single DataTunnel publication and creates a "history_size"-size history aggregator
+     * for it.
+     */
+    static CreateResult CreateForTopic(const ctx::Context& context, const sd::UnitType& unit_type,
+                                       const std::string& topic, const uint32_t history_size);
+
+    /**
      * Non blocking.
      * Returns the publication metadata that contains message size in
      * bytes along with other publication related metadata.
