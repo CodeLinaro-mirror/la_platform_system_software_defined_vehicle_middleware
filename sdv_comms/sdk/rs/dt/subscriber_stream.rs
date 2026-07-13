@@ -109,9 +109,9 @@ impl SubscriberStream {
         type SetNotificationsCb = CallbackWrapper<ASDV_NotificationType>;
         let (cb, receiver) = SetNotificationsCb::new_async();
         let vtable = ASDV_CallbackVTable_SetNotificationHandler {
-            func: Some(SetNotificationsCb::trampoline_func),
-            clear: Some(SetNotificationsCb::trampoline_clear),
-            cb_data: cb.into_void_ptr(),
+            cb: Some(SetNotificationsCb::trampoline_func),
+            cb_context_destroy: Some(SetNotificationsCb::trampoline_clear),
+            cb_context: cb.into_void_ptr(),
         };
 
         let min_interval_u32 = min_interval.as_millis().try_into().unwrap_or(u32::MAX);
@@ -165,9 +165,9 @@ impl SubscriberStream {
         type SetNotificationsCb = CallbackWrapper<ASDV_NotificationType>;
         let (cb, receiver) = SetNotificationsCb::new_async();
         let vtable = ASDV_CallbackVTable_SetNotificationHandler {
-            func: Some(SetNotificationsCb::trampoline_func),
-            clear: Some(SetNotificationsCb::trampoline_clear),
-            cb_data: cb.into_void_ptr(),
+            cb: Some(SetNotificationsCb::trampoline_func),
+            cb_context_destroy: Some(SetNotificationsCb::trampoline_clear),
+            cb_context: cb.into_void_ptr(),
         };
 
         let min_interval_u32 = min_interval.as_millis().try_into().unwrap_or(u32::MAX);
@@ -220,9 +220,9 @@ impl SubscriberStream {
         type SetNotificationsCb = CallbackWrapper<ASDV_NotificationType>;
         let (cb, receiver) = SetNotificationsCb::new_async();
         let vtable = ASDV_CallbackVTable_SetNotificationHandler {
-            func: Some(SetNotificationsCb::trampoline_func),
-            clear: Some(SetNotificationsCb::trampoline_clear),
-            cb_data: cb.into_void_ptr(),
+            cb: Some(SetNotificationsCb::trampoline_func),
+            cb_context_destroy: Some(SetNotificationsCb::trampoline_clear),
+            cb_context: cb.into_void_ptr(),
         };
 
         let min_interval_u32 = min_interval.as_millis().try_into().unwrap_or(u32::MAX);

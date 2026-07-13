@@ -69,9 +69,9 @@ impl InstantReader {
 
         let (cb, fut) = GetLastPublicationMessageCb::new_async();
         let vtable = ASDV_CallbackVTable_GetLastPublicationMessage {
-            func: Some(GetLastPublicationMessageCb::trampoline_func),
-            clear: Some(GetLastPublicationMessageCb::trampoline_clear),
-            cb_data: cb.into_void_ptr(),
+            cb: Some(GetLastPublicationMessageCb::trampoline_func),
+            cb_context_destroy: Some(GetLastPublicationMessageCb::trampoline_clear),
+            cb_context: cb.into_void_ptr(),
         };
 
         // The maximum size of a message that can be received via InstantRead is limited to the
