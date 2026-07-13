@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "dt_history_reader_impl.hpp"
+
 #include <libsdv_comms_dt.h>
 
 #include <functional>
@@ -33,54 +35,42 @@ using sdv::SdvStatusCode;
 
 namespace sdv_comms::dt {
 
-HistoryReader::HistoryReader(ASDV_HistoryHandle* handle) : handle_(handle) {}
+// HistoryReaderImpl implementation
+HistoryReaderImpl::HistoryReaderImpl(ASDV_HistoryHandle* handle) : handle_(handle) {}
 
-HistoryReader::~HistoryReader() {
+HistoryReaderImpl::~HistoryReaderImpl() {
     if (handle_) {
         CHECK(ASDV_UnsubscribeFromHistory(handle_) == ASDV_STATUS_OK);
         handle_ = nullptr;
     }
 }
 
-HistoryReader::HistoryReader(HistoryReader&& o) : handle_(o.handle_) {
-    // Taking ownership
-    o.handle_ = nullptr;
-}
-
-bool HistoryReader::IsValid() const {
-    return (handle_ != nullptr);
-}
-
-using CreateResult = HistoryReader::CreateResult;
-
-CreateResult HistoryReader::Create(const ctx::Context& context, const id::UnitIdentifier& unit_id,
-                                   const uint32_t history_size) {
+HistoryReaderImpl::CreateResult HistoryReaderImpl::Create(const ctx::Context& context,
+                                                          const id::UnitIdentifier& unit_id,
+                                                          uint32_t history_size) {
     auto res =
             MakeSynchronousAbiCall<ASDV_SubscribeToHistory>(context.ToABIPtr(),
                                                             &unit_id.AsAbiStruct(), history_size);
     if (!res.has_value()) {
         return unexpected(res.error());
     }
-    return HistoryReader(res.value());
+    return std::unique_ptr<HistoryReader>(new HistoryReaderImpl(res.value()));
 }
 
-CreateResult HistoryReader::CreateForTopic(const ctx::Context& context,
-                                           const sd::UnitType& unit_type, const std::string& topic,
-                                           const uint32_t history_size) {
+HistoryReaderImpl::CreateResult HistoryReaderImpl::CreateForTopic(const ctx::Context& context,
+                                                                  const sd::UnitType& unit_type,
+                                                                  const std::string& topic,
+                                                                  uint32_t history_size) {
     auto res = MakeSynchronousAbiCall<ASDV_SubscribeToHistoryByTopic>(context.ToABIPtr(),
                                                                       &unit_type.AsAbiStruct(),
                                                                       topic.c_str(), history_size);
     if (!res.has_value()) {
         return unexpected(res.error());
     }
-    return HistoryReader(res.value());
+    return std::unique_ptr<HistoryReader>(new HistoryReaderImpl(res.value()));
 }
 
-sd::PublisherUnitMetadata HistoryReader::GetMetadata() const {
-    if (!IsValid()) {
-        LOG(ERROR) << "GetMetadata() called on invalid HistoryReader.  Returning invalid value.";
-        return sd::PublisherUnitMetadata(nullptr);
-    }
+sd::PublisherUnitMetadata HistoryReaderImpl::GetMetadata() const {
     auto result = sd::PublisherUnitMetadata::Create();
 
     auto status = ASDV_GetPublisherUnitMetadataFromHistory(handle_, ToFFIMutable(result));
@@ -93,11 +83,7 @@ sd::PublisherUnitMetadata HistoryReader::GetMetadata() const {
     return result;
 }
 
-SdvResult<uint32_t> HistoryReader::AvailableToRead() const {
-    if (!IsValid()) {
-        LOG(ERROR) << "AvailableToRead() called on invalid HistoryReader.";
-        return unexpected<SdvStatus>(SdvStatusCode::kInvalidArgument);
-    }
+SdvResult<uint32_t> HistoryReaderImpl::AvailableToRead() const {
     uint32_t result;
     auto status = ASDV_AvailableInHistory(handle_, &result);
     if (status != ASDV_STATUS_OK) {
@@ -107,10 +93,10 @@ SdvResult<uint32_t> HistoryReader::AvailableToRead() const {
     return result;
 }
 
-SdvResult<uint32_t> HistoryReader::ReadLastMessages(uint8_t* _Nonnull messages,
-                                                    const uint32_t buffer_size) const {
-    if (!IsValid() || !messages || !buffer_size) {
-        LOG(ERROR) << "ReadLastMessages() called on invalid HistoryReader.";
+SdvResult<uint32_t> HistoryReaderImpl::ReadLastMessages(uint8_t* _Nonnull messages,
+                                                        uint32_t buffer_size) const {
+    if (!messages || !buffer_size) {
+        LOG(ERROR) << "ReadLastMessages() called with invalid arguments.";
         return unexpected<SdvStatus>(SdvStatusCode::kInvalidArgument);
     }
     uint32_t read_message_count;
