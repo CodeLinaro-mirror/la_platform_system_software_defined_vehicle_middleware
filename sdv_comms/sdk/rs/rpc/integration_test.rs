@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use futures::stream::Stream;
 use futures::stream::StreamExt;
-use rand::Rng;
+use rand::prelude::*;
 use tokio::sync::watch;
 
 use crate::ContextRef;
@@ -48,7 +48,7 @@ const UNIT_NAME: &str = "serviceunitname";
 // the SD didn't have time to react on the killed process of the given FQIN and still has the
 // FQIN in its DB.
 fn get_randomized_fqin(service: &str) -> ServiceFqin {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let random_instance: String = (0..40).map(|_| rng.gen_range(b'a'..=b'z') as char).collect();
 
     let fqin_str = format!("vm-cdc:{service}/{random_instance}");

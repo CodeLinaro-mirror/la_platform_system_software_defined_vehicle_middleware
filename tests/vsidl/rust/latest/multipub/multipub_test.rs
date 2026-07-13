@@ -18,7 +18,7 @@
 mod test {
     // rust
     use futures::StreamExt;
-    use rand::Rng;
+    use rand::prelude::*;
     use std::str::FromStr;
     use std::sync::Arc;
     use std::thread;
@@ -38,7 +38,7 @@ mod test {
         const MULTIPUB_PROCESSING_DURATION: Duration = Duration::from_millis(200);
         const OBSERVER_TIMEOUT_DURATION: Duration = Duration::from_millis(500);
 
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         let random_instance: String = (0..40).map(|_| rng.gen_range(b'a'..=b'z') as char).collect();
         let randomized_fqin = format!("vm:sdv.vsidl.multipub.test.MultipubTest/{random_instance}");
         let context = ContextRef::create(ServiceFqin::from_str(&randomized_fqin).unwrap());
