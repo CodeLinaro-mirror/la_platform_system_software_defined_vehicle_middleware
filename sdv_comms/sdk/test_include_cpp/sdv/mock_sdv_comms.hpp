@@ -40,7 +40,7 @@ public:
     MOCK_METHOD(sd::PublisherUnitMetadata, GetMetadata, (), (const, override));
     MOCK_METHOD(sdv::SdvResult<uint32_t>, AvailableToRead, (), (const, override));
     MOCK_METHOD(sdv::SdvResult<uint32_t>, ReadMessages, (void*, uint32_t), (override));
-    MOCK_METHOD(sdv::SdvStatus, SetNotificationHandler, (NotificationCallback, const uint32_t),
+    MOCK_METHOD(sdv::SdvStatus, SetNotificationHandler, (NotificationCallback, uint32_t),
                 (override));
     MOCK_METHOD(sdv::SdvStatus, ClearNotificationHandler, (), (override));
 };
@@ -84,6 +84,15 @@ public:
     MOCK_METHOD(CreateResult<dt::Subscriber>, CreateSubscriberForTopic,
                 (const sd::UnitType&, const std::string&, dt::Subscriber::CreateOptions),
                 (override));
+
+    MOCK_METHOD(CreateResult<dt::HistoryReader>, CreateHistoryReader,
+                (const id::UnitIdentifier&, uint32_t), (override));
+
+    MOCK_METHOD(CreateResult<dt::HistoryReader>, CreateHistoryReaderForTopic,
+                (const sd::UnitType&, const std::string&, uint32_t), (override));
+
+    MOCK_METHOD(CreateResult<dt::InstantReader>, CreateInstantReaderForTopic,
+                (const sd::UnitType&, const std::string&), (override));
 };
 
 }  // namespace sdv_comms

@@ -55,6 +55,16 @@ public:
             const sd::UnitType& unit_type, const std::string& topic_name,
             dt::Subscriber::CreateOptions options) override;
 
+    CreateResult<dt::HistoryReader> CreateHistoryReader(const id::UnitIdentifier& unit_id,
+                                                        uint32_t history_size) override;
+
+    CreateResult<dt::HistoryReader> CreateHistoryReaderForTopic(
+            const sd::UnitType& unit_type, const std::string& topic_name,
+            uint32_t history_size) override;
+
+    CreateResult<dt::InstantReader> CreateInstantReaderForTopic(
+            const sd::UnitType& unit_type, const std::string& topic_name) override;
+
 private:
     ctx::Context context_;
 };

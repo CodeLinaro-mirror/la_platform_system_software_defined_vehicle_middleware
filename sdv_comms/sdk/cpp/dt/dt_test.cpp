@@ -112,10 +112,10 @@ std::unique_ptr<dt::Subscriber> _MakeTestSubscriber(SdvComms& comms,
     return std::move(sub_result.value());
 }
 
-dt::HistoryReader _MakeTestHistoryReader(const ctx::Context& context,
-                                         const id::UnitIdentifier pub_unit_id,
-                                         uint32_t history_size = 10) {
-    auto hr_result = HistoryReader::Create(context, pub_unit_id, history_size);
+std::unique_ptr<dt::HistoryReader> _MakeTestHistoryReader(SdvComms& comms,
+                                                          const id::UnitIdentifier pub_unit_id,
+                                                          uint32_t history_size = 10) {
+    auto hr_result = comms.CreateHistoryReader(pub_unit_id, history_size);
     CHECK(hr_result.has_value());
     return std::move(hr_result.value());
 }
@@ -386,12 +386,11 @@ TEST(HistoryReader, CreateBlockingSuccess) {
     auto comms = _MakeTestComms();
     auto [unit_id, pub] = _MakeTestPublisher(*comms, 94, 199, 300);
 
-    auto context = _MakeTestContext();
-    auto result = HistoryReader::Create(context, unit_id, /* history_size = */ 10);
+    auto result = comms->CreateHistoryReader(unit_id, /* history_size = */ 10);
     ASSERT_TRUE(result.has_value());
 
     // Verify correct metadata.
-    auto pub_md = result.value().GetMetadata();
+    auto pub_md = result.value()->GetMetadata();
     ASSERT_TRUE(pub_md.IsValid());
     // EXPECT_EQ(pub_md.GetVersion(), 94U);
     EXPECT_EQ(pub_md.GetMessageSize(), 199U);
@@ -402,32 +401,26 @@ TEST(HistoryReader, InvalidArgumentChecks) {
     auto comms = _MakeTestComms();
     auto [unit_id, pub] = _MakeTestPublisher(*comms, 94, 80, 20);
 
-    auto context = _MakeTestContext();
-    auto result = HistoryReader::Create(context, unit_id, /* history_size = */ 10);
+    auto result = comms->CreateHistoryReader(unit_id, /* history_size = */ 10);
     ASSERT_TRUE(result.has_value());
-    auto& original = result.value();
+    auto original = std::move(result.value());
 
     unsigned char buffer[80];
     uint8_t* a_null_ptr = nullptr;
 
-    EXPECT_EQ(original.ReadLastMessages(a_null_ptr, sizeof(buffer)).error().getStatusCode(),
+    EXPECT_EQ(original->ReadLastMessages(a_null_ptr, sizeof(buffer)).error().getStatusCode(),
               SdvStatusCode::kInvalidArgument);
-    EXPECT_EQ(original.ReadLastMessages(buffer, 0).error().getStatusCode(),
+    EXPECT_EQ(original->ReadLastMessages(buffer, 0).error().getStatusCode(),
               SdvStatusCode::kInvalidArgument);
 
-    auto dest = std::move(original);  // Move from original to render it invalid.
-    EXPECT_FALSE(original.IsValid());
-    EXPECT_FALSE(original.GetMetadata().IsValid());
-    EXPECT_EQ(original.AvailableToRead().error().getStatusCode(), SdvStatusCode::kInvalidArgument);
-    EXPECT_EQ(original.ReadLastMessages(buffer, sizeof(buffer)).error().getStatusCode(),
-              SdvStatusCode::kInvalidArgument);
+    auto dest = std::move(original);  // Move from original to render it nullptr.
+    EXPECT_EQ(original, nullptr);
 }
 
 TEST(PublisherHistoryReader, WriteAndReadMessages) {
     auto comms = _MakeTestComms();
     auto [unit_id, pub] = _MakeTestPublisher(*comms, 94, 8, 100);
-    auto context = _MakeTestContext();
-    auto hr = _MakeTestHistoryReader(context, unit_id, /* history_size = */ 3);
+    auto hr = _MakeTestHistoryReader(*comms, unit_id, /* history_size = */ 3);
 
     uint8_t pub_buf[] = {0xd, 0xe, 0xa, 0xd, 0xb, 0xe, 0xe, 0xf};
     auto write_result = pub->WriteMessages(pub_buf, sizeof(pub_buf));
@@ -440,19 +433,19 @@ TEST(PublisherHistoryReader, WriteAndReadMessages) {
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     for (; !data_available && (std::chrono::steady_clock::now() < deadline);
          std::this_thread::sleep_for(std::chrono::milliseconds(100))) {
-        auto available_result = hr.AvailableToRead();
+        auto available_result = hr->AvailableToRead();
         ASSERT_TRUE(available_result.has_value());
         data_available = (available_result.value() == 1U);
     }
     ASSERT_TRUE(data_available);
 
     uint8_t read_buf[] = {0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0};
-    auto read_result = hr.ReadLastMessages(read_buf, sizeof(read_buf));
+    auto read_result = hr->ReadLastMessages(read_buf, sizeof(read_buf));
     ASSERT_TRUE(read_result.has_value()) << "Error from ReadLastMessages: " << read_result.error();
     EXPECT_EQ(read_result.value(), 1U);
     EXPECT_EQ(memcmp(pub_buf, read_buf, sizeof(pub_buf)), 0);
 
-    auto available_result = hr.AvailableToRead();
+    auto available_result = hr->AvailableToRead();
     ASSERT_TRUE(available_result.has_value());
     EXPECT_EQ(available_result.value(), 1U);
 }
@@ -650,13 +643,12 @@ TEST(InstantReader, CreateForTopicReadWhenNothingAvailable) {
     ASSERT_TRUE(pub_result.has_value());
 
     // Create InstantReader for topic
-    auto context = _MakeTestContext();
-    auto reader_res = InstantReader::CreateForTopic(context, sample_ut.value(), topic_name);
+    auto reader_res = comms->CreateInstantReaderForTopic(sample_ut.value(), topic_name);
     ASSERT_TRUE(reader_res.has_value());
     auto reader = std::move(reader_res.value());
-    EXPECT_TRUE(reader.IsValid());
+    EXPECT_NE(reader, nullptr);
 
-    auto read_res = reader.ReadLastMessage();
+    auto read_res = reader->ReadLastMessage();
     ASSERT_TRUE(read_res.has_value());
     EXPECT_EQ(read_res.value().size(), 0U);
 }
@@ -698,8 +690,7 @@ TEST(InstantReader, ReadLastMessageForTopic) {
     EXPECT_EQ(write_res1.value(), 1U);
 
     // Create InstantReader and read last message
-    auto context = _MakeTestContext();
-    auto reader_res = InstantReader::CreateForTopic(context, sample_ut.value(), topic_name);
+    auto reader_res = comms->CreateInstantReaderForTopic(sample_ut.value(), topic_name);
     ASSERT_TRUE(reader_res.has_value());
     auto reader = std::move(reader_res.value());
 
@@ -707,7 +698,7 @@ TEST(InstantReader, ReadLastMessageForTopic) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     // Check the result from first publisher
-    auto read_res1 = reader.ReadLastMessage();
+    auto read_res1 = reader->ReadLastMessage();
     ASSERT_TRUE(read_res1.has_value());
     auto read_msg1 = read_res1.value();
     ASSERT_EQ(read_msg1.size(), kMsgSize);
@@ -739,7 +730,7 @@ TEST(InstantReader, ReadLastMessageForTopic) {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     // Check last message is now from pub2
-    auto read_res2 = reader.ReadLastMessage();
+    auto read_res2 = reader->ReadLastMessage();
     ASSERT_TRUE(read_res2.has_value());
     auto read_msg2 = read_res2.value();
     ASSERT_EQ(read_msg2.size(), kMsgSize);
@@ -771,16 +762,15 @@ TEST(HistoryReader, CreateForTopicSuccess) {
     ASSERT_TRUE(pub_result.has_value());
 
     // Create HistoryReader for topic
-    auto context = _MakeTestContext();
-    auto result = HistoryReader::CreateForTopic(context, sample_ut.value(), topic_name,
-                                                /* history_size = */ 10);
+    auto result = comms->CreateHistoryReaderForTopic(sample_ut.value(), topic_name,
+                                                     /* history_size = */ 10);
     ASSERT_TRUE(result.has_value());
 
     // Wait a short time to ensure discovery
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
     // Verify correct metadata
-    auto pub_md_out = result.value().GetMetadata();
+    auto pub_md_out = result.value()->GetMetadata();
     ASSERT_TRUE(pub_md_out.IsValid());
     EXPECT_EQ(pub_md_out.GetMessageSize(), 8U);
     EXPECT_EQ(pub_md_out.GetMessageCount(), 100U);
@@ -811,22 +801,21 @@ TEST(HistoryReader, CreateForTopicReadWhenNothingAvailable) {
     ASSERT_TRUE(pub_result.has_value());
 
     // Create HistoryReader for topic
-    auto context = _MakeTestContext();
-    auto hr_res = HistoryReader::CreateForTopic(context, sample_ut.value(), topic_name,
-                                                /* history_size = */ 10);
+    auto hr_res = comms->CreateHistoryReaderForTopic(sample_ut.value(), topic_name,
+                                                     /* history_size = */ 10);
     ASSERT_TRUE(hr_res.has_value());
     auto hr = std::move(hr_res.value());
-    EXPECT_TRUE(hr.IsValid());
+    EXPECT_NE(hr, nullptr);
 
     // Wait a short time to ensure discovery
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
-    auto available_res = hr.AvailableToRead();
+    auto available_res = hr->AvailableToRead();
     ASSERT_TRUE(available_res.has_value());
     EXPECT_EQ(available_res.value(), 0U);
 
     uint8_t read_buf[8];
-    auto read_res = hr.ReadLastMessages(read_buf, sizeof(read_buf));
+    auto read_res = hr->ReadLastMessages(read_buf, sizeof(read_buf));
     ASSERT_TRUE(read_res.has_value());
     EXPECT_EQ(read_res.value(), 0U);
 }
@@ -881,9 +870,8 @@ TEST(HistoryReader, WriteAndReadMessagesForTopic) {
     auto pub2 = std::move(pub_res2.value());
 
     // Create HistoryReader for topic (history_size = 5)
-    auto context = _MakeTestContext();
-    auto hr_res = HistoryReader::CreateForTopic(context, sample_ut.value(), topic_name,
-                                                /* history_size = */ 5);
+    auto hr_res = comms->CreateHistoryReaderForTopic(sample_ut.value(), topic_name,
+                                                     /* history_size = */ 5);
     ASSERT_TRUE(hr_res.has_value());
     auto hr = std::move(hr_res.value());
 
@@ -900,7 +888,7 @@ TEST(HistoryReader, WriteAndReadMessagesForTopic) {
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     for (; !data_available && (std::chrono::steady_clock::now() < deadline);
          std::this_thread::sleep_for(std::chrono::milliseconds(100))) {
-        auto available_result = hr.AvailableToRead();
+        auto available_result = hr->AvailableToRead();
         ASSERT_TRUE(available_result.has_value());
         data_available = (available_result.value() >= 1U);
     }
@@ -908,7 +896,7 @@ TEST(HistoryReader, WriteAndReadMessagesForTopic) {
 
     // Read the message from history, expect msg1
     uint8_t read_buf[kMsgSize];
-    auto read_result = hr.ReadLastMessages(read_buf, sizeof(read_buf));
+    auto read_result = hr->ReadLastMessages(read_buf, sizeof(read_buf));
     ASSERT_TRUE(read_result.has_value());
     EXPECT_EQ(read_result.value(), 1U);
     EXPECT_EQ(memcmp(read_buf, msg_buf1, kMsgSize), 0);
@@ -923,21 +911,21 @@ TEST(HistoryReader, WriteAndReadMessagesForTopic) {
     deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     for (; !data_available && (std::chrono::steady_clock::now() < deadline);
          std::this_thread::sleep_for(std::chrono::milliseconds(100))) {
-        auto available_result = hr.AvailableToRead();
+        auto available_result = hr->AvailableToRead();
         ASSERT_TRUE(available_result.has_value());
         data_available = (available_result.value() >= 2U);
     }
     ASSERT_TRUE(data_available);
 
     // Read the last message (request 1 message), expect msg2 (the newest)
-    read_result = hr.ReadLastMessages(read_buf, sizeof(read_buf));
+    read_result = hr->ReadLastMessages(read_buf, sizeof(read_buf));
     ASSERT_TRUE(read_result.has_value());
     EXPECT_EQ(read_result.value(), 1U);
     EXPECT_EQ(memcmp(read_buf, msg_buf2, kMsgSize), 0);
 
     // Read all messages (request 2 messages), expect msg1 followed by msg2
     uint8_t read_buf2[2 * kMsgSize];
-    read_result = hr.ReadLastMessages(read_buf2, sizeof(read_buf2));
+    read_result = hr->ReadLastMessages(read_buf2, sizeof(read_buf2));
     ASSERT_TRUE(read_result.has_value());
     EXPECT_EQ(read_result.value(), 2U);
     EXPECT_EQ(memcmp(read_buf2, msg_buf1, kMsgSize), 0);

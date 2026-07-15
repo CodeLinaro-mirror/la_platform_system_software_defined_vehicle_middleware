@@ -36,7 +36,7 @@ namespace sdv_comms {
 
 // Forward declarations for friends.
 namespace dt {
-class HistoryReader;
+class HistoryReaderImpl;
 class PublisherImpl;
 class SubscriberImpl;
 }  // namespace dt
@@ -204,7 +204,7 @@ private:
     friend class UnitRegistrationArgs;
     friend class dt::PublisherImpl;
     friend class dt::SubscriberImpl;
-    friend class dt::HistoryReader;
+    friend class dt::HistoryReaderImpl;
 
     PublisherUnitMetadata() = delete;
     explicit PublisherUnitMetadata(ASDV_PublisherUnitMetadata*);
