@@ -14,6 +14,8 @@
 
 #include "sdv_comms_impl.hpp"
 
+#include "dt/dt_history_reader_impl.hpp"
+#include "dt/dt_instant_reader_impl.hpp"
 #include "dt/dt_publisher_impl.hpp"
 #include "dt/dt_subscriber_impl.hpp"
 #include "sd_listener_impl.hpp"
@@ -83,6 +85,21 @@ SdvComms::CreateResult<dt::Subscriber> SdvCommsImpl::CreateSubscriberForTopic(
         const sd::UnitType& unit_type, const std::string& topic_name,
         dt::Subscriber::CreateOptions options) {
     return dt::SubscriberImpl::CreateForTopic(context_, unit_type, topic_name, options);
+}
+
+SdvComms::CreateResult<dt::HistoryReader> SdvCommsImpl::CreateHistoryReader(
+        const id::UnitIdentifier& unit_id, uint32_t history_size) {
+    return dt::HistoryReaderImpl::Create(context_, unit_id, history_size);
+}
+
+SdvComms::CreateResult<dt::HistoryReader> SdvCommsImpl::CreateHistoryReaderForTopic(
+        const sd::UnitType& unit_type, const std::string& topic_name, uint32_t history_size) {
+    return dt::HistoryReaderImpl::CreateForTopic(context_, unit_type, topic_name, history_size);
+}
+
+SdvComms::CreateResult<dt::InstantReader> SdvCommsImpl::CreateInstantReaderForTopic(
+        const sd::UnitType& unit_type, const std::string& topic_name) {
+    return dt::InstantReaderImpl::CreateForTopic(context_, unit_type, topic_name);
 }
 
 sdv::SdvResult<std::reference_wrapper<SdvComms>> GetSdvComms(const id::ServiceFqin& fqin) {

@@ -15,6 +15,7 @@
 
 #include <functional>
 #include <future>
+#include <memory>
 
 #include <sdv/context.hpp>
 #include <sdv/identity.hpp>
@@ -31,46 +32,7 @@ namespace sdv_comms::dt {
  */
 class HistoryReader {
 public:
-    // Moveable, not copyable.
-    HistoryReader(HistoryReader&&);
-    HistoryReader(const HistoryReader&) = delete;
-
-    // Destructor cleans up underlying record.
-    ~HistoryReader();
-
-    // Test whether an instance contains a valid reference.
-    // An instance will become invalid when moved-from.
-    bool IsValid() const;
-
-    using CreateResult = sdv::SdvResult<HistoryReader>;
-
-    /**
-     * Remote blocking.
-     * Subscribes to a publication specified in unit_id and creates a "history_size"
-     * aggregator for the publication.
-     * Creating more than one HistoryReader instances for the same ServiceUnitIdentity
-     * will create independent objects with separate buffers and a subscription related
-     * resources.
-     *
-     * Parameters:
-     *    [IN] context: Reference to the local SDV Comm Stack Context object
-     *    [IN] unit_id: Unit Identifier of the publication to subscribe
-     *    [IN] history_size: Depth of the history aggregator in messages
-     *
-     * Return value:
-     *    SdvResult containing either a valid HistoryReader or a non-OK SdvStatus.
-     */
-    static CreateResult Create(const ctx::Context& context, const id::UnitIdentifier& unit_id,
-                               const uint32_t history_size);
-
-    /**
-     * Remote blocking.
-     * Subscribes to all publications of specified unit_type and topic, wires them into a
-     * single DataTunnel publication and creates a "history_size"-size history aggregator
-     * for it.
-     */
-    static CreateResult CreateForTopic(const ctx::Context& context, const sd::UnitType& unit_type,
-                                       const std::string& topic, const uint32_t history_size);
+    virtual ~HistoryReader() = default;
 
     /**
      * Non blocking.
@@ -82,7 +44,7 @@ public:
      * Return value:
      *    A copy of the publisher's metadata, or a !IsValid() instance on error.
      */
-    sd::PublisherUnitMetadata GetMetadata() const;
+    virtual sd::PublisherUnitMetadata GetMetadata() const = 0;
 
     /**
      * Non blocking.
@@ -95,7 +57,7 @@ public:
      *    method succeeded, the amount of messages available in the
      *    history buffer.
      */
-    SdvResult<uint32_t> AvailableToRead() const;
+    virtual sdv::SdvResult<uint32_t> AvailableToRead() const = 0;
 
     /**
      * Non blocking.
@@ -113,14 +75,8 @@ public:
      *    succeeded, the number of messages that were read from the
      *    history_buffer and stored to the "messages" buffer.
      */
-    SdvResult<uint32_t> ReadLastMessages(uint8_t* _Nonnull messages,
-                                         const uint32_t buffer_size) const;
-
-private:
-    explicit HistoryReader(ASDV_HistoryHandle* _Nullable);
-    HistoryReader() = delete;
-
-    ASDV_HistoryHandle* _Nullable handle_ = nullptr;
+    virtual sdv::SdvResult<uint32_t> ReadLastMessages(uint8_t* _Nonnull messages,
+                                                      uint32_t buffer_size) const = 0;
 };
 
 }  // namespace sdv_comms::dt

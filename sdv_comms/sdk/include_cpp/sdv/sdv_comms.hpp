@@ -19,6 +19,8 @@
 #include <string>
 #include <vector>
 
+#include <sdv/dt_history_reader.hpp>
+#include <sdv/dt_instant_reader.hpp>
 #include <sdv/dt_publisher.hpp>
 #include <sdv/dt_subscriber.hpp>
 #include <sdv/identity.hpp>
@@ -203,6 +205,53 @@ public:
                                                           const std::string& topic_name) {
         return CreateSubscriberForTopic(unit_type, topic_name, dt::Subscriber::CreateOptions{});
     }
+
+    /**
+     * Remote blocking.
+     * Subscribes to a publication specified in unit_id and creates a "history_size"
+     * aggregator for the publication.
+     *
+     * Parameters:
+     *    [IN] unit_id: Unit Identifier of the publication to subscribe
+     *    [IN] history_size: Depth of the history aggregator in messages
+     *
+     * Return value:
+     *    SdvResult containing a unique_ptr to the HistoryReader.
+     */
+    virtual CreateResult<dt::HistoryReader> CreateHistoryReader(const id::UnitIdentifier& unit_id,
+                                                                uint32_t history_size) = 0;
+
+    /**
+     * Remote blocking.
+     * Subscribes to all publications of specified unit_type and topic, wires them into a
+     * single DataTunnel publication and creates a "history_size"-size history aggregator
+     * for it.
+     *
+     * Parameters:
+     *    [IN] unit_type: Unit Type of the publication
+     *    [IN] topic_name: Topic name of the publication
+     *    [IN] history_size: Depth of the history aggregator in messages
+     *
+     * Return value:
+     *    SdvResult containing a unique_ptr to the HistoryReader.
+     */
+    virtual CreateResult<dt::HistoryReader> CreateHistoryReaderForTopic(
+            const sd::UnitType& unit_type, const std::string& topic_name,
+            uint32_t history_size) = 0;
+
+    /**
+     * Non-blocking.
+     * Creates a new InstantReader for the given UnitType and topic name.
+     *
+     * Parameters:
+     *    [IN] unit_type: Unit Type of the publication.
+     *    [IN] topic_name: The topic name of the publication.
+     *
+     * Return value:
+     *    SdvResult containing a unique_ptr to the InstantReader.
+     */
+    virtual CreateResult<dt::InstantReader> CreateInstantReaderForTopic(
+            const sd::UnitType& unit_type, const std::string& topic_name) = 0;
 };
 
 /**
