@@ -14,13 +14,13 @@
 
 use sdv_comms_bindgen::{ASDV_CallbackVTable_PublicationCreate, ASDV_PublicationHandle};
 use sdv_comms_common::{callback::sdk::OnceCallbackWrapper, owned_opaque_ptr::OwnedOpaquePtr};
-use sdv_status_rs::{derive, SdvResult, SdvStatus, SdvStatusCode};
+use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode, derive};
 use std::ffi::c_void;
 
+use crate::ContextRef;
 use crate::id::UnitIdentifier;
 use crate::sd::PublisherUnitMetadata;
 use crate::sd::UnitRegistrationArgs;
-use crate::ContextRef;
 
 /// Data Tunnel Publisher
 #[repr(transparent)]
@@ -48,9 +48,9 @@ impl Publisher {
         type PublisherCreateCb = OnceCallbackWrapper<OwnedOpaquePtr<ASDV_PublicationHandle>>;
         let (cb, fut) = PublisherCreateCb::new_async();
         let vtable = ASDV_CallbackVTable_PublicationCreate {
-            func: Some(PublisherCreateCb::trampoline_func),
-            clear: Some(PublisherCreateCb::trampoline_clear),
-            cb_data: cb.into_void_ptr(),
+            cb: Some(PublisherCreateCb::trampoline_func),
+            cb_context_destroy: Some(PublisherCreateCb::trampoline_clear),
+            cb_context: cb.into_void_ptr(),
         };
 
         // SAFETY: `context` and `unit_reg_args` are valid pointers to corresponding types.

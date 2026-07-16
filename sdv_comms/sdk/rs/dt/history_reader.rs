@@ -57,9 +57,9 @@ impl HistoryReader {
 
         let (cb, fut) = SubscribeToHistoryCb::new_async();
         let vtable = ASDV_CallbackVTable_SubscribeToHistory {
-            func: Some(SubscribeToHistoryCb::trampoline_func),
-            clear: Some(SubscribeToHistoryCb::trampoline_clear),
-            cb_data: cb.into_void_ptr(),
+            cb: Some(SubscribeToHistoryCb::trampoline_func),
+            cb_context_destroy: Some(SubscribeToHistoryCb::trampoline_clear),
+            cb_context: cb.into_void_ptr(),
         };
 
         // SAFETY: TODO
@@ -131,9 +131,9 @@ impl HistoryReader {
 
         let (cb, fut) = SubscribeToHistoryCb::new_async();
         let vtable = ASDV_CallbackVTable_SubscribeToHistory {
-            func: Some(SubscribeToHistoryCb::trampoline_func),
-            clear: Some(SubscribeToHistoryCb::trampoline_clear),
-            cb_data: cb.into_void_ptr(),
+            cb: Some(SubscribeToHistoryCb::trampoline_func),
+            cb_context_destroy: Some(SubscribeToHistoryCb::trampoline_clear),
+            cb_context: cb.into_void_ptr(),
         };
 
         let topic_name_cstr = std::ffi::CString::new(topic_name).map_err(|e| {
