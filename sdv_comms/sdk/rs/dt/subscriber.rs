@@ -15,13 +15,13 @@
 use bytemuck::TransparentWrapper;
 use sdv_comms_bindgen::{ASDV_CallbackVTable_SubscribeToPublication, ASDV_SubscriptionHandle};
 use sdv_comms_common::{callback::sdk::OnceCallbackWrapper, owned_opaque_ptr::OwnedOpaquePtr};
-use sdv_status_rs::{derive, SdvResult, SdvStatus, SdvStatusCode};
+use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode, derive};
 use std::ffi::c_void;
 
+use crate::ContextRef;
 use crate::dt::SubscriberOptions;
 use crate::id::UnitIdentifier;
 use crate::sd::{PublisherUnitMetadata, UnitType};
-use crate::ContextRef;
 
 /// Data Tunnel Subscriber
 /// This class is intended for reading messages from a subscription using active
@@ -59,9 +59,9 @@ impl Subscriber {
 
         let (cb, fut) = SubscribeToPublisherCb::new_async();
         let vtable = ASDV_CallbackVTable_SubscribeToPublication {
-            func: Some(SubscribeToPublisherCb::trampoline_func),
-            clear: Some(SubscribeToPublisherCb::trampoline_clear),
-            cb_data: cb.into_void_ptr(),
+            cb: Some(SubscribeToPublisherCb::trampoline_func),
+            cb_context_destroy: Some(SubscribeToPublisherCb::trampoline_clear),
+            cb_context: cb.into_void_ptr(),
         };
 
         // SAFETY: `context` and `unit_identifier` are valid pointers to corresponding types.
@@ -109,9 +109,9 @@ impl Subscriber {
 
         let (cb, fut) = SubscribeToUnitTypeCb::new_async();
         let vtable = ASDV_CallbackVTable_SubscribeToPublication {
-            func: Some(SubscribeToUnitTypeCb::trampoline_func),
-            clear: Some(SubscribeToUnitTypeCb::trampoline_clear),
-            cb_data: cb.into_void_ptr(),
+            cb: Some(SubscribeToUnitTypeCb::trampoline_func),
+            cb_context_destroy: Some(SubscribeToUnitTypeCb::trampoline_clear),
+            cb_context: cb.into_void_ptr(),
         };
 
         // SAFETY: `context` and `unit_type` are valid pointers to corresponding types.
@@ -157,9 +157,9 @@ impl Subscriber {
 
         let (cb, fut) = SubscribeToTopicCb::new_async();
         let vtable = ASDV_CallbackVTable_SubscribeToPublication {
-            func: Some(SubscribeToTopicCb::trampoline_func),
-            clear: Some(SubscribeToTopicCb::trampoline_clear),
-            cb_data: cb.into_void_ptr(),
+            cb: Some(SubscribeToTopicCb::trampoline_func),
+            cb_context_destroy: Some(SubscribeToTopicCb::trampoline_clear),
+            cb_context: cb.into_void_ptr(),
         };
 
         let topic_name_cstr =

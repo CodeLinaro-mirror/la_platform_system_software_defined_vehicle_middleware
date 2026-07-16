@@ -14,6 +14,7 @@
 #pragma once
 
 #include <android-base/logging.h>
+#include <type_traits>
 
 #include <condition_variable>
 #include <functional>
@@ -126,9 +127,59 @@ struct nth_param_type<R (*)(A...), N> {
 template <auto AbiFunc, int ArgIndex>
 using VTableTypeForAbiFuncArg = nth_param_type<decltype(AbiFunc), ArgIndex>::type;
 
+namespace detail {
+template <typename T>
+auto DetectFunc(int) -> decltype(std::declval<T>().func, std::true_type{});
+template <typename T>
+auto DetectFunc(...) -> std::false_type;
+template <typename T>
+struct HasFunc : decltype(DetectFunc<T>(0)) {};
+template <typename T>
+auto DetectCb(int) -> decltype(std::declval<T>().cb, std::true_type{});
+template <typename T>
+auto DetectCb(...) -> std::false_type;
+template <typename T>
+struct HasCb : decltype(DetectCb<T>(0)) {};
+template <typename T, typename = void>
+struct VTableFuncType;
+template <typename T>  // Prioritize `HasCb` over `HasFunc`.
+struct VTableFuncType<T, std::enable_if_t<HasFunc<T>::value && !HasCb<T>::value>> {
+    using type = decltype(std::declval<T>().func);
+};
+template <typename T>
+struct VTableFuncType<T, std::enable_if_t<HasCb<T>::value>> {
+    using type = decltype(std::declval<T>().cb);
+};
+template <typename VTableType, typename TrampolineType, typename PromiseType>
+VTableType CreateOnceVTable(PromiseType* promise) {
+    if constexpr (HasFunc<VTableType>::value) {
+        return VTableType{.func = &TrampolineType::Func,
+                          .clear = &TrampolineType::Clear,
+                          .cb_data = promise};
+    } else {
+        return VTableType{.cb = &TrampolineType::Func,
+                          .cb_context_destroy = &TrampolineType::Clear,
+                          .cb_context = promise};
+    }
+}
+template <typename VTableType, typename Trampoline>
+VTableType CreateRepeatedVTable(typename Trampoline::CallbackType* cb_data) {
+    if constexpr (HasFunc<VTableType>::value) {
+        return VTableType{.func = &Trampoline::Func,
+                          .clear = &Trampoline::Clear,
+                          .cb_data = cb_data};
+    } else {
+        return VTableType{.cb = &Trampoline::Func,
+                          .cb_context_destroy = &Trampoline::Clear,
+                          .cb_context = cb_data};
+    }
+}
+} // namespace detail
+
 // Get type of value ABI will pass to func; always the second parameter to VTableType::func.
 template <typename VTableType>
-using ValueTypeForVTable = nth_param_type<decltype(VTableType::func), 1>::type;
+using ValueTypeForVTable =
+    nth_param_type<typename detail::VTableFuncType<VTableType>::type, 1>::type;
 
 // Helper template to synchronously execute a FFI/ABI function that returns a single
 // result via asynchronous callback.  Sets up vtable with promise-resolving callback
@@ -155,9 +206,7 @@ auto MakeSynchronousAbiCall(Args&&... args) {
     PromiseType* promise = new PromiseType();
     auto result_future = promise->get_future();
 
-    VTableType completion_vtable{.func = &TrampolineType::Func,
-                                 .clear = &TrampolineType::Clear,
-                                 .cb_data = promise};
+    VTableType completion_vtable = detail::CreateOnceVTable<VTableType, TrampolineType>(promise);
 
     if constexpr (std::is_void_v<decltype(AbiFunc(std::forward<Args>(args)...,
                                                   completion_vtable))>) {
@@ -187,7 +236,7 @@ auto MakeRepeatedVTable(CallbackType callback) {
     // an ABI function that guarantees that Trampoline::Clear is eventually called.
     auto cb_data = new Trampoline::CallbackType(std::move(callback));
 
-    return VTableType{.func = &Trampoline::Func, .clear = &Trampoline::Clear, .cb_data = cb_data};
+    return detail::CreateRepeatedVTable<VTableType, Trampoline>(cb_data);
 }
 
 // Meant to support testing of SDK APIs that create repeated callbacks, this
