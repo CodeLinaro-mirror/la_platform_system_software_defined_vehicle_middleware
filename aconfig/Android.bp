@@ -32,3 +32,13 @@ rust_aconfig_library {
     vendor_available: true,
     min_sdk_version: "35",
 }
+
+// Aconfig Codegen Library for testing
+rust_aconfig_library {
+    name: "libsdv_middleware_flags_test",
+    crate_name: "sdv_middleware_flags",
+    aconfig_declarations: "sdv_middleware_flags",
+    vendor_available: true,
+    min_sdk_version: "35",
+    mode: "test",
+}
