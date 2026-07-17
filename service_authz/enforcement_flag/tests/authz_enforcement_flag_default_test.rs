@@ -18,9 +18,9 @@ use sdv_authz_enforcement_flag::SystemPropertyAuthzEnforcementFlag;
 /// Verifies that Authz enforcement flag is enabled by default.
 ///
 #[test]
-fn authz_enforcement_flag_default_config_is_lenient() {
+fn authz_enforcement_flag_default_config_is_permissions_only() {
     assert_eq!(
         SystemPropertyAuthzEnforcementFlag::new().get_enforcement_strategy(),
-        AuthzStrategy::Lenient
+        AuthzStrategy::PermissionsOnly
     );
 }
