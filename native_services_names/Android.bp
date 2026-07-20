@@ -78,6 +78,8 @@ rust_bindgen {
         "--allowlist-var",
         "AID_SYSTEM_EXT_RESERVED_END",
         "--allowlist-var",
+        "AID_APP_START",
+        "--allowlist-var",
         "AID_PRODUCT_RESERVED_START",
         "--allowlist-var",
         "AID_PRODUCT_RESERVED_END",
