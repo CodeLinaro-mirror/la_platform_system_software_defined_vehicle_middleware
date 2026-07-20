@@ -20,7 +20,7 @@ use log::{debug, error, info, warn};
 use std::io::Write;
 use std::str::FromStr;
 use std::thread::JoinHandle;
-use tokio::time::{sleep, Duration};
+use tokio::time::{Duration, sleep};
 use tokio_util::sync::CancellationToken;
 use tracing::instrument;
 
@@ -162,8 +162,16 @@ async fn wait_for_server_to_start(context: ContextRef) -> SdvResult<UnitIdentifi
             .collect()
             .await;
 
-        if discovery_result.is_empty() {
-            info!("Attempt {i} to discover connectable RPC server failed.");
+        let is_same_vm = is_same_vm_discovery(&discovery_result, context);
+
+        let expected_len = if is_same_vm { 2 } else { 1 };
+
+        if discovery_result.len() < expected_len {
+            info!(
+                "Attempt {i} discovered fewer units than expected ({}/{}). Waiting...",
+                discovery_result.len(),
+                expected_len
+            );
             std::io::stdout().flush().unwrap();
             sleep(Duration::from_secs(1)).await;
             continue;
@@ -171,14 +179,30 @@ async fn wait_for_server_to_start(context: ContextRef) -> SdvResult<UnitIdentifi
 
         assert_eq!(
             discovery_result.len(),
-            1,
+            expected_len,
             "Unexpected service discovery result: {discovery_result:?}"
         );
 
-        let server_identifier = discovery_result[0].get_unit_identifier();
-        assert_eq!(server_identifier.get_unit_name(), TESTED_SERVER_SERVICE_UNIT);
+        let connectable_unit = discovery_result
+            .iter()
+            .find(|sud| sud.get_unit_identifier().get_unit_name() == TESTED_SERVER_SERVICE_UNIT)
+            .expect("Connectable server not found in discovery result");
 
-        info!("Non-connectable RPC server was not discovered due to permissions configuration as it was expected.");
+        let server_identifier = connectable_unit.get_unit_identifier();
+
+        if is_same_vm {
+            let vm_denied_unit = discovery_result.iter().find(|sud| {
+                sud.get_unit_identifier().get_unit_name() == VM_DENIED_SERVER_SERVICE_UNIT_NAME
+            });
+            assert!(
+                vm_denied_unit.is_some(),
+                "VM-denied server not found in local discovery result"
+            );
+        } else {
+            info!(
+                "Non-connectable RPC server was not discovered due to permissions configuration as it was expected."
+            );
+        }
 
         info!(
             "Connectable RPC server identifiers: SID {}, UnitName {}",
@@ -239,7 +263,9 @@ async fn test_request_to_non_connectable_server(
 
     match non_connectable_client.unary_call("echo", b"hello_world").await {
         Ok(res) => {
-            let err_str = format!("Received response from non-connectable RPC server meaning that permissions are not enforced: {res:?}");
+            let err_str = format!(
+                "Received response from non-connectable RPC server meaning that permissions are not enforced: {res:?}"
+            );
             error!("{err_str}");
             Err(SdvStatus::with_message(SdvStatusCode::Internal, err_str))
         }
@@ -247,11 +273,15 @@ async fn test_request_to_non_connectable_server(
             if err.status_code() != SdvStatusCode::PermissionDenied
                 || !err.to_string().contains("ACL check didn't allow this operation")
             {
-                let err_str = format!("Unexpected error occurred while performing RPC request to non-connectable RPC server: {err}");
+                let err_str = format!(
+                    "Unexpected error occurred while performing RPC request to non-connectable RPC server: {err}"
+                );
                 error!("{err_str}");
                 Err(SdvStatus::with_message(SdvStatusCode::Internal, err_str))
             } else {
-                info!("Non-connectable RPC server denied connection due to permissions configuration as it was expected.");
+                info!(
+                    "Non-connectable RPC server denied connection due to permissions configuration as it was expected."
+                );
                 Ok(())
             }
         }
@@ -273,14 +303,22 @@ async fn check_vm_denied_server_not_discoverable(context: ContextRef) -> SdvResu
     let discovery_result: Vec<ServiceUnitDefinition> =
         ServiceDiscoveryManager::new(context).list_units_by_name(&name_args).collect().await;
 
-    if !discovery_result.is_empty() {
+    let is_same_vm = is_same_vm_discovery(&discovery_result, context);
+
+    if !discovery_result.is_empty() && !is_same_vm {
         let err_str =
             format!("VM denied RPC server was unexpectedly discovered: {:?}", discovery_result);
         error!("{err_str}");
         return Err(SdvStatus::with_message(SdvStatusCode::Internal, err_str));
     }
 
-    info!("VM-denied RPC server was not discovered due to VM permissions configuration as it was expected.");
+    if is_same_vm {
+        info!("VM-denied RPC server was discovered locally, which is expected on single VM.");
+    } else {
+        info!(
+            "VM-denied RPC server was not discovered due to VM permissions configuration as it was expected."
+        );
+    }
     Ok(())
 }
 
@@ -321,8 +359,16 @@ async fn wait_for_publisher_to_start(
             .collect()
             .await;
 
-        if discovery_result.is_empty() {
-            info!("Attempt {i} to discover connectable DT publisher failed.");
+        let is_same_vm = is_same_vm_discovery(&discovery_result, context);
+
+        let expected_len = if is_same_vm { 2 } else { 1 };
+
+        if discovery_result.len() < expected_len {
+            info!(
+                "Attempt {i} discovered fewer publisher units than expected ({}/{}). Waiting...",
+                discovery_result.len(),
+                expected_len
+            );
             std::io::stdout().flush().unwrap();
             sleep(Duration::from_secs(1)).await;
             continue;
@@ -330,21 +376,37 @@ async fn wait_for_publisher_to_start(
 
         assert_eq!(
             discovery_result.len(),
-            1,
+            expected_len,
             "Unexpected service discovery result: {discovery_result:?}"
         );
 
-        let publisher_identifier = discovery_result[0].get_unit_identifier();
-        assert_eq!(publisher_identifier.get_unit_name(), TESTED_PUBLISHER_SERVICE_UNIT);
+        let connectable_unit = discovery_result
+            .iter()
+            .find(|sud| sud.get_unit_identifier().get_unit_name() == TESTED_PUBLISHER_SERVICE_UNIT)
+            .expect("Connectable publisher not found in discovery result");
 
-        info!("Non-connectable DT publisher was not discovered due to permissions configuration as it was expected.");
+        let publisher_identifier = connectable_unit.get_unit_identifier();
+
+        if is_same_vm {
+            let vm_denied_unit = discovery_result.iter().find(|sud| {
+                sud.get_unit_identifier().get_unit_name() == "ping-dt-publisher-vm-denied"
+            });
+            assert!(
+                vm_denied_unit.is_some(),
+                "VM-denied publisher not found in local discovery result"
+            );
+        } else {
+            info!(
+                "Non-connectable DT publisher was not discovered due to permissions configuration as it was expected."
+            );
+        }
 
         info!(
             "Connectable DT publisher identifiers: SID {}, UnitName {}",
             publisher_identifier.get_sid(),
             publisher_identifier.get_unit_name()
         );
-        return Ok((discovery_result[0].get_service_bundle_identity(), publisher_identifier));
+        return Ok((connectable_unit.get_service_bundle_identity(), publisher_identifier));
     }
 
     let err_str = "Failed to wait for server to start";
@@ -419,14 +481,22 @@ async fn check_vm_denied_publisher_not_discoverable(context: ContextRef) -> SdvR
     let discovery_result: Vec<ServiceUnitDefinition> =
         ServiceDiscoveryManager::new(context).list_units_by_name(&name_args).collect().await;
 
-    if !discovery_result.is_empty() {
+    let is_same_vm = is_same_vm_discovery(&discovery_result, context);
+
+    if !discovery_result.is_empty() && !is_same_vm {
         let err_str =
             format!("VM denied DT publisher was unexpectedly discovered: {:?}", discovery_result);
         error!("{err_str}");
         return Err(SdvStatus::with_message(SdvStatusCode::Internal, err_str));
     }
 
-    info!("VM-denied DT publisher was not discovered due to VM permissions configuration as it was expected.");
+    if is_same_vm {
+        info!("VM-denied DT publisher was discovered locally, which is expected on single VM.");
+    } else {
+        info!(
+            "VM-denied DT publisher was not discovered due to VM permissions configuration as it was expected."
+        );
+    }
     Ok(())
 }
 
@@ -474,13 +544,26 @@ async fn test_subscribe_to_non_connectable_publisher(
             // Error message is not propagated through C ABI layer, thus only
             // the status code can be verified.
             if err.status_code() != SdvStatusCode::PermissionDenied {
-                let err_str = format!("Unexpected error occurred while subscribing to non-connectable DT publisher: {err}");
+                let err_str = format!(
+                    "Unexpected error occurred while subscribing to non-connectable DT publisher: {err}"
+                );
                 error!("{err_str}");
                 Err(SdvStatus::with_message(SdvStatusCode::Internal, err_str))
             } else {
-                info!("Non-connectable DT publisher denied connection due to permissions configuration as it was expected.");
+                info!(
+                    "Non-connectable DT publisher denied connection due to permissions configuration as it was expected."
+                );
                 Ok(())
             }
         }
+    }
+}
+
+fn is_same_vm_discovery(discovery_result: &[ServiceUnitDefinition], context: ContextRef) -> bool {
+    if !discovery_result.is_empty() {
+        let identity = discovery_result[0].get_service_bundle_identity();
+        identity.get_fqin().get_sdv_vm_name() == context.get_self_fqin().get_sdv_vm_name()
+    } else {
+        false
     }
 }
