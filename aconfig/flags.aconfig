@@ -23,3 +23,10 @@ flag {
     description: "This flags controls whether permissions are affecting Authz checks"
     bug: "460338994"
 }
+
+flag {
+    name: "spiffe_id"
+    namespace: "aaos_sdv"
+    description: "Use SPIFFE IDs (instead of Service FQINs) to achieve a unified program identity model."
+    bug: "535922839"
+}
