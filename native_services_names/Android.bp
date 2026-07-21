@@ -37,6 +37,7 @@ rust_library {
     system_ext_specific: true,
     vendor_available: true,
     min_sdk_version: "35",
+    rustlibs: ["libsdv_middleware_flags"],
 }
 
 rust_library {
@@ -45,6 +46,7 @@ rust_library {
     features: ["test-util"],
     defaults: ["native_services_names@rust_defaults"],
     visibility: ["//system/software_defined_vehicle:__subpackages__"],
+    rustlibs: ["libsdv_middleware_flags_test"],
 }
 
 rust_test {
@@ -57,6 +59,7 @@ rust_test {
     test_options: {
         unit_test: true,
     },
+    rustlibs: ["libsdv_middleware_flags_test"],
 }
 
 rust_bindgen {
