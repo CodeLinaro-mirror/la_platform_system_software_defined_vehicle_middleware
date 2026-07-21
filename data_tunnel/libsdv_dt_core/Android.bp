@@ -20,7 +20,6 @@ cc_library {
     name: "libsdv_dt_core",
     product_available: true,
     vendor_available: true,
-    system_ext_specific: true,
     srcs: ["src/libsdv_dt_core.cpp"],
     export_include_dirs: ["include"],
     shared_libs: [
