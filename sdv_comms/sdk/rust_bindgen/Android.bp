@@ -30,7 +30,6 @@ rust_library {
     defaults: ["sdv@rust_defaults"],
     lints: "none",
     clippy_lints: "none",
-    system_ext_specific: true,
     product_available: true,
     vendor_available: true,
     apex_available: [

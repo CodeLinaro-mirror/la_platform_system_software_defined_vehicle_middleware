@@ -26,7 +26,6 @@ package {
 rust_defaults {
     name: "sdv_comms_internal@rust_defaults",
     defaults: ["sdv@rust_defaults"],
-    system_ext_specific: true,
     visibility: [
         "//system/software_defined_vehicle/middleware/sdv_comms:__subpackages__",
     ],
@@ -66,7 +65,6 @@ rust_defaults {
 // Defaults to be used for Comms SDK Rust API.
 rust_defaults {
     name: "sdv_comms_sdk@rust_defaults",
-    system_ext_specific: true,
     product_available: true,
     vendor_available: true,
     apex_available: [

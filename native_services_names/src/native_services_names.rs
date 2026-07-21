@@ -104,6 +104,14 @@ impl NativeServicesNames {
             }
             let fqin = parse_local_fqin_from_string(parts[1])?;
 
+            if sdv_middleware_flags::spiffe_id() {
+                if fqin.sdvPackageName.starts_with("com.android.sdv.sys.")
+                    || fqin.sdvPackageName.starts_with("sui.")
+                {
+                    bail!("Reserved package namespace used in FQIN: {}", parts[1]);
+                }
+            }
+
             if !uid_to_local_fqins.entry(uid).or_default().insert(fqin) {
                 bail!(
                     "Duplicate FQIN entry {} for UID {uid} in the native services config",
@@ -208,6 +216,34 @@ mod tests {
     }
 
     #[test]
+    fn new_from_configs_fails_for_reserved_namespaces_when_spiffe_id_enabled() {
+        sdv_middleware_flags::set_spiffe_id(true);
+        let uid = sdv_aid::AID_SYSTEM_EXT_RESERVED_START;
+
+        let config1 = format!("{uid},com.android.sdv.sys.telemetry.ServiceBundle/default");
+        let result1 = NativeServicesNames::new_from_configs(&config1, "", "");
+        assert!(result1.is_err());
+
+        let config2 = format!("{uid},sui.telemetry.ServiceBundle/default");
+        let result2 = NativeServicesNames::new_from_configs(&config2, "", "");
+        assert!(result2.is_err());
+    }
+
+    #[test]
+    fn new_from_configs_succeeds_for_reserved_namespaces_when_spiffe_id_disabled() {
+        sdv_middleware_flags::set_spiffe_id(false);
+        let uid = sdv_aid::AID_SYSTEM_EXT_RESERVED_START;
+
+        let config1 = format!("{uid},com.android.sdv.sys.telemetry.ServiceBundle/default");
+        let result1 = NativeServicesNames::new_from_configs(&config1, "", "");
+        assert!(result1.is_ok());
+
+        let config2 = format!("{uid},sui.telemetry.ServiceBundle/default");
+        let result2 = NativeServicesNames::new_from_configs(&config2, "", "");
+        assert!(result2.is_ok());
+    }
+
+    #[test]
     fn is_allowed_works_from_all_configs() -> anyhow::Result<()> {
         let uid1 = sdv_aid::AID_SYSTEM_EXT_RESERVED_START;
         let uid2 = sdv_aid::AID_PRODUCT_RESERVED_START;
@@ -226,12 +262,18 @@ mod tests {
             &vendor_config,
         )?;
 
-        assert!(native_services_names
-            .is_local_fqin_allowed_for_service_uid(uid1, &parse_local_fqin_from_string(fqin1)?));
-        assert!(native_services_names
-            .is_local_fqin_allowed_for_service_uid(uid2, &parse_local_fqin_from_string(fqin2)?));
-        assert!(native_services_names
-            .is_local_fqin_allowed_for_service_uid(uid3, &parse_local_fqin_from_string(fqin3)?));
+        assert!(
+            native_services_names
+                .is_local_fqin_allowed_for_service_uid(uid1, &parse_local_fqin_from_string(fqin1)?)
+        );
+        assert!(
+            native_services_names
+                .is_local_fqin_allowed_for_service_uid(uid2, &parse_local_fqin_from_string(fqin2)?)
+        );
+        assert!(
+            native_services_names
+                .is_local_fqin_allowed_for_service_uid(uid3, &parse_local_fqin_from_string(fqin3)?)
+        );
         Ok(())
     }
 
@@ -244,10 +286,14 @@ mod tests {
 
         let native_services_names = NativeServicesNames::new_from_configs(&config, "", "")?;
 
-        assert!(native_services_names
-            .is_local_fqin_allowed_for_service_uid(uid, &parse_local_fqin_from_string(fqin1)?));
-        assert!(native_services_names
-            .is_local_fqin_allowed_for_service_uid(uid, &parse_local_fqin_from_string(fqin2)?));
+        assert!(
+            native_services_names
+                .is_local_fqin_allowed_for_service_uid(uid, &parse_local_fqin_from_string(fqin1)?)
+        );
+        assert!(
+            native_services_names
+                .is_local_fqin_allowed_for_service_uid(uid, &parse_local_fqin_from_string(fqin2)?)
+        );
         Ok(())
     }
 
@@ -260,8 +306,10 @@ mod tests {
 
         let native_services_names = NativeServicesNames::new_from_configs(&config, "", "")?;
 
-        assert!(!native_services_names
-            .is_local_fqin_allowed_for_service_uid(uid, &parse_local_fqin_from_string(fqin2)?));
+        assert!(
+            !native_services_names
+                .is_local_fqin_allowed_for_service_uid(uid, &parse_local_fqin_from_string(fqin2)?)
+        );
         Ok(())
     }
 
@@ -272,8 +320,10 @@ mod tests {
 
         let native_services_names = NativeServicesNames::new_from_configs("", "", "")?;
 
-        assert!(!native_services_names
-            .is_local_fqin_allowed_for_service_uid(uid, &parse_local_fqin_from_string(fqin)?));
+        assert!(
+            !native_services_names
+                .is_local_fqin_allowed_for_service_uid(uid, &parse_local_fqin_from_string(fqin)?)
+        );
         Ok(())
     }
 

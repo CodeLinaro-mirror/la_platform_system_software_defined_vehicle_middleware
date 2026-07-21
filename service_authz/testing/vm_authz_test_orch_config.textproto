@@ -13,7 +13,7 @@
 # limitations under the License.
 
 service_bundle_config {
-    package_name: "com.android.sdv.test.authz.foo"
+    package_name: "com.android.sdv.test.permissions.foo"
     service_bundle_name: "AuthzTestedService"
     instance: "instance"
     group_mapping {
@@ -29,7 +29,7 @@ service_bundle_config {
 }
 
 service_bundle_config {
-    package_name: "com.android.sdv.test.authz.bar"
+    package_name: "com.android.sdv.test.permissions.bar"
     service_bundle_name: "AuthzTestDriver"
     instance: "instance"
     group_mapping {
