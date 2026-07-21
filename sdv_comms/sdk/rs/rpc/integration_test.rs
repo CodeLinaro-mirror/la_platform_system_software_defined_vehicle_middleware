@@ -49,7 +49,7 @@ const UNIT_NAME: &str = "serviceunitname";
 // FQIN in its DB.
 fn get_randomized_fqin(service: &str) -> ServiceFqin {
     let mut rng = rand::rng();
-    let random_instance: String = (0..40).map(|_| rng.gen_range(b'a'..=b'z') as char).collect();
+    let random_instance: String = (0..40).map(|_| rng.random_range(b'a'..=b'z') as char).collect();
 
     let fqin_str = format!("vm-cdc:{service}/{random_instance}");
     ServiceFqin::from_str(&fqin_str).expect("Valid ServiceFqin is expected")

@@ -51,7 +51,8 @@ mod test {
         const OBSERVER_TIMEOUT_DURATION: Duration = Duration::from_millis(500);
 
         let mut rng = rand::rng();
-        let random_instance: String = (0..40).map(|_| rng.gen_range(b'a'..=b'z') as char).collect();
+        let random_instance: String =
+            (0..40).map(|_| rng.random_range(b'a'..=b'z') as char).collect();
         let randomized_fqin =
             format!("vm:sdv.vsidl.test.stable.multipub.MultipubTest/{random_instance}");
         let context = ContextRef::create(ServiceFqin::from_str(&randomized_fqin).unwrap());
