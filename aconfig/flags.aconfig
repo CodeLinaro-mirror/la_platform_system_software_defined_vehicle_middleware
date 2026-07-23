@@ -26,7 +26,7 @@ flag {
 
 flag {
     name: "spiffe_id"
-    namespace: "aaos_sdv"
+    namespace: "car_sdv"
     description: "Use SPIFFE IDs (instead of Service FQINs) to achieve a unified program identity model."
     bug: "535922839"
 }
