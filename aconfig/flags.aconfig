@@ -30,3 +30,10 @@ flag {
     description: "Use SPIFFE IDs (instead of Service FQINs) to achieve a unified program identity model."
     bug: "535922839"
 }
+
+flag {
+    name: "spiffe"
+    namespace: "car_sdv"
+    description: "Use SPIFFE IDs (instead of Service FQINs) to achieve a unified program identity model."
+    bug: "539437530"
+}
