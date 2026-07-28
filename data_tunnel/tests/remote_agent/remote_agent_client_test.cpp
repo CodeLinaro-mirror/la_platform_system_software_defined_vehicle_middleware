@@ -76,7 +76,7 @@ public:
     ~RemoteAgentClientTest() { client_.reset(); }
 
     void CreateTestTopic(bool is_remote, size_t message_size = kTestMessageSize) {
-        Topic::Metadata metadata(kTestTopicName, message_size, kTestMessageCount);
+        Topic::Metadata metadata(kTestTopicName, message_size, kTestMessageCount, kTestTopicName);
         auto mq = std::make_unique<AidlMQ>(message_size * kTestMessageCount);
         topic_ = topic_manager_.RegisterTopic(metadata, /* client_id = */ 0, is_remote,
                                               std::move(mq));

@@ -80,24 +80,26 @@ void RemoteAgentServerSession::DumpStats(std::ostream& out_stream) const {
 
 bool RemoteAgentServerSession::HandleLastMessageRequest(const Payload_LastMessageRequest& request,
                                                         RawBuffer& send_buffer) {
-    auto& topic_name = request.topic_name;
+    const auto& publication_name = request.topic_name;
     ALOGD("RemoteAgentServerSession(%s): Last message request for %s", peer_vm_name_.c_str(),
-          topic_name.c_str());
+          publication_name.c_str());
 
     Payload_LastMessageResult response;
-    response.topic_name = topic_name;
+    response.topic_name = publication_name;
     response.result = Payload_LastMessageResult::Result_Failure;
 
     // Try to fetch the last message and populate the payload
-    auto topic = topic_manager_.FindTopic(topic_name, /* local_only= */ true);
+    auto topic = topic_manager_.FindTopic(publication_name, /* local_only= */ true);
     if (!topic) {
         ALOGW("RemoteAgentServerSession(%s): Unable to find topic %s to get last message.",
-              peer_vm_name_.c_str(), topic_name.c_str());
+              peer_vm_name_.c_str(), publication_name.c_str());
     } else {
         auto message = topic->GetLastMessage();
         if (!message) {
-            ALOGW("RemoteAgentServerSession(%s): Unable to get last message from %s.",
-                  peer_vm_name_.c_str(), topic_name.c_str());
+            ALOGW("RemoteAgentServerSession(%s): Unable to get last message from publication %s "
+                  "(topic %s).",
+                  peer_vm_name_.c_str(), publication_name.c_str(),
+                  topic->GetMetadata().topic_name.c_str());
         } else {
             response.result = Payload_LastMessageResult::Result_Ok;
             response.buffer = RawBuffer(*message);
@@ -112,7 +114,7 @@ bool RemoteAgentServerSession::HandleLastMessageRequest(const Payload_LastMessag
 
     if (!SendPayload(*connection_, response, send_buffer)) {
         ALOGE("RemoteAgentServerSession(%s): Unable to send last message result for %s",
-              peer_vm_name_.c_str(), topic_name.c_str());
+              peer_vm_name_.c_str(), publication_name.c_str());
         return false;
     }
     return true;

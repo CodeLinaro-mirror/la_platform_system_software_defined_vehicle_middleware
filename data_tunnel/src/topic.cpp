@@ -150,7 +150,8 @@ bool Topic::NotifyWritten(size_t /*written*/) {
 std::optional<std::vector<uint8_t>> Topic::GetLastMessage() {
     auto reader = CreateReader();
     if (!reader) {
-        ALOGE("Unable to create reader for GetLastMessage() for topic %s!", metadata_.name.c_str());
+        ALOGE("Unable to create reader for GetLastMessage() for publication %s (topic %s)!",
+              metadata_.publication_name.c_str(), metadata_.topic_name.c_str());
         return std::nullopt;
     }
 
@@ -214,7 +215,8 @@ size_t Topic::GetSubscriberCallbackCount() const {
 std::optional<Topic::Reader> Topic::CreateReader() {
     auto mq = CloneMQHandle();
     if (!mq) {
-        ALOGE("CreateReader (%s): Unable to clone FMQ handle", metadata_.name.c_str());
+        ALOGE("CreateReader (publication %s (topic %s)): Unable to clone FMQ handle",
+              metadata_.publication_name.c_str(), metadata_.topic_name.c_str());
         return std::nullopt;
     }
 
@@ -226,9 +228,10 @@ std::optional<Topic::Reader> Topic::CreateReader() {
 
         // Verify data alignment.
         if (available % metadata_.message_size != 0) {
-            ALOGE("CreateReader (%s): availableToRead value [%zu] misaligned with message size "
-                  "[%zu].",
-                  metadata_.name.c_str(), available, metadata_.message_size);
+            ALOGE("CreateReader (publication %s (topic %s)): availableToRead value [%zu] "
+                  "misaligned with message size [%zu].",
+                  metadata_.publication_name.c_str(), metadata_.topic_name.c_str(), available,
+                  metadata_.message_size);
             return std::nullopt;
         }
 
@@ -248,7 +251,8 @@ std::optional<Topic::Reader> Topic::CreateReader() {
         return Topic::Reader(std::move(mq));
     }
 
-    ALOGE("CreateReader (%s): failed to set read pointer to last message!", metadata_.name.c_str());
+    ALOGE("CreateReader (publication %s (topic %s)): failed to set read pointer to last message!",
+          metadata_.publication_name.c_str(), metadata_.topic_name.c_str());
 
     return std::nullopt;
 }

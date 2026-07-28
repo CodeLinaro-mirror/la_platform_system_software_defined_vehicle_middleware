@@ -50,9 +50,9 @@ public:
 
     using LastMessageResult = ::sdv::SdvResult<std::vector<uint8_t>>;
     using LastMessageResultFuture = std::shared_future<LastMessageResult>;
-    LastMessageResultFuture FetchLastMessage(const std::string& topic_name);
+    LastMessageResultFuture FetchLastMessage(const std::string& publication_name);
 
-    ::sdv::SdvStatus RequestSubscribe(const std::string& topic_name);
+    ::sdv::SdvStatus RequestSubscribe(const std::string& publication_name);
 
     // Public for testing.
     struct Subscription {
@@ -66,7 +66,8 @@ public:
     void DumpStats(std::ostream& out_stream) const;
 
 private:
-    ::sdv::SdvStatus SendSubscribeRequest(const std::string& topic_name, int32_t publication_id);
+    ::sdv::SdvStatus SendSubscribeRequest(const std::string& publication_name,
+                                          int32_t publication_id);
 
     // Moves the connection from CONNECT_WAIT to ACTIVE, executing any pending operations that were
     // waiting for this transition. Returns true if the connection was successfully activated.

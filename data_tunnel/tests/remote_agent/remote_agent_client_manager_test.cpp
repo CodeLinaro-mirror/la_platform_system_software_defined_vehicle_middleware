@@ -180,7 +180,8 @@ protected:
     }
 
     void CreateRemoteTestTopic() {
-        Topic::Metadata metadata(kTestTopicName, /*message_size=*/8, /*message_count=*/8);
+        Topic::Metadata metadata(kTestTopicName, /*message_size=*/8, /*message_count=*/8,
+                                 kTestTopicName);
         auto mq = std::make_unique<AidlMQ>(8 * 8);
         ASSERT_TRUE(
                 topic_manager_.RegisterTopic(metadata, /* client_id = */ 0, true, std::move(mq)));
