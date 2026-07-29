@@ -83,6 +83,7 @@ rust_library {
     visibility: [
         "//hardware/sdv/interfaces/middleware:__subpackages__",
         "//system/software_defined_vehicle:__subpackages__",
+        "//test/sts:__subpackages__",
         "//vendor:__subpackages__",
     ],
 }

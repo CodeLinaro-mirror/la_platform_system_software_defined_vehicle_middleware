@@ -157,6 +157,9 @@ rust_library {
         "android.hardware.common.fmq-V1-ndk",
     ],
     vendor_available: true,
+    visibility: [
+        "//test/sts:__subpackages__",
+    ],
 }
 
 rust_library {
