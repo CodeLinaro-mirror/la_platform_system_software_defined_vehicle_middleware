@@ -85,6 +85,8 @@ rust_bindgen {
         "AID_OEM_RESERVED_START",
         "--allowlist-var",
         "AID_OEM_RESERVED_END",
+        "--allowlist-var",
+        "AID_USER_OFFSET",
     ],
     visibility: ["//system/software_defined_vehicle:__subpackages__"],
     system_ext_specific: true,
