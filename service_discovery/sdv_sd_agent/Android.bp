@@ -28,7 +28,7 @@ rust_defaults {
         "google.sdv.authz-V2-rust",
         "google.sdv.ca-V1-rust",
         "google.sdv.identity-V2-rust",
-        "google.sdv.identity.internal-V1-rust",
+        "google.sdv.identity.internal-rust",
         "google.sdv.init_open_dice-rust",
         "google.sdv.mesh-status-V1-rust",
         "google.sdv.mesh.provisioning-V1-rust",
