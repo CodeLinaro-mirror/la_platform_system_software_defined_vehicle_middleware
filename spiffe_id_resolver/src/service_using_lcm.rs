@@ -15,6 +15,8 @@
 use crate::common::{illegal_argument, is_system_aid, process_system_aid};
 use binder::Interface;
 use google_sdv_identity_internal::aidl::google::sdv::identity::internal::ISpiffeIdResolver::ISpiffeIdResolver;
+use std::ffi::CStr;
+use std::io::{Read, Write};
 
 fn unsupported_operation(message: &std::ffi::CStr) -> binder::Result<Vec<String>> {
     Err(binder::Status::new_exception(binder::ExceptionCode::UNSUPPORTED_OPERATION, Some(message)))
@@ -48,4 +50,14 @@ impl ISpiffeIdResolver for SpiffeIdResolverService {
     }
 }
 
-impl Interface for SpiffeIdResolverService {}
+impl Interface for SpiffeIdResolverService {
+    fn shell_command(
+        &self,
+        _in: &mut dyn Read,
+        out: &mut dyn Write,
+        err: &mut dyn Write,
+        args: &[&CStr],
+    ) -> Result<(), binder::StatusCode> {
+        crate::common::handle_shell_command(self, _in, out, err, args)
+    }
+}

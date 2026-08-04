@@ -21,13 +21,15 @@ rust_defaults {
     name: "sdv_spiffe_id_resolver@rust_defaults",
     srcs: ["src/main.rs"],
     rustlibs: [
+        "google.sdv.identity.internal-rust",
+        "libanyhow",
         "libbinder_rs",
+        "libclap",
         "liblog_rust",
         "liblogger",
-        "google.sdv.identity.internal-rust",
         "libnix",
         "libsdv_aid",
-        "libanyhow",
+        "libserde_json",
     ],
 }
 
@@ -64,6 +66,21 @@ rust_test {
     ],
     rustlibs: [
         "libsdv_middleware_flags_test",
+    ],
+    test_suites: [
+        "automotive-sdv-tests",
+        "general-tests",
+    ],
+}
+
+rust_test {
+    name: "sdv_spiffe_id_resolver_integration_test",
+    require_root: true,
+    srcs: ["tests/integration_test.rs"],
+    rustlibs: [
+        "libsdv_aid",
+        "libsdv_middleware_flags",
+        "libserde_json",
     ],
     test_suites: [
         "automotive-sdv-tests",
