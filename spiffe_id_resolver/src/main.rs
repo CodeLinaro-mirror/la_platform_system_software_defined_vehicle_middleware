@@ -14,14 +14,23 @@
 
 //! SPIFFE ID Resolver Service
 
-mod service;
+mod common;
+
+#[cfg(not(feature = "pm"))]
+mod service_using_lcm;
+#[cfg(not(feature = "pm"))]
+use service_using_lcm::SpiffeIdResolverService;
+
+#[cfg(feature = "pm")]
+mod service_using_pm;
+#[cfg(feature = "pm")]
+use service_using_pm::SpiffeIdResolverService;
 
 use binder::BinderFeatures;
 use google_sdv_identity_internal::aidl::google::sdv::identity::internal::ISpiffeIdResolver::{
     BnSpiffeIdResolver, BpSpiffeIdResolver, ISpiffeIdResolver,
 };
 use log::info;
-use service::SpiffeIdResolverService;
 
 fn main() {
     logger::init(

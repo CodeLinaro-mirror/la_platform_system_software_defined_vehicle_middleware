@@ -25,6 +25,7 @@ rust_defaults {
         "liblog_rust",
         "liblogger",
         "google.sdv.identity.internal-rust",
+        "libnix",
         "libsdv_aid",
         "libanyhow",
     ],
