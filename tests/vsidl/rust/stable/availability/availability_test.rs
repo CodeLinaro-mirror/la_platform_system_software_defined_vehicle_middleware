@@ -22,20 +22,20 @@ mod test {
     use std::thread;
     use std::time::Duration;
     // sdv
-    use sdv::comms::id::ServiceFqin;
     use sdv::comms::ContextRef;
+    use sdv::comms::id::ServiceFqin;
     use sdv::mw::{Availability, SdvComms, SubscribeOptions};
     use sdv::status::SdvStatusCode;
     // test catalog
     use sdv_mw_rs_sdv_vsidl_test_stable_multipub_cabin_sensor::{
-        publisher as cabin_publisher, CabinSensor,
+        CabinSensor, publisher as cabin_publisher,
     };
     use sdv_mw_rs_sdv_vsidl_test_stable_multipub_hvac_control::{
-        subscriber as hvac_subscriber, HvacControl,
+        HvacControl, subscriber as hvac_subscriber,
     };
-    use sdv_mw_rs_sdv_vsidl_test_stable_pubsub_publishing_bundle::{publisher, PublishingBundle};
+    use sdv_mw_rs_sdv_vsidl_test_stable_pubsub_publishing_bundle::{PublishingBundle, publisher};
     use sdv_mw_rs_sdv_vsidl_test_stable_pubsub_subscribing_bundle::{
-        subscriber, SubscribingBundle,
+        SubscribingBundle, subscriber,
     };
     use vsidl_test_stable_multipub_protos::cabin::CabinTemperature;
     use vsidl_test_stable_pubsub_protos::tire::TirePressure;
@@ -160,10 +160,12 @@ mod test {
             .expect("pressure_pub pulishing failed.");
 
         // THEN the observer's stream must still return None
-        assert!(tokio::time::timeout(EVENT_STREAM_TIMEOUT, observer.next())
-            .await
-            .expect("We must get None from the stream instead of time out.")
-            .is_none());
+        assert!(
+            tokio::time::timeout(EVENT_STREAM_TIMEOUT, observer.next())
+                .await
+                .expect("We must get None from the stream instead of time out.")
+                .is_none()
+        );
     }
 
     #[tokio::test]

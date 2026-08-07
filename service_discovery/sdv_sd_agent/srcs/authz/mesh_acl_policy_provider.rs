@@ -213,7 +213,9 @@ mod tests {
             &self,
             _vm_name: &VmName,
         ) -> Result<VmAuthzPolicyProto, anyhow::Error> {
-            bail!("Mesh Authz policy provider should call get_vm_authz_policy instead to enable caching")
+            bail!(
+                "Mesh Authz policy provider should call get_vm_authz_policy instead to enable caching"
+            )
         }
 
         fn get_vm_authz_policy(

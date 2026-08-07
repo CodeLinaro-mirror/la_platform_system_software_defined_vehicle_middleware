@@ -18,7 +18,7 @@
 
 use futures::stream::Stream;
 use sdv_mw_rs_comms::{
-    observe, Communicate, History, InstantReader, SubscribeOptions, Subscriber, TypeName,
+    Communicate, History, InstantReader, SubscribeOptions, Subscriber, TypeName, observe,
 };
 use sdv_status_rs::SdvResult;
 use std::pin::Pin;

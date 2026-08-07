@@ -32,12 +32,12 @@ use sdv_comms_common::callback::sdk::{
 };
 use sdv_comms_common::ffi_str;
 use sdv_comms_common::owned_opaque_ptr::OwnedOpaquePtr;
-use sdv_status_rs::{derive, SdvResult, SdvStatusCode};
+use sdv_status_rs::{SdvResult, SdvStatusCode, derive};
 use std::ffi::c_void;
 
+use crate::ContextRef;
 use crate::id::ServiceFqin;
 use crate::sd::{ServiceUnitDefinition, UnitNameDiscoveryArgs, UnitType};
-use crate::ContextRef;
 
 use crate::sd::UnitChangeEventStream;
 

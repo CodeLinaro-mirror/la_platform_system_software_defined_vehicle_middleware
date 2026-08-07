@@ -33,10 +33,14 @@ fn test_authz_apex_has_acl_policy() {
     assert!(acl_policy.has_unit_type(&UnitTypeName::from_str("TirePressureTopic1").unwrap()));
     assert!(acl_policy.has_unit_type(&UnitTypeName::from_str("TirePressureTopic2").unwrap()));
 
-    assert!(acl_policy
-        .has_service_unit(&ServiceUnitName::from_str("tire-pressure-publisher-1").unwrap()));
-    assert!(acl_policy
-        .has_service_unit(&ServiceUnitName::from_str("tire-pressure-publisher-2").unwrap()));
+    assert!(
+        acl_policy
+            .has_service_unit(&ServiceUnitName::from_str("tire-pressure-publisher-1").unwrap())
+    );
+    assert!(
+        acl_policy
+            .has_service_unit(&ServiceUnitName::from_str("tire-pressure-publisher-2").unwrap())
+    );
 }
 
 #[test]

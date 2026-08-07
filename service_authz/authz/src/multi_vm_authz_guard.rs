@@ -14,11 +14,11 @@
 
 //! AuthzGuard controls the access to the Service Units and Unit Types.
 
-use crate::{authz_result::AuthzResult, AuthzGuard};
+use crate::{AuthzGuard, authz_result::AuthzResult};
 
 use std::collections::BTreeMap;
 
-use sdv_comms_id::{names::VmName, ServiceFqin};
+use sdv_comms_id::{ServiceFqin, names::VmName};
 
 use tracing::instrument;
 

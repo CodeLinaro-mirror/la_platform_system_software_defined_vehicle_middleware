@@ -22,7 +22,7 @@ use sdv_authz::{AclPolicyModel, SingleVmAclPolicyProvider};
 use sdv_authz_policy_proto_rust::authz_policy::AuthzPolicy as AclPolicyProto;
 use sdv_comms_id::names::{PackageName, ServiceName as ServiceBundleName};
 
-use anyhow::{anyhow, Context};
+use anyhow::{Context, anyhow};
 use tracing::instrument;
 
 pub(crate) struct RemoteVmAclPolicyProvider {
@@ -79,15 +79,14 @@ impl SingleVmAclPolicyProvider for RemoteVmAclPolicyProvider {
 
         let acl_policy_proto = self.get_acl_policy_proto(package_name, service_bundle_name)?;
 
-        let acl_policy_model =
-            AclPolicyModel::try_from(acl_policy_proto).with_context(
-                || match service_bundle_name {
-                    Some(service_bundle_name) => format!(
+        let acl_policy_model = AclPolicyModel::try_from(acl_policy_proto).with_context(|| {
+            match service_bundle_name {
+                Some(service_bundle_name) => format!(
                     "{package_name}.{service_bundle_name}: Failed to parse Authz policy from proto"
                 ),
-                    None => format!("{package_name}: Failed to parse Authz policy from proto"),
-                },
-            )?;
+                None => format!("{package_name}: Failed to parse Authz policy from proto"),
+            }
+        })?;
 
         let acl_policy_model = Arc::new(acl_policy_model);
 

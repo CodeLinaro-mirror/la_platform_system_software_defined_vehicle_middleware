@@ -15,7 +15,7 @@
 //! This file parses and validates the Topic Name.
 
 use super::alphanumhyphen_validation::{
-    validate_alphanumhyphen_allow_empty, AlphanumHyphenValidationError,
+    AlphanumHyphenValidationError, validate_alphanumhyphen_allow_empty,
 };
 use thiserror::Error;
 

@@ -22,7 +22,7 @@ mod test {
     use std::time::Duration;
 
     // SDV comms
-    use sdv::comms::{id::ServiceFqin, ContextRef};
+    use sdv::comms::{ContextRef, id::ServiceFqin};
     use sdv::mw::{Availability, SdvComms, SubscribeOptions};
     const SUBSCRIBER_SETUP_DURATION: Duration = Duration::from_millis(200);
     const EVENT_STREAM_TIMEOUT: Duration = Duration::from_millis(500);
@@ -33,7 +33,7 @@ mod test {
     };
 
     // test catalog
-    use vsidl_hello_world_test_proto::hello::{hello::Inner, Hello};
+    use vsidl_hello_world_test_proto::hello::{Hello, hello::Inner};
 
     fn setup_identity(instance_name: &str) -> ContextRef {
         binder::ProcessState::start_thread_pool();

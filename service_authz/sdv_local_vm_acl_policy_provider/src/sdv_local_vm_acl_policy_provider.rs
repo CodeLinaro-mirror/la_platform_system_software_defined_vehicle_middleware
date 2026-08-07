@@ -110,8 +110,8 @@ fn parse_service_bundle_metadata(service_bundle: &ServiceBundleMetadata) -> Opti
 
 /// Gets service bundles registry handler.
 #[instrument(name = "authz_perf::provider::get_service_bundles_registry", skip_all)]
-fn get_service_bundles_registry(
-) -> Result<binder::Strong<dyn IServiceBundlesRegistry>, anyhow::Error> {
+fn get_service_bundles_registry()
+-> Result<binder::Strong<dyn IServiceBundlesRegistry>, anyhow::Error> {
     let descriptor = <BpServiceBundlesRegistry as IServiceBundlesRegistry>::get_descriptor()
         .to_owned()
         + "/default";

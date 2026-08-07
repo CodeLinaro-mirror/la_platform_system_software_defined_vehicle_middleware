@@ -17,8 +17,8 @@
 //! SDV Comms Stack SDK Context API declration and implementation.
 
 mod internal;
-pub use internal::initialise;
 pub use internal::ContextImpl;
+pub use internal::initialise;
 
 mod agents;
 pub use agents::{wait_for_agents, wait_for_agents_async};

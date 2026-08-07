@@ -15,10 +15,10 @@
 //! Implementation of the #[comms_stack_ffi_struct] macro.
 
 use proc_macro2::TokenStream;
-use quote::{quote, ToTokens};
+use quote::{ToTokens, quote};
 use syn::parse::{Error as SynError, Parse, ParseStream, Result as SynResult};
 use syn::spanned::Spanned;
-use syn::{parse_quote, Attribute, Fields, ItemStruct, Meta, Type};
+use syn::{Attribute, Fields, ItemStruct, Meta, Type, parse_quote};
 
 const OPAQUE_STRUCT_MACRO: &str = "#[comms_stack_ffi_struct(opaque)]";
 const SHARED_STRUCT_MACRO: &str = "#[comms_stack_ffi_struct(shared)]";

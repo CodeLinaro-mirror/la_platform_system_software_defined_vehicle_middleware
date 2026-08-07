@@ -16,17 +16,17 @@ use google_sdv_identity::aidl::google::sdv::identity::ServiceIdentity::EcPublicK
 use google_sdv_identity::aidl::google::sdv::identity::ServiceIdentity::ServiceIdentity as ServiceIdentityAidl;
 
 use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::{
+    AccessControl::AccessControl,
+    UnitType::UnitType as UnitTypeAidl,
     metadata::{
         ApplicationMetadata::ApplicationMetadata,
         ApplicationMetadata::TypedMetadata::TypedMetadata::ServerUnit,
         ServerUnitMetadata::ServerUnitMetadata,
     },
-    AccessControl::AccessControl,
-    UnitType::UnitType as UnitTypeAidl,
 };
 
 #[allow(unused_imports)]
-use binder::{binder_impl::Binder, ExceptionCode, Interface};
+use binder::{ExceptionCode, Interface, binder_impl::Binder};
 
 use test_agents::{get_identity_agent, get_registration_agent};
 

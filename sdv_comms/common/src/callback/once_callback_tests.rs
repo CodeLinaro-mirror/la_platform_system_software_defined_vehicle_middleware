@@ -13,8 +13,8 @@
 // limitations under the License.
 
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::Notify;
 
 use crate::callback::sdk::OnceCallbackWrapper;
@@ -29,7 +29,7 @@ define_once_callback_ffi_struct!(TestStructCreate, Box<TestStruct>);
 mod test_ffi {
     use sdv_status_rs::{SdvStatus, SdvStatusCode};
     use tokio::task;
-    use tokio::time::{sleep, Duration};
+    use tokio::time::{Duration, sleep};
 
     use super::{ASDV_CallbackVTable_TestStructCreate, TEST_VALUE};
     use crate::callback::ffi::OnceCallback;

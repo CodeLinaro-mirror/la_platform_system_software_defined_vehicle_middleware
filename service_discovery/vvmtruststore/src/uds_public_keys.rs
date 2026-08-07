@@ -53,8 +53,8 @@ impl UdsPublicKeys {
 }
 
 fn semantic_error(s: &str) -> CoseError {
-    use ciborium::de::Error;
     use CoseError::DecodeFailed;
+    use ciborium::de::Error;
 
     DecodeFailed(Error::semantic(None, s))
 }
@@ -133,7 +133,7 @@ impl CborSerializable for UdsPublicKeys {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use coset::{iana::EllipticCurve, CoseKeyBuilder};
+    use coset::{CoseKeyBuilder, iana::EllipticCurve};
 
     fn create_example_uds_public_keys() -> UdsPublicKeys {
         let key1 = CoseKeyBuilder::new_ec2_pub_key(

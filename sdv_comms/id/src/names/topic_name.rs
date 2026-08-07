@@ -19,7 +19,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use sdv_comms_id_validator::topic_name_validation::{
-    validate_topic_name, TopicNameValidationError,
+    TopicNameValidationError, validate_topic_name,
 };
 
 /// Name of a pub/sub topic.

@@ -15,8 +15,8 @@
 //! Classes for handling the files present in the vvmtruststore partition.
 
 mod uds_public_keys;
-pub use uds_public_keys::UdsPublicKeys;
 pub use uds_public_keys::UDS_PUBS_PATH;
+pub use uds_public_keys::UdsPublicKeys;
 
 mod certified_uds_pubs;
 pub use certified_uds_pubs::CertifiedUdsPubs;

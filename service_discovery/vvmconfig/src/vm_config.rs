@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::error::semantic_error;
 use crate::IpAndPort;
+use crate::error::semantic_error;
 use ciborium::Value;
 use coset::{AsCborValue, CoseError};
 use serde::Deserialize;

@@ -26,13 +26,13 @@ use std::time::Duration;
 use tokio::join;
 use tokio::time::timeout;
 
+use crate::ContextRef;
 use crate::dt::Publisher;
 use crate::id::{ServiceFqin, ServiceIdentity, UnitIdentifier};
 use crate::sd::{
     PublisherUnitMetadata, ServiceDiscoveryManager, ServiceUnitChangeEvent, ServiceUnitDefinition,
     UnitMetadata, UnitNameDiscoveryArgs, UnitRegistrationArgs, UnitType,
 };
-use crate::ContextRef;
 
 static UNIT_TYPE_STR: &str = "com.android.sdv.samples.SampleBundle1#HelloWorldTopic";
 static SERVICE_FQIN_STR: &str = "vm-name:com.google.comms_stack_tests.SDE2Etests";

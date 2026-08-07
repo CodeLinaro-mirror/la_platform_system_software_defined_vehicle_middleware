@@ -18,7 +18,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use sdv_comms_id_validator::service_unit_name_validation::{
-    validate_service_unit_name, ServiceUnitNameValidationError,
+    ServiceUnitNameValidationError, validate_service_unit_name,
 };
 
 /// Unit Name.

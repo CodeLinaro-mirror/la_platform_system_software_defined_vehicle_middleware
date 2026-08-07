@@ -13,8 +13,8 @@
 // limitations under the License.
 
 use futures::StreamExt;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::callback::sdk::CallbackWrapper;
 use crate::define_callback_ffi_struct;

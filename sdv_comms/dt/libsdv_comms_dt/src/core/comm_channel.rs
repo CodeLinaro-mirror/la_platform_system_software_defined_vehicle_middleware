@@ -26,15 +26,15 @@ use sdv_comms_common::callback::ffi::Callback;
 use sdv_status_rs::derive;
 use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
 use std::cmp;
-use std::collections::hash_map::Entry;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::convert::{From, Into, TryFrom};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::option::Option;
 use std::os::fd::OwnedFd;
-use std::sync::{atomic, Arc};
-use std::thread::{spawn, JoinHandle, Thread};
+use std::sync::{Arc, atomic};
+use std::thread::{JoinHandle, Thread, spawn};
 use std::time::{Duration, Instant};
 use zerocopy::{FromBytes, Immutable, IntoBytes};
 
@@ -627,7 +627,7 @@ mod tests {
     // execution, sending messages, and any other testable behaviors in CommChannel.
 
     use super::*;
-    use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
+    use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
     use std::os::fd::AsFd;
     use std::os::unix::net::UnixStream;
 

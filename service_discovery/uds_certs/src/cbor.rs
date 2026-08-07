@@ -14,10 +14,10 @@
 
 //! Functions for handling CBOR material
 
+use CoseError::DecodeFailed;
 use ciborium::value::Value;
 use coset::CoseError;
 use openssl::x509::X509;
-use CoseError::DecodeFailed;
 
 pub(crate) fn x509_from_cbor_value(value: Value) -> Result<X509, CoseError> {
     let cert_der = value.into_bytes().map_err(|_| ce("an X.509 cert must be a byte string"))?;

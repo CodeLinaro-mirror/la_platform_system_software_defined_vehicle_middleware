@@ -22,7 +22,7 @@ use sdv_comms_id::ffi::{
 use sdv_comms_common::{ffi_str::str_to_bytes, try_status};
 use sdv_comms_stack_ffi_macro::{comms_stack_ffi_fn, comms_stack_ffi_struct};
 use sdv_status_rs::{SdvStatus, SdvStatusCode};
-use std::ffi::{c_uchar, CStr};
+use std::ffi::{CStr, c_uchar};
 use std::str::FromStr;
 
 use sdv_status_rs::sdv_status_t;

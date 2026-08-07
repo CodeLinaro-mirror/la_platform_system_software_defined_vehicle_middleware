@@ -24,8 +24,8 @@ mod test {
     use std::thread;
     use std::time::Duration;
     // sdv
-    use sdv::comms::id::ServiceFqin;
     use sdv::comms::ContextRef;
+    use sdv::comms::id::ServiceFqin;
     use sdv::mw::{SdvComms, SubscribeOptions};
     use sdv::status::SdvStatusCode;
     // test catalog
@@ -36,7 +36,7 @@ mod test {
         self as footwell_sensor, FootwellSensor,
     };
     use sdv_mw_rs_sdv_vsidl_test_stable_multipub_hvac_control::{
-        subscriber as hvac_subscriber, HvacControl,
+        HvacControl, subscriber as hvac_subscriber,
     };
     use sdv_mw_rs_sdv_vsidl_test_stable_multipub_passenger_sensor::{
         self as passenger_sensor, PassengerSensor,

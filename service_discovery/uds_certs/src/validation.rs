@@ -14,10 +14,10 @@
 
 //! Functions for validating certificate chains
 
-use anyhow::{anyhow, bail, ensure, Context};
+use anyhow::{Context, anyhow, bail, ensure};
 use openssl::{
     nid::Nid,
-    x509::{X509NameEntryRef, X509NameRef, X509},
+    x509::{X509, X509NameEntryRef, X509NameRef},
 };
 
 /// Prefix of an X.509 UDS certificate subject name
@@ -48,9 +48,9 @@ pub(crate) fn validate_chain(chain: &[X509]) -> anyhow::Result<()> {
 fn validate_x509_uds_cert_chain(chain: &[X509]) -> anyhow::Result<()> {
     use openssl::pkey::Id;
     use openssl::stack::Stack;
+    use openssl::x509::X509StoreContext;
     use openssl::x509::store::X509StoreBuilder;
     use openssl::x509::verify::X509VerifyFlags;
-    use openssl::x509::X509StoreContext;
 
     for cert in chain {
         let id = cert.public_key()?.id();

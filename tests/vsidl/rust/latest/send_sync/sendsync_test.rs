@@ -19,13 +19,13 @@ mod test {
     use futures::StreamExt;
     use std::str::FromStr;
     use std::sync::Arc;
-    use tokio::time::{interval, Duration};
+    use tokio::time::{Duration, interval};
     use tokio_util::sync::CancellationToken;
     // sdv
-    use sdv::comms::id::ServiceFqin;
     use sdv::comms::ContextRef;
+    use sdv::comms::id::ServiceFqin;
     use sdv::mw::{
-        clientlib, Availability, ClientOptions, Communicate, SdvComms, SubscribeOptions,
+        Availability, ClientOptions, Communicate, SdvComms, SubscribeOptions, clientlib,
     };
     use sdv::status::SdvResult;
     // test catalog

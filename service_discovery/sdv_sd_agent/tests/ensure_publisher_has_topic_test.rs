@@ -12,17 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use binder::{binder_impl::Binder, Interface};
+use binder::{Interface, binder_impl::Binder};
 use google_sdv_identity::aidl::google::sdv::identity::ServiceFqin::ServiceFqin as ServiceFqinV2;
 use google_sdv_identity::aidl::google::sdv::identity::ServiceIdentity::EcPublicKey::EcPublicKey;
 use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::common::{
+    AccessControl::AccessControl,
+    UnitType::UnitType,
     metadata::{
         ApplicationMetadata::ApplicationMetadata,
         ApplicationMetadata::TypedMetadata::TypedMetadata::PublisherUnit,
         PublisherUnitMetadata::PublisherUnitMetadata, TransportMetadata::TransportMetadata,
     },
-    AccessControl::AccessControl,
-    UnitType::UnitType,
 };
 use test_agents::{
     get_identity_agent, get_registration_agent, get_service_discovery_agent,

@@ -16,8 +16,8 @@ use sdv_comms_common::ffi_str::{bytes_to_str, str_to_bytes};
 use sdv_comms_common::try_status;
 use sdv_comms_stack_ffi_macro::{comms_stack_ffi_fn, comms_stack_ffi_struct};
 use sdv_status_rs::{SdvStatus, SdvStatusCode};
-use std::ffi::c_uchar;
 use std::ffi::CStr;
+use std::ffi::c_uchar;
 use std::str::FromStr;
 
 #[allow(non_camel_case_types)]

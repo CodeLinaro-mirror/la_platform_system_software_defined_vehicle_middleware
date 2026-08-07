@@ -18,7 +18,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use sdv_comms_id_validator::package_identifier_validation::{
-    validate_package_namespace, PackageNamespaceValidationError,
+    PackageNamespaceValidationError, validate_package_namespace,
 };
 
 /// Package Namespace, e.g. `com`, `com.google`, `com.google.sdv`.

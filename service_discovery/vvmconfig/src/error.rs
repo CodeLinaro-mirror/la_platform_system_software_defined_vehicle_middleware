@@ -15,8 +15,8 @@
 use coset::CoseError;
 
 pub fn semantic_error(s: &str) -> CoseError {
-    use ciborium::de::Error;
     use CoseError::DecodeFailed;
+    use ciborium::de::Error;
 
     DecodeFailed(Error::semantic(None, s))
 }

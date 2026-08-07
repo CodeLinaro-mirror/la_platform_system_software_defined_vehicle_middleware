@@ -191,8 +191,10 @@ mod tests {
 
         let acl_policy = AclPolicyModel::try_from(proto).unwrap();
 
-        assert!(acl_policy
-            .has_service_unit(&ServiceUnitName::from_str("tire-pressure-publisher").unwrap()));
+        assert!(
+            acl_policy
+                .has_service_unit(&ServiceUnitName::from_str("tire-pressure-publisher").unwrap())
+        );
     }
 
     #[test]
@@ -213,8 +215,10 @@ mod tests {
 
         let acl_policy = AclPolicyModel::try_from(proto).unwrap();
 
-        assert!(!acl_policy
-            .has_service_unit(&ServiceUnitName::from_str("temperature-publisher").unwrap()));
+        assert!(
+            !acl_policy
+                .has_service_unit(&ServiceUnitName::from_str("temperature-publisher").unwrap())
+        );
     }
 
     #[test]
@@ -442,7 +446,9 @@ mod tests {
         let acl_policy = AclPolicyModel::try_from(proto).unwrap();
 
         // Check ACL logic.
-        assert!(acl_policy.has_service_unit(&ServiceUnitName::from_str("my-service-unit").unwrap()));
+        assert!(
+            acl_policy.has_service_unit(&ServiceUnitName::from_str("my-service-unit").unwrap())
+        );
 
         let acl_vec = acl_policy
             .get_acls_by_service_unit(&ServiceUnitName::from_str("my-service-unit").unwrap())

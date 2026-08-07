@@ -17,9 +17,9 @@
 use thiserror::Error;
 
 use super::alphanumhyphen_validation::{
-    ends_with_valid_character, has_no_consecutive_hyphens, has_valid_char_only, is_not_empty,
-    is_within_max_length, starts_with_valid_character, validate_alphanumhyphen,
-    AlphanumHyphenValidationError,
+    AlphanumHyphenValidationError, ends_with_valid_character, has_no_consecutive_hyphens,
+    has_valid_char_only, is_not_empty, is_within_max_length, starts_with_valid_character,
+    validate_alphanumhyphen,
 };
 
 /// Maximum length of the Service Unit Name in bytes.
@@ -80,7 +80,9 @@ mod tests {
         assert_eq!(validate_service_unit_name("abcdefghijklmnopqrstuvwxyz"), Ok(()));
         assert_eq!(validate_service_unit_name("unit-name-0-1-2-3-4-5-6-7-8-9"), Ok(()));
         assert_eq!(
-            validate_service_unit_name("unit-name-has-127-symbols-78901234567890123401234567890123456789012345678901234012345678901234567890123456789012340123456789012"),
+            validate_service_unit_name(
+                "unit-name-has-127-symbols-78901234567890123401234567890123456789012345678901234012345678901234567890123456789012340123456789012"
+            ),
             Ok(())
         );
     }
@@ -91,7 +93,9 @@ mod tests {
         assert_eq!(validate_length("abcdefghijklmnopqrstuvwxyz"), Ok(()));
         assert_eq!(validate_length("unit-name-0-1-2-3-4-5-6-7-8-9"), Ok(()));
         assert_eq!(
-            validate_length("unit-name-has-127-symbols-78901234567890123401234567890123456789012345678901234012345678901234567890123456789012340123456789012"),
+            validate_length(
+                "unit-name-has-127-symbols-78901234567890123401234567890123456789012345678901234012345678901234567890123456789012340123456789012"
+            ),
             Ok(())
         );
     }
