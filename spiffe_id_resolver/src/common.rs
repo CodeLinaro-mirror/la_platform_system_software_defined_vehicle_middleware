@@ -12,8 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use clap::{Parser, Subcommand};
+use google_sdv_identity_internal::aidl::google::sdv::identity::internal::ISpiffeIdResolver::ISpiffeIdResolver;
 use nix::unistd::{Uid, User};
 use sdv_aid::AID_APP_START;
+use serde_json::json;
+use std::ffi::CStr;
+use std::io::{Read, Write};
 
 pub fn is_system_aid(uid: u32) -> bool {
     (0..AID_APP_START).contains(&uid)
@@ -30,6 +35,59 @@ pub fn process_system_aid(uid: u32, pid: i64) -> binder::Result<Vec<String>> {
 
     // Return an exception if we cannot map the system AID to a registered OS name
     illegal_argument(c"Unrecognized system AID")
+}
+
+#[derive(Parser)]
+#[command(name = "spiffe_id_resolver", about = "SPIFFE ID Resolver shell utility")]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    /// Get the path of the process-level SPIFFE ID associated with the given (UID, PID).
+    Get {
+        /// UID of the process
+        uid: i64,
+        /// PID of the process
+        pid: i64,
+    },
+}
+
+pub fn handle_shell_command<T: ISpiffeIdResolver + ?Sized>(
+    service: &T,
+    _in: &mut dyn Read,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+    args: &[&CStr],
+) -> Result<(), binder::StatusCode> {
+    let mut string_args = vec!["spiffe_id_resolver".to_string()];
+    for arg in args {
+        string_args.push(arg.to_string_lossy().into_owned());
+    }
+
+    let cli = match Cli::try_parse_from(string_args) {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = write!(err, "{}", e);
+            return Ok(());
+        }
+    };
+
+    match cli.command {
+        Commands::Get { uid, pid } => match service.getPathFromUidPid(uid, pid) {
+            Ok(path) => {
+                let json = json!({ "path": path });
+                let _ = writeln!(out, "{}", serde_json::to_string_pretty(&json).unwrap());
+            }
+            Err(e) => {
+                let json = json!({ "error": format!("{:?}", e) });
+                let _ = writeln!(err, "{}", serde_json::to_string_pretty(&json).unwrap());
+            }
+        },
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -190,6 +190,9 @@
     },
     {
       "name": "sdv_spiffe_id_resolver_test"
+    },
+    {
+      "name": "sdv_spiffe_id_resolver_integration_test"
     }
   ],
   "sdv_core_services_integration_tests_presubmit": [
