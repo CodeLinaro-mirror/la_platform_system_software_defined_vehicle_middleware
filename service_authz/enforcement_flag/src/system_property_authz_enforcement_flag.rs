@@ -17,6 +17,7 @@
 use anyhow::anyhow;
 use log::error;
 use rustutils::android::system_properties::read;
+use std::marker::{Send, Sync};
 use tracing::{instrument, trace_span};
 
 use sdv_authz::{AuthzEnforcementFlag, AuthzStrategy};
@@ -53,7 +54,7 @@ impl SystemPropertyAuthzEnforcementFlag {
 impl AuthzEnforcementFlag for SystemPropertyAuthzEnforcementFlag {
     #[instrument(name = "authz_perf::flag::get_enforcement_strategy", skip_all)]
     fn get_enforcement_strategy(&self) -> AuthzStrategy {
-        get_enforcement_strategy_from_property(self.property_path())
+        get_enforcement_strategy_from_property(self.property_path(), read)
     }
 }
 
@@ -62,10 +63,14 @@ impl AuthzEnforcementFlag for SystemPropertyAuthzEnforcementFlag {
 /// Returns `AuthzStrategy::PermissionsOnly` if flag is not set correctly, or error during
 /// reading system property, or property does not exist, or failed to determine whether the build
 /// type is "user".
-fn get_enforcement_strategy_from_property(property_path: &str) -> AuthzStrategy {
+fn get_enforcement_strategy_from_property<F, E>(property_path: &str, read_fn: F) -> AuthzStrategy
+where
+    F: Fn(&str) -> Result<Option<String>, E>,
+    E: std::error::Error + Send + Sync + std::fmt::Debug + 'static,
+{
     const DEFAULT_ENFORCEMENT_STRATEGY: AuthzStrategy = AuthzStrategy::PermissionsOnly;
 
-    match is_user_build() {
+    match is_user_build(&read_fn) {
         Ok(is_user_build) => {
             if is_user_build {
                 // For `user` build we should always return DEFAULT_ENFORCEMENT_STRATEGY regardless of `sdv.authz.enable` value.
@@ -82,7 +87,7 @@ fn get_enforcement_strategy_from_property(property_path: &str) -> AuthzStrategy 
 
     let _span = trace_span!("authz_perf::flag::is_enabled_by_system_property").entered();
 
-    match read(property_path) {
+    match read_fn(property_path) {
         Ok(Some(value)) => match value.as_str() {
             // Property values mapped to AuthzStrategy enum
             "acls_only" => AuthzStrategy::AclsOnly,
@@ -119,8 +124,12 @@ const RO_BUILD_TYPE_SYSTEM_PROPERTY: &str = "ro.build.type";
 
 /// Returns whether build type is `user`.
 #[instrument(name = "authz_perf::flag::is_user_build", skip_all)]
-fn is_user_build() -> Result<bool, anyhow::Error> {
-    match read(RO_BUILD_TYPE_SYSTEM_PROPERTY) {
+fn is_user_build<F, E>(read_fn: F) -> Result<bool, anyhow::Error>
+where
+    F: FnOnce(&str) -> Result<Option<String>, E>,
+    E: std::error::Error + Send + Sync + std::fmt::Debug + 'static,
+{
+    match read_fn(RO_BUILD_TYPE_SYSTEM_PROPERTY) {
         Ok(Some(value)) => match value.as_str() {
             "user" => Ok(true),
             _ => Ok(false),
@@ -131,5 +140,145 @@ fn is_user_build() -> Result<bool, anyhow::Error> {
         Err(err) => Err(anyhow::Error::new(err).context(format!(
             "Error during reading {RO_BUILD_TYPE_SYSTEM_PROPERTY:?} system property"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VALID_PROPERTY_VALUES: &[&str] =
+        &["acls_only", "permissions_only", "lenient", "strict", "disabled", "true", "false"];
+
+    #[derive(Debug, Clone)]
+    struct TestError(&'static str);
+
+    impl std::fmt::Display for TestError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "{}", self.0)
+        }
+    }
+
+    impl std::error::Error for TestError {}
+
+    // Unified helper function so the type doesn't have to be spelled out.
+    fn mock_prop_result(
+        res: Result<Option<&str>, &'static str>,
+    ) -> Result<Option<String>, TestError> {
+        match res {
+            Ok(Some(s)) => Ok(Some(s.to_string())),
+            Ok(None) => Ok(None),
+            Err(e) => Err(TestError(e)),
+        }
+    }
+
+    // Test helper dynamically constructs a mock `read` closure to inject into `get_enforcement_strategy_from_property`.
+    fn get_enforcement_strategy(
+        build_prop_result: Result<Option<String>, TestError>,
+        authz_prop_result: Result<Option<String>, TestError>,
+    ) -> AuthzStrategy {
+        let read_fn = move |path: &str| -> Result<Option<String>, TestError> {
+            if path == RO_BUILD_TYPE_SYSTEM_PROPERTY {
+                build_prop_result.clone()
+            } else {
+                authz_prop_result.clone()
+            }
+        };
+
+        get_enforcement_strategy_from_property("arbitrary.property.path", read_fn)
+    }
+
+    #[test]
+    fn test_permissions_only_for_all_authz_property_values_in_user_builds() {
+        let user_build = mock_prop_result(Ok(Some("user")));
+
+        for &value in VALID_PROPERTY_VALUES {
+            let authz_prop_value = mock_prop_result(Ok(Some(value)));
+
+            let strategy = get_enforcement_strategy(user_build.clone(), authz_prop_value);
+            assert_eq!(strategy, AuthzStrategy::PermissionsOnly);
+        }
+    }
+
+    #[test]
+    fn test_permissions_only_for_all_authz_property_values_on_build_prop_read_error() {
+        let build_prop_read_error = mock_prop_result(Err("unknown build type error"));
+
+        for &value in VALID_PROPERTY_VALUES {
+            let authz_prop_value = mock_prop_result(Ok(Some(value)));
+
+            let strategy =
+                get_enforcement_strategy(build_prop_read_error.clone(), authz_prop_value);
+            assert_eq!(strategy, AuthzStrategy::PermissionsOnly);
+        }
+    }
+
+    #[test]
+    fn test_permissions_only_for_all_authz_property_values_on_missing_build_prop() {
+        let missing_build_prop = mock_prop_result(Ok(None));
+
+        for &value in VALID_PROPERTY_VALUES {
+            let authz_prop_value = mock_prop_result(Ok(Some(value)));
+
+            let strategy = get_enforcement_strategy(missing_build_prop.clone(), authz_prop_value);
+            assert_eq!(strategy, AuthzStrategy::PermissionsOnly);
+        }
+    }
+
+    #[test]
+    fn test_permissions_only_in_user_builds_on_missing_authz_prop() {
+        let user_build = mock_prop_result(Ok(Some("user")));
+        let missing_aithz_prop = mock_prop_result(Ok(None));
+
+        let strategy = get_enforcement_strategy(user_build, missing_aithz_prop);
+        assert_eq!(strategy, AuthzStrategy::PermissionsOnly);
+    }
+
+    #[test]
+    fn test_permissions_only_in_user_builds_on_authz_prop_read_error() {
+        let user_build = mock_prop_result(Ok(Some("user")));
+        let authz_prop_read_err = mock_prop_result(Err("property read error"));
+
+        let strategy = get_enforcement_strategy(user_build, authz_prop_read_err);
+        assert_eq!(strategy, AuthzStrategy::PermissionsOnly);
+    }
+
+    #[test]
+    fn test_permissions_only_in_non_user_builds_on_authz_prop_read_error() {
+        let non_user_build = mock_prop_result(Ok(Some("userdebug")));
+        let property_read_err = mock_prop_result(Err("property read error"));
+
+        let strategy = get_enforcement_strategy(non_user_build, property_read_err);
+        assert_eq!(strategy, AuthzStrategy::PermissionsOnly);
+    }
+
+    #[test]
+    fn test_permissions_only_in_non_user_builds_on_missing_authz_prop() {
+        let non_user_build = mock_prop_result(Ok(Some("userdebug")));
+        let missing_property_value = mock_prop_result(Ok(None));
+
+        let strategy = get_enforcement_strategy(non_user_build, missing_property_value);
+        assert_eq!(strategy, AuthzStrategy::PermissionsOnly);
+    }
+
+    #[test]
+    fn test_strategy_is_set_to_authz_prop_value_in_non_user_builds() {
+        let non_user_build = mock_prop_result(Ok(Some("userdebug")));
+
+        let authz_strategy_property_values = [
+            ("acls_only", AuthzStrategy::AclsOnly),
+            ("permissions_only", AuthzStrategy::PermissionsOnly),
+            ("lenient", AuthzStrategy::Lenient),
+            ("strict", AuthzStrategy::Strict),
+            ("disabled", AuthzStrategy::Disabled),
+            ("true", AuthzStrategy::PermissionsOnly),
+            ("false", AuthzStrategy::Disabled),
+        ];
+
+        for (property_value, property_enum_value) in authz_strategy_property_values {
+            let valid_property_value = mock_prop_result(Ok(Some(property_value)));
+            let strategy = get_enforcement_strategy(non_user_build.clone(), valid_property_value);
+            assert_eq!(strategy, property_enum_value);
+        }
     }
 }
