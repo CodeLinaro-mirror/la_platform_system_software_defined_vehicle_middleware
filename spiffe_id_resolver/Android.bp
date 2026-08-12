@@ -67,6 +67,9 @@ rust_test {
     rustlibs: [
         "libsdv_middleware_flags_test",
     ],
+    features: [
+        "lcm", // Enable lcm path for testing
+    ],
     test_suites: [
         "automotive-sdv-tests",
         "general-tests",
