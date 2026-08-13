@@ -16,9 +16,9 @@
 
 mod common;
 
-#[cfg(not(feature = "pm"))]
+#[cfg(feature = "lcm")]
 mod service_using_lcm;
-#[cfg(not(feature = "pm"))]
+#[cfg(feature = "lcm")]
 use service_using_lcm::SpiffeIdResolverService;
 
 #[cfg(feature = "pm")]
@@ -26,13 +26,24 @@ mod service_using_pm;
 #[cfg(feature = "pm")]
 use service_using_pm::SpiffeIdResolverService;
 
+use anyhow::Context;
 use binder::BinderFeatures;
 use google_sdv_identity_internal::aidl::google::sdv::identity::internal::ISpiffeIdResolver::{
     BnSpiffeIdResolver, BpSpiffeIdResolver, ISpiffeIdResolver,
 };
-use log::info;
+use log::{error, info};
+use std::process::ExitCode;
 
-fn main() {
+fn main() -> ExitCode {
+    if let Err(e) = run() {
+        error!("{e:#}");
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn run() -> anyhow::Result<()> {
     logger::init(
         logger::Config::default()
             .with_tag_on_device("sdv_spiffe_id_resolver")
@@ -41,19 +52,20 @@ fn main() {
 
     if !sdv_middleware_flags::spiffe() {
         info!("spiffe feature flag is disabled, stopping sdv_spiffe_id_resolver.");
-        return;
+        return Ok(());
     }
 
     info!("Starting sdv_spiffe_id_resolver...");
 
     let service =
-        SpiffeIdResolverService::new().expect("Failed to initialize SpiffeIdResolverService");
+        SpiffeIdResolverService::new().context("Failed to initialize SpiffeIdResolverService")?;
     let binder = BnSpiffeIdResolver::new_binder(service, BinderFeatures::default());
 
     let descriptor =
         <BpSpiffeIdResolver as ISpiffeIdResolver>::get_descriptor().to_owned() + "/default";
-    binder::add_service(&descriptor, binder.as_binder()).expect("Failed to register service");
+    binder::add_service(&descriptor, binder.as_binder()).context("Failed to register service")?;
 
     info!("Service registered, joining thread pool.");
     binder::ProcessState::join_thread_pool();
+    Ok(())
 }

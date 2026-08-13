@@ -79,11 +79,15 @@ pub fn handle_shell_command<T: ISpiffeIdResolver + ?Sized>(
         Commands::Get { uid, pid } => match service.getPathFromUidPid(uid, pid) {
             Ok(path) => {
                 let json = json!({ "path": path });
-                let _ = writeln!(out, "{}", serde_json::to_string_pretty(&json).unwrap());
+                let json_str = serde_json::to_string_pretty(&json)
+                    .map_err(|_| binder::StatusCode::UNKNOWN_ERROR)?;
+                let _ = writeln!(out, "{}", json_str);
             }
             Err(e) => {
                 let json = json!({ "error": format!("{:?}", e) });
-                let _ = writeln!(err, "{}", serde_json::to_string_pretty(&json).unwrap());
+                let json_str = serde_json::to_string_pretty(&json)
+                    .map_err(|_| binder::StatusCode::UNKNOWN_ERROR)?;
+                let _ = writeln!(err, "{}", json_str);
             }
         },
     }
