@@ -45,7 +45,7 @@ public:
     // Public for testing.
     static constexpr uint32_t kTopicRawDataSplitThreshold = 16384;
 
-    bool HandleSubscribeRequest(const proto::Payload_SubscribeRequest& topic_name,
+    bool HandleSubscribeRequest(const proto::Payload_SubscribeRequest& sub_request,
                                 RawBuffer& send_buffer);
 
 private:

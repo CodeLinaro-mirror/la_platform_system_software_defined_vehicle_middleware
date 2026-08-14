@@ -25,9 +25,10 @@
 namespace android::sdv::dt::agent::test {
 
 // Helper function to create Topic::Metadata
-Topic::Metadata CreateTestTopicMetadata(const std::string& name, size_t message_size = 100,
-                                        size_t message_count = 2) {
-    return Topic::Metadata(name, message_size, message_count);
+Topic::Metadata CreateTestTopicMetadata(const std::string& publication_name,
+                                        size_t message_size = 100, size_t message_count = 2,
+                                        const std::string& topic_name = "test_topic") {
+    return Topic::Metadata(publication_name, message_size, message_count, topic_name);
 }
 
 // Helper function to create a valid AidlMQ unique_ptr
@@ -45,25 +46,25 @@ protected:
 };
 
 TEST_F(TopicManagerTest, RegisterTopic_Success) {
-    const std::string topic_name = "test_topic_1";
-    auto metadata = CreateTestTopicMetadata(topic_name);
+    const std::string publication_name = "test_pub_1";
+    auto metadata = CreateTestTopicMetadata(publication_name);
     auto mq = CreateTestAidlMQ(metadata.message_size, metadata.message_count);
 
     auto topic = tm_.RegisterTopic(metadata, client_id_1_, false, std::move(mq));
 
     ASSERT_NE(topic, nullptr);
-    EXPECT_EQ(topic->GetMetadata().name, topic_name);
+    EXPECT_EQ(topic->GetMetadata().publication_name, publication_name);
     EXPECT_EQ(topic->GetClientId(), client_id_1_);
     EXPECT_FALSE(topic->GetIsRemote());
 
     // Verify FindTopic and FindTopicById
-    EXPECT_EQ(tm_.FindTopic(topic_name, false), topic);
+    EXPECT_EQ(tm_.FindTopic(publication_name, false), topic);
     EXPECT_EQ(tm_.FindTopicById(topic->GetId()), topic);
 }
 
 TEST_F(TopicManagerTest, RegisterTopic_DuplicateName_ReturnsNullptr) {
-    const std::string topic_name = "test_topic_duplicate";
-    auto metadata = CreateTestTopicMetadata(topic_name);
+    const std::string publication_name = "test_pub_duplicate";
+    auto metadata = CreateTestTopicMetadata(publication_name);
     auto mq1 = CreateTestAidlMQ(metadata.message_size, metadata.message_count);
 
     auto topic1 = tm_.RegisterTopic(metadata, client_id_1_, false, std::move(mq1));
@@ -76,8 +77,8 @@ TEST_F(TopicManagerTest, RegisterTopic_DuplicateName_ReturnsNullptr) {
 }
 
 TEST_F(TopicManagerTest, UnregisterTopic_Success) {
-    const std::string topic_name = "test_topic_to_unregister";
-    auto metadata = CreateTestTopicMetadata(topic_name);
+    const std::string publication_name = "test_pub_to_unregister";
+    auto metadata = CreateTestTopicMetadata(publication_name);
     auto mq = CreateTestAidlMQ(metadata.message_size, metadata.message_count);
 
     auto topic = tm_.RegisterTopic(metadata, client_id_1_, false, std::move(mq));
@@ -88,7 +89,7 @@ TEST_F(TopicManagerTest, UnregisterTopic_Success) {
     EXPECT_TRUE(unregistered);
 
     // Verify it's no longer found
-    EXPECT_EQ(tm_.FindTopic(topic_name, false), nullptr);
+    EXPECT_EQ(tm_.FindTopic(publication_name, false), nullptr);
     EXPECT_EQ(tm_.FindTopicById(topic_id), nullptr);
 }
 
@@ -98,38 +99,38 @@ TEST_F(TopicManagerTest, UnregisterTopic_NonExistentId_ReturnsFalse) {
 }
 
 TEST_F(TopicManagerTest, FindTopic_LocalOnly) {
-    const std::string local_topic_name = "local_topic";
-    const std::string remote_topic_name = "remote_topic";
+    const std::string local_pub_name = "local_pub";
+    const std::string remote_pub_name = "remote_pub";
 
-    tm_.RegisterTopic(CreateTestTopicMetadata(local_topic_name), client_id_1_, false,
+    tm_.RegisterTopic(CreateTestTopicMetadata(local_pub_name), client_id_1_, false,
                       CreateTestAidlMQ(100, 2));
-    tm_.RegisterTopic(CreateTestTopicMetadata(remote_topic_name), client_id_1_, true,
+    tm_.RegisterTopic(CreateTestTopicMetadata(remote_pub_name), client_id_1_, true,
                       CreateTestAidlMQ(100, 2));
 
     // Find local topic (local_only = true)
-    EXPECT_NE(tm_.FindTopic(local_topic_name, true), nullptr);
+    EXPECT_NE(tm_.FindTopic(local_pub_name, true), nullptr);
     // Find remote topic (local_only = true) - should fail
-    EXPECT_EQ(tm_.FindTopic(remote_topic_name, true), nullptr);
+    EXPECT_EQ(tm_.FindTopic(remote_pub_name, true), nullptr);
 
     // Find local topic (local_only = false)
-    EXPECT_NE(tm_.FindTopic(local_topic_name, false), nullptr);
+    EXPECT_NE(tm_.FindTopic(local_pub_name, false), nullptr);
     // Find remote topic (local_only = false)
-    EXPECT_NE(tm_.FindTopic(remote_topic_name, false), nullptr);
+    EXPECT_NE(tm_.FindTopic(remote_pub_name, false), nullptr);
 }
 
 TEST_F(TopicManagerTest, UnregisterRemoteTopic_Success) {
-    const std::string remote_topic_name = "remote_topic_to_unregister";
-    auto metadata = CreateTestTopicMetadata(remote_topic_name);
+    const std::string remote_pub_name = "remote_pub_to_unregister";
+    auto metadata = CreateTestTopicMetadata(remote_pub_name);
     auto mq = CreateTestAidlMQ(metadata.message_size, metadata.message_count);
 
     auto topic = tm_.RegisterTopic(metadata, client_id_1_, true, std::move(mq));
     ASSERT_NE(topic, nullptr);
 
-    bool unregistered = tm_.UnregisterRemoteTopic(remote_topic_name);
+    bool unregistered = tm_.UnregisterRemoteTopic(remote_pub_name);
     EXPECT_TRUE(unregistered);
 
     // Verify it's no longer found
-    EXPECT_EQ(tm_.FindTopic(remote_topic_name, false), nullptr);
+    EXPECT_EQ(tm_.FindTopic(remote_pub_name, false), nullptr);
     EXPECT_EQ(tm_.FindTopicById(topic->GetId()), nullptr);
 }
 
@@ -170,8 +171,8 @@ TEST_F(TopicManagerTest, ClientDisconnected_UnregistersAssociatedTopics) {
 }
 
 TEST_F(TopicManagerTest, NotifyWritten_TriggersCallback) {
-    const std::string topic_name = "notify_topic";
-    auto metadata = CreateTestTopicMetadata(topic_name);
+    const std::string publication_name = "notify_pub";
+    auto metadata = CreateTestTopicMetadata(publication_name);
     auto mq = CreateTestAidlMQ(metadata.message_size, metadata.message_count);
 
     auto topic = tm_.RegisterTopic(metadata, client_id_1_, false, std::move(mq));

@@ -45,9 +45,10 @@ public:
                          transport_support_agent);
     void Shutdown();
 
-    RemoteAgentClient::LastMessageResultFuture FetchLastMessage(const std::string& vm_name,
-                                                                const std::string& topic_name);
-    ::sdv::SdvStatus RequestSubscribe(const std::string& vm_name, const std::string& topic_name);
+    RemoteAgentClient::LastMessageResultFuture FetchLastMessage(
+            const std::string& vm_name, const std::string& publication_name);
+    ::sdv::SdvStatus RequestSubscribe(const std::string& vm_name,
+                                      const std::string& publication_name);
 
     // Inspectors for testing.
     std::unordered_set<std::string> CurrentClientNames();

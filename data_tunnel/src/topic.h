@@ -39,16 +39,22 @@ using PublicationDescriptor = ::aidl::google::sdv::data_tunnel::PublicationDescr
 class Topic {
 public:
     struct Metadata {
-        Metadata(const std::string& name, size_t message_size, size_t message_count) :
-              name(name), message_size(message_size), message_count(message_count) {}
-        std::string name;
+        Metadata(const std::string& publication_name, size_t message_size, size_t message_count,
+                 const std::string& topic_name) :
+              publication_name(publication_name),
+              message_size(message_size),
+              message_count(message_count),
+              topic_name(topic_name) {}
+        std::string publication_name;
         size_t message_size;
         size_t message_count;
+        std::string topic_name;
 
         // message_size can't be 0
         // message_count must at least 2 and must be even
         bool IsValid() const {
-            return message_size > 0 && message_count > 1 && (message_count & 1) == 0 && name.size();
+            return message_size > 0 && message_count > 1 && (message_count & 1) == 0 &&
+                    publication_name.size();
         }
     };
 

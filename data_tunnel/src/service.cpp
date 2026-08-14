@@ -511,8 +511,9 @@ public:
         auto publication_name = InternalCommsSD::GenPublicationName(sid, unit_name);
         auto topic = topic_manager_->FindTopic(publication_name, /*local_only*/ true);
         if (topic) {
-            ALOGE("Publication %s already has been published by client(%d)",
-                  publication_name.c_str(), topic->GetClientId());
+            ALOGE("Publication %s (topic %s) already has been published by client(%d)",
+                  publication_name.c_str(), publisher_metadata.topic_name.c_str(),
+                  topic->GetClientId());
             return ndk::ScopedAStatus::fromExceptionCodeWithMessage(EX_ILLEGAL_ARGUMENT,
                                                                     "Publication already exists.");
         }
@@ -566,11 +567,13 @@ public:
 
         Topic::Metadata metadata = {publication_name,
                                     static_cast<size_t>(publisher_metadata.message_size),
-                                    static_cast<size_t>(publisher_metadata.message_count)};
+                                    static_cast<size_t>(publisher_metadata.message_count),
+                                    publisher_metadata.topic_name};
 
         auto new_topic = topic_manager_->RegisterTopic(metadata, client_id, false, std::move(mq));
         if (!new_topic) {
-            ALOGE("Unable create a local topic entry %s!", publication_name.c_str());
+            ALOGE("Unable to create local publication %s (topic %s)!", publication_name.c_str(),
+                  publisher_metadata.topic_name.c_str());
             return ndk::ScopedAStatus::
                     fromServiceSpecificErrorWithMessage(CommsAgentService::ERROR_UNKNOWN,
                                                         "Internal error.");
@@ -619,8 +622,10 @@ public:
         const std::string publication_name =
                 InternalCommsSD::GenPublicationName(unit_identifier.service_identity.sid,
                                                     unit_identifier.unit_name);
-        ALOGD("SubscribeToCommsPublication(%s @ %s)", publication_name.c_str(), vm_name.c_str());
         auto topic = topic_manager_->FindTopic(publication_name, /*local_only*/ false);
+        ALOGD("SubscribeToCommsPublication(publication %s (topic %s) @ %s)",
+              publication_name.c_str(), topic ? topic->GetMetadata().topic_name.c_str() : "unknown",
+              vm_name.c_str());
 
         if (!topic) {
             // Missing local topic, return error.
@@ -660,13 +665,15 @@ public:
                     service_unit_definition.appMetadata.typedMetadata
                             .get<CommsApplicationMetadata::TypedMetadata::Tag::publisherUnit>();
 
-            ALOGD("Creating a local instance for the remote publication %s with message_size %d, "
+            ALOGD("Creating local instance for remote publication %s (topic %s) with message_size "
+                  "%d, "
                   "message_count %d",
-                  publication_name.c_str(), publisher_metadata.message_size,
-                  publisher_metadata.message_count);
+                  publication_name.c_str(), publisher_metadata.topic_name.c_str(),
+                  publisher_metadata.message_size, publisher_metadata.message_count);
 
             Topic::Metadata metadata(publication_name, publisher_metadata.message_size,
-                                     publisher_metadata.message_count);
+                                     publisher_metadata.message_count,
+                                     publisher_metadata.topic_name);
 
             // Create the MQ; this is the mapping that will be stored in Topic manager; it
             // needs to be writeable so that we can write messages received from remote agents to it
@@ -674,14 +681,16 @@ public:
             auto mq = std::make_unique<AidlMQ>(publisher_metadata.message_size *
                                                publisher_metadata.message_count);
             if (!mq->isValid()) {
-                ALOGE("Failed to create valid FMQ for remote topic %s.", publication_name.c_str());
+                ALOGE("Failed to create valid FMQ for remote publication %s (topic %s).",
+                      publication_name.c_str(), publisher_metadata.topic_name.c_str());
                 return false;
             }
 
             // Now that we've created the writeable FMQ handle that will be stored in the topic,
             // prevent MQ from being written via future mappings (i.e. those held by subscribers).
             if (!SealMessageQueueForWriting(mq->dupeDesc())) {
-                ALOGE("Failed to write-protect FMQ for remote topic %s.", publication_name.c_str());
+                ALOGE("Failed to write-protect FMQ for remote publication %s (topic %s).",
+                      publication_name.c_str(), publisher_metadata.topic_name.c_str());
                 return false;
             }
 
@@ -696,7 +705,7 @@ public:
                     ALOGE("RemoteAgentManager::RequestSubscribeToPublication"
                           "(vm: %s, publication: %s) failed!",
                           vm_name.c_str(), publication_name.c_str());
-                    topic_manager_->UnregisterRemoteTopic(topic->GetMetadata().name);
+                    topic_manager_->UnregisterRemoteTopic(topic->GetMetadata().publication_name);
                     return false;
                 }
             } else {
@@ -704,8 +713,9 @@ public:
                 // Try to find again and see if we find a matching topic.
                 topic = topic_manager_->FindTopic(publication_name, /*local_only*/ false);
                 if (!topic || !topic->GetIsRemote()) {
-                    ALOGE("Unable to register remote publication %s @ %s!",
-                          publication_name.c_str(), vm_name.c_str());
+                    ALOGE("Unable to register remote publication %s (topic %s) @ %s!",
+                          publication_name.c_str(), publisher_metadata.topic_name.c_str(),
+                          vm_name.c_str());
                     return false;
                 }
             }
