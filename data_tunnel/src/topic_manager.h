@@ -38,11 +38,11 @@ public:
     // Notifying all subscribers that new data is available for reading
     bool NotifyWritten(core::TopicId topic_id, size_t written);
 
-    std::shared_ptr<Topic> FindTopic(const std::string& topic_name, bool local_only) const;
+    std::shared_ptr<Topic> FindTopic(const std::string& publication_name, bool local_only) const;
 
     std::shared_ptr<Topic> FindTopicById(core::TopicId topic_id) const;
 
-    bool UnregisterRemoteTopic(const std::string& topic_name);
+    bool UnregisterRemoteTopic(const std::string& publication_name);
 
     void ClientDisconnected(const core::ClientId& client_id);
 
@@ -55,7 +55,7 @@ private:
     static void DumpTopicEntry(int fd, const Topic& topic);
 
     // This method must be called only with active_topics_lock_ locked
-    bool UnregisterTopicInternal(const std::string& topic_name,
+    bool UnregisterTopicInternal(const std::string& publication_name,
                                  const std::unique_lock<std::mutex>& guard);
 
     // Locally available topics.

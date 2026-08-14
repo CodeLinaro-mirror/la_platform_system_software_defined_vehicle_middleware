@@ -91,30 +91,31 @@ RemoteAgentTopicExporter::ExportedTopic::~ExportedTopic() {
 
 bool RemoteAgentTopicExporter::HandleSubscribeRequest(const Payload_SubscribeRequest& sub_request,
                                                       RawBuffer& send_buffer) {
-    const auto& topic_name = sub_request.topic_name;
+    const auto& publication_name = sub_request.topic_name;
     const auto subscriber_pub_id = sub_request.subscriber_pub_id;
     ALOGD("RemoteAgentTopicExporter(%s): Request to subscribe to %s", vm_name_.c_str(),
-          topic_name.c_str());
+          publication_name.c_str());
 
     // Failure payload, if needed.
     Payload_SubscribeResult result_payload;
     result_payload.subscriber_pub_id = subscriber_pub_id;
     result_payload.result = Payload_SubscribeResult::Result_Failure;
 
-    auto topic = topic_manager_.FindTopic(topic_name, /*local_only*/ true);
+    auto topic = topic_manager_.FindTopic(publication_name, /*local_only*/ true);
     if (!topic) {
         return SendPayload(connection_, result_payload, send_buffer);
     }
 
+    const auto& metadata = topic->GetMetadata();
     auto reader = topic->CreateReader();
     if (!reader) {
-        ALOGE("RemoteAgentTopicExporter(%s): Unable to create Topic::Reader to export %s",
-              vm_name_.c_str(), topic_name.c_str());
+        ALOGE("RemoteAgentTopicExporter(%s): Unable to create Topic::Reader to export "
+              "publication %s (topic %s)",
+              vm_name_.c_str(), publication_name.c_str(), metadata.topic_name.c_str());
         return SendPayload(connection_, result_payload, send_buffer);
     }
 
     auto topic_id = topic->GetId();
-    const auto& metadata = topic->GetMetadata();
     auto message_size = metadata.message_size;
 
     //  Compute data capacity for TopicRawData payloads for this topic.
@@ -134,8 +135,9 @@ bool RemoteAgentTopicExporter::HandleSubscribeRequest(const Payload_SubscribeReq
             [this](auto event_type, auto topic_id) { OnTopicEvent(event_type, topic_id); });
     if (!callback_id) {
         guard.unlock();
-        ALOGE("RemoteAgentTopicExporter(%s): Unable to register callback for %s", vm_name_.c_str(),
-              topic_name.c_str());
+        ALOGE("RemoteAgentTopicExporter(%s): Unable to register callback for publication %s "
+              "(topic %s)",
+              vm_name_.c_str(), publication_name.c_str(), metadata.topic_name.c_str());
         return SendPayload(connection_, result_payload, send_buffer);
     }
 
@@ -147,8 +149,9 @@ bool RemoteAgentTopicExporter::HandleSubscribeRequest(const Payload_SubscribeReq
     guard.unlock();
 
     if (!inserted) {
-        ALOGW("RemoteAgentTopicExporter(%s): Request for duplicate subscription to %s.",
-              vm_name_.c_str(), topic_name.c_str());
+        ALOGW("RemoteAgentTopicExporter(%s): Request for duplicate subscription to publication "
+              "%s (topic %s).",
+              vm_name_.c_str(), publication_name.c_str(), metadata.topic_name.c_str());
         return true;
     }
 
@@ -209,17 +212,19 @@ void RemoteAgentTopicExporter::MaybeSendSubscribeResult(ExportedTopic& exported_
                 break;
             } else {
                 ALOGW("RemoteAgentTopicExporter(%s): Overflow while reading last message for "
-                      "SubscribeResult for topic %s!  %d attempts remaining.  Consider increasing "
-                      "message_count.",
-                      vm_name_.c_str(), exported_topic.topic->GetMetadata().name.c_str(),
-                      attempt_count - 1);
+                      "SubscribeResult for publication %s (topic %s)!  %d attempts remaining.  "
+                      "Consider increasing message_count.",
+                      vm_name_.c_str(),
+                      exported_topic.topic->GetMetadata().publication_name.c_str(),
+                      exported_topic.topic->GetMetadata().topic_name.c_str(), attempt_count - 1);
             }
         }
         if (!payload.has_last_message) {
             ALOGE("RemoteAgentTopicExporter(%s): Complete failure to read last message for "
-                  "SubscribeResult for topic %s due to repeated overflows!  Consider "
-                  "increasing message_count.",
-                  vm_name_.c_str(), exported_topic.topic->GetMetadata().name.c_str());
+                  "SubscribeResult for publication %s (topic %s) due to repeated overflows!  "
+                  "Consider increasing message_count.",
+                  vm_name_.c_str(), exported_topic.topic->GetMetadata().publication_name.c_str(),
+                  exported_topic.topic->GetMetadata().topic_name.c_str());
         }
     }
 
@@ -230,8 +235,10 @@ void RemoteAgentTopicExporter::MaybeSendSubscribeResult(ExportedTopic& exported_
         send_buffer.Resize(parcel_size, /*copy_data=*/false);
     }
     if (!SendPayload(connection_, payload, send_buffer)) {
-        ALOGE("RemoteAgentTopicExporter(%s): Unable to send SubscribeResult for %s",
-              vm_name_.c_str(), exported_topic.topic->GetMetadata().name.c_str());
+        ALOGE("RemoteAgentTopicExporter(%s): Unable to send SubscribeResult for publication %s "
+              "(topic %s)",
+              vm_name_.c_str(), exported_topic.topic->GetMetadata().publication_name.c_str(),
+              exported_topic.topic->GetMetadata().topic_name.c_str());
     }
 }
 
@@ -251,22 +258,27 @@ void RemoteAgentTopicExporter::ProcessTopicDataAvailable(ExportedTopic& exported
         size_t read_size = std::min(available, payload.buffer.Size());
         if (!reader.Read(payload.buffer.Ptr(), read_size)) {
             if (has_overflowed) {
-                ALOGE("RemoteAgentTopicExporter(%s): %s repeated overflow.", vm_name_.c_str(),
-                      topic->GetMetadata().name.c_str());
+                ALOGE("RemoteAgentTopicExporter(%s): publication %s (topic %s) repeated overflow.",
+                      vm_name_.c_str(), topic->GetMetadata().publication_name.c_str(),
+                      topic->GetMetadata().topic_name.c_str());
                 break;
             }
             has_overflowed = true;
             // Re-query available count after overflow read pointer repositioning
             available = reader.AvailableToRead();
-            ALOGE("RemoteAgentTopicExporter(%s): Overflow on %s.  New available: %zu.",
-                  vm_name_.c_str(), topic->GetMetadata().name.c_str(), available);
+            ALOGE("RemoteAgentTopicExporter(%s): Overflow on publication %s (topic %s).  New "
+                  "available: %zu.",
+                  vm_name_.c_str(), topic->GetMetadata().publication_name.c_str(),
+                  topic->GetMetadata().topic_name.c_str(), available);
             continue;
         }
 
         payload.data_size = read_size;
         if (!SendPayload(connection_, payload, send_buffer)) {
-            ALOGE("RemoteAgentTopicExporter(%s): Unable to send topic data for %s",
-                  vm_name_.c_str(), topic->GetMetadata().name.c_str());
+            ALOGE("RemoteAgentTopicExporter(%s): Unable to send topic data for publication %s "
+                  "(topic %s)",
+                  vm_name_.c_str(), topic->GetMetadata().publication_name.c_str(),
+                  topic->GetMetadata().topic_name.c_str());
             break;
         }
         available -= read_size;
@@ -277,8 +289,10 @@ void RemoteAgentTopicExporter::ProcessTopicException(ExportedTopic& exported_top
                                                      RawBuffer& send_buffer) {
     auto payload = Payload_TopicDestroyed(exported_topic.subscriber_pub_id);
     if (!SendPayload(connection_, payload, send_buffer)) {
-        ALOGE("RemoteAgentTopicExporter(%s): Unable to send TopicDestroyed for %s",
-              vm_name_.c_str(), exported_topic.topic->GetMetadata().name.c_str());
+        ALOGE("RemoteAgentTopicExporter(%s): Unable to send TopicDestroyed for publication %s "
+              "(topic %s)",
+              vm_name_.c_str(), exported_topic.topic->GetMetadata().publication_name.c_str(),
+              exported_topic.topic->GetMetadata().topic_name.c_str());
     }
 }
 

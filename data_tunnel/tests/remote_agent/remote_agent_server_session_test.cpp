@@ -92,7 +92,7 @@ protected:
 
     void CreateTestTopic(bool is_remote, size_t message_size = kTestMessageSize,
                          size_t message_count = kTestMessageCount) {
-        Topic::Metadata metadata(kTestTopicName, message_size, message_count);
+        Topic::Metadata metadata(kTestTopicName, message_size, message_count, kTestTopicName);
         auto mq = std::make_unique<AidlMQ>(message_size * message_count);
         topic_ = topic_manager_.RegisterTopic(metadata, /* client_id = */ 0, is_remote,
                                               std::move(mq));

@@ -30,22 +30,23 @@ std::shared_ptr<Topic> TopicManager::RegisterTopic(const Topic::Metadata& metada
     CHECK(mq) << "RegisterTopic: Got null message queue!";
     std::lock_guard<std::mutex> active_topics_guard(active_topics_lock_);
     auto topic_id = static_cast<core::TopicId>(topic_id_counter_++);
-    ALOGD("Registering topic %s (is_remote=%d, id=%d)", metadata.name.c_str(), is_remote, topic_id);
+    ALOGD("Registering publication %s (topic %s) (is_remote=%d, id=%d)",
+          metadata.publication_name.c_str(), metadata.topic_name.c_str(), is_remote, topic_id);
 
-    auto it = active_topics_.find(metadata.name);
+    auto it = active_topics_.find(metadata.publication_name);
     if (it == active_topics_.end()) {
         std::shared_ptr<Topic> new_topic =
                 Topic::Create(metadata, topic_id, client_id, is_remote, std::move(mq));
 
-        active_topics_.emplace(metadata.name, std::move(new_topic));
+        active_topics_.emplace(metadata.publication_name, std::move(new_topic));
         ALOGD("Active topics size is now %zu", active_topics_.size());
 
-        topic_id_to_name_map_[topic_id] = metadata.name;
-        return active_topics_[metadata.name];
+        topic_id_to_name_map_[topic_id] = metadata.publication_name;
+        return active_topics_[metadata.publication_name];
 
     } else {
-        ALOGE("Publication %s already registered with id %08X!", metadata.name.c_str(),
-              it->second->GetId());
+        ALOGE("Publication %s (topic %s) already registered with id %08X!",
+              metadata.publication_name.c_str(), metadata.topic_name.c_str(), it->second->GetId());
         return nullptr;
     }
 }
@@ -68,10 +69,10 @@ bool TopicManager::NotifyWritten(core::TopicId topic_id, size_t written) {
     return active_topics_[topic_id_to_name_map_[topic_id]]->NotifyWritten(written);
 }
 
-std::shared_ptr<Topic> TopicManager::FindTopic(const std::string& topic_name,
+std::shared_ptr<Topic> TopicManager::FindTopic(const std::string& publication_name,
                                                bool local_only) const {
     std::lock_guard<std::mutex> active_topics_guard(active_topics_lock_);
-    auto it = active_topics_.find(topic_name);
+    auto it = active_topics_.find(publication_name);
     if (it != active_topics_.end() && !(local_only && it->second->GetIsRemote())) {
         return it->second;
     }
@@ -88,9 +89,9 @@ std::shared_ptr<Topic> TopicManager::FindTopicById(core::TopicId topic_id) const
     return (topic_it != active_topics_.end()) ? topic_it->second : nullptr;
 }
 
-bool TopicManager::UnregisterRemoteTopic(const std::string& topic_name) {
+bool TopicManager::UnregisterRemoteTopic(const std::string& publication_name) {
     std::unique_lock<std::mutex> active_topics_guard(active_topics_lock_);
-    return UnregisterTopicInternal(topic_name, active_topics_guard);
+    return UnregisterTopicInternal(publication_name, active_topics_guard);
 }
 
 void TopicManager::ClientDisconnected(const core::ClientId& client_id) {
@@ -116,17 +117,18 @@ void TopicManager::ClientDisconnected(const core::ClientId& client_id) {
 }
 void TopicManager::DumpTopicEntryHeader(int fd) {
     dprintf(fd,
-            "\tpublication_id,client_id,name,message_size,message_count,buffer_size_bytes,"
+            "\tpublication_id,client_id,name,topic_name,message_size,message_count,buffer_size_"
+            "bytes,"
             "subscriber_callback_count,is_remote\n");
 }
 
 void TopicManager::DumpTopicEntry(int fd, const Topic& topic) {
     // TODO: [Performance] Fetch the topic stats with a single lock
     const auto& metadata = topic.GetMetadata();
-    dprintf(fd, "\t%08X,%08X,%s,%zu,%zu,%zu,%zu,%d\n", topic.GetId(), topic.GetClientId(),
-            metadata.name.c_str(), metadata.message_size, metadata.message_count,
-            metadata.message_size * metadata.message_count, topic.GetSubscriberCallbackCount(),
-            topic.GetIsRemote());
+    dprintf(fd, "\t%08X,%08X,%s,%s,%zu,%zu,%zu,%zu,%d\n", topic.GetId(), topic.GetClientId(),
+            metadata.publication_name.c_str(), metadata.topic_name.c_str(), metadata.message_size,
+            metadata.message_count, metadata.message_size * metadata.message_count,
+            topic.GetSubscriberCallbackCount(), topic.GetIsRemote());
 }
 
 bool TopicManager::DumpStats(int fd, int32_t topic_id) {
@@ -158,17 +160,19 @@ bool TopicManager::DumpStats(int fd, int32_t topic_id) {
 }
 
 // This method must be called only with active_topics_lock_ locked
-bool TopicManager::UnregisterTopicInternal(const std::string& topic_name,
+bool TopicManager::UnregisterTopicInternal(const std::string& publication_name,
                                            const std::unique_lock<std::mutex>& guard) {
     CHECK(guard.mutex() == &active_topics_lock_ && guard.owns_lock());
-    auto extracted = active_topics_.extract(topic_name);
+    auto extracted = active_topics_.extract(publication_name);
     if (extracted.empty()) {
-        ALOGE("%s: Unable to find topic with name %s", __FUNCTION__, topic_name.c_str());
+        ALOGE("%s: Unable to find topic with encoded name %s", __FUNCTION__,
+              publication_name.c_str());
         return false;
     }
     auto topic = extracted.mapped();
     auto topic_id = topic->GetId();
-    ALOGD("Unregistering topic %s with id %08X", topic_name.c_str(), topic_id);
+    ALOGD("Unregistering publication %s (topic %s) with id %08X", publication_name.c_str(),
+          topic->GetMetadata().topic_name.c_str(), topic_id);
     topic->Delete();
     std::lock_guard<std::mutex> deleted_topics_guard(deleted_topics_lock_);
     deleted_topics_.push_back(topic);

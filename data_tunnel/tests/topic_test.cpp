@@ -29,7 +29,7 @@ static const size_t kTestMessageSize = 8;
 static const size_t kTestMessageCount = 32;
 
 Topic::Metadata TestMetadata() {
-    return Topic::Metadata{"TestTopic", kTestMessageSize, kTestMessageCount};
+    return Topic::Metadata{"TestTopic", kTestMessageSize, kTestMessageCount, "TestTopic"};
 }
 
 struct TestTopicWithMQ {

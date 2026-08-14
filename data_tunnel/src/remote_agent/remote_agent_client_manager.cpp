@@ -146,7 +146,7 @@ void RemoteAgentClientManager::Shutdown() {
 }
 
 RemoteAgentClient::LastMessageResultFuture RemoteAgentClientManager::FetchLastMessage(
-        const std::string& vm_name, const std::string& topic_name) {
+        const std::string& vm_name, const std::string& publication_name) {
     std::unique_lock guard(lock_);
 
     if (!connection_manager_) {
@@ -165,11 +165,11 @@ RemoteAgentClient::LastMessageResultFuture RemoteAgentClientManager::FetchLastMe
         return result_promise.get_future();
     }
 
-    return client_it->second->FetchLastMessage(topic_name);
+    return client_it->second->FetchLastMessage(publication_name);
 }
 
 ::sdv::SdvStatus RemoteAgentClientManager::RequestSubscribe(const std::string& vm_name,
-                                                            const std::string& topic_name) {
+                                                            const std::string& publication_name) {
     std::unique_lock guard(lock_);
 
     if (!connection_manager_) {
@@ -180,11 +180,11 @@ RemoteAgentClient::LastMessageResultFuture RemoteAgentClientManager::FetchLastMe
     auto client_it = clients_.find(vm_name);
     if (client_it == clients_.end()) {
         // Unknown peer, put this in the pending set.
-        pending_subscription_requests_[vm_name].insert(topic_name);
+        pending_subscription_requests_[vm_name].insert(publication_name);
         return ::sdv::SdvStatus(::sdv::SdvStatusCode::kOk);
     }
 
-    return client_it->second->RequestSubscribe(topic_name);
+    return client_it->second->RequestSubscribe(publication_name);
 }
 
 std::unordered_set<std::string> RemoteAgentClientManager::CurrentClientNames() {
@@ -315,10 +315,10 @@ void RemoteAgentClientManager::ClearTerminatedClients(const std::unique_lock<std
     }
 
     auto& client = *new_entry_it->second;
-    for (const auto& topic_name : pending_subs.mapped()) {
-        if (!client.RequestSubscribe(topic_name).isOk()) {
+    for (const auto& publication_name : pending_subs.mapped()) {
+        if (!client.RequestSubscribe(publication_name).isOk()) {
             ALOGE("RemoteAgentClientManager: Pending subscription request to %s for %s failed!",
-                  vm_name.c_str(), topic_name.c_str());
+                  vm_name.c_str(), publication_name.c_str());
         }
     }
 

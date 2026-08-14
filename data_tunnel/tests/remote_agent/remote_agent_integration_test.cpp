@@ -110,7 +110,8 @@ struct IntegrationTestFixture {
         ::aidl::google::sdv::data_tunnel::PublicationDescriptor pub_desc;
         ASSERT_TRUE(server_topic->MakeDescriptor(&pub_desc));
         auto client_mq = std::make_unique<AidlMQ>(pub_desc.mq_desc);
-        Topic::Metadata metadata(kTestTopicName, kTestTopicMessageSize, kTestTopicMessageCount);
+        Topic::Metadata metadata(kTestTopicName, kTestTopicMessageSize, kTestTopicMessageCount,
+                                 kTestTopicName);
         client_topic = client_topic_manager.RegisterTopic(metadata, /* client_id= */ 0,
                                                           /*is_remote=*/true, std::move(client_mq));
     }
@@ -123,7 +124,8 @@ private:
           client_connection_manager(
                   CreateGrpcConnectionManager(IPAddressV4::GetLocal().value(), client_ssl_config)) {
         auto server_mq = std::make_unique<AidlMQ>(kTestTopicMessageSize * kTestTopicMessageCount);
-        Topic::Metadata metadata(kTestTopicName, kTestTopicMessageSize, kTestTopicMessageCount);
+        Topic::Metadata metadata(kTestTopicName, kTestTopicMessageSize, kTestTopicMessageCount,
+                                 kTestTopicName);
         server_topic =
                 server_topic_manager.RegisterTopic(metadata, kTestTopicPublisherClientId,
                                                    /*is_remote=*/false, std::move(server_mq));
