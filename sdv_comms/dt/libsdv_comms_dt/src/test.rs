@@ -1311,3 +1311,47 @@ async fn multiplexer_mismatched_message_size_rejection_test() {
     // Assert that the multiplexer rejected publisher C (publication count remains 1)
     assert_eq!(multipub_subscriber.get_multiplexer().get_publication_count(), 1);
 }
+
+#[tokio::test]
+async fn multiplexer_subscribe_succeeds_without_publisher() {
+    setup_once();
+
+    let fqin =
+        ServiceFqin::from_str("vm-name:com.google.testpkg.InternalCommsDtTest/multipub-succeed")
+            .expect("ServiceFqin should not be malformed");
+
+    let ctx = sdv_comms_ctx::initialise(fqin).expect("Context initialisation failed");
+    let ctx_ref = Box::leak(Box::new(ctx));
+
+    let unit_type = make_test_unit_type("MultipubSucceedWithoutPublisherTestUnitType");
+
+    // Subscribing to unit type without active publisher succeeds at C-level.
+    let res = core::subscriber_internal::SubscriberInternal::subscribe_to_unit_type(
+        ctx_ref,
+        &unit_type,
+        ffi_types::ASDV_SubscriptionFlags_None,
+    )
+    .await;
+    assert!(res.is_ok());
+
+    // Subscribing to topic without active publisher succeeds at C-level.
+    let topic_name = "test-topic-no-pub".parse().unwrap();
+    let res = core::subscriber_internal::SubscriberInternal::subscribe_to_topic(
+        ctx_ref,
+        &unit_type,
+        &topic_name,
+        ffi_types::ASDV_SubscriptionFlags_None,
+    )
+    .await;
+    assert!(res.is_ok());
+
+    // Subscribing to history on topic without active publisher succeeds at C-level.
+    let res = core::history_internal::HistoryInternal::subscribe_to_topic(
+        ctx_ref,
+        &unit_type,
+        &topic_name,
+        10,
+    )
+    .await;
+    assert!(res.is_ok());
+}

@@ -496,7 +496,7 @@ TEST(InstantReader, ReadWhenNothingAvailable) {
 TEST(Subscriber, CreateForTopicNoPublisherExists) {
     auto comms = _MakeTestComms();
 
-    auto unit_type_str = std::string(kSampleUnitTypeStr) + "_sub_no_pub";
+    auto unit_type_str = "com.legoog.sdv.WindowManager#TemperatureSubNoPub";
     auto sample_ut = sd::UnitType::FromString(unit_type_str);
     ASSERT_TRUE(sample_ut.has_value());
 
@@ -504,7 +504,7 @@ TEST(Subscriber, CreateForTopicNoPublisherExists) {
 
     // Create Subscriber for topic before any publisher exists
     auto sub_result = comms->CreateSubscriberForTopic(sample_ut.value(), topic_name);
-    ASSERT_TRUE(sub_result.has_value());
+    ASSERT_TRUE(sub_result.has_value()) << "Failed with error: " << sub_result.error();
     auto sub = std::move(sub_result.value());
 
     // Verify metadata is default/empty

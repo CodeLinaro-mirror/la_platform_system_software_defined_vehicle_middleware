@@ -25,7 +25,8 @@ use std::time::Duration;
 
 use crate::ContextRef;
 use crate::dt::{
-    HistoryReader, InstantReader, Publisher, Subscriber, SubscriberOptions, SubscriberStream,
+    HistoryReader, InstantReader, Publisher, Subscriber, SubscriberOptions, SubscriberOptionsV2,
+    SubscriberStream,
 };
 use crate::id::{ServiceFqin, ServiceIdentity, UnitIdentifier};
 use crate::sd::{PublisherUnitMetadata, UnitMetadata, UnitRegistrationArgs, UnitType};
@@ -332,19 +333,25 @@ async fn dt_e2e_read_before_publisher_created() {
             ctx,
             &unit_type,
             topic_name,
-            SubscriberOptions { fetch_last_message: false },
+            SubscriberOptionsV2::default(),
         )
         .await
         .expect("Subscriber creation failed");
-        let history = HistoryReader::create_for_topic(ctx, &unit_type, topic_name, 10)
-            .await
-            .expect("HistoryReader creation failed");
+        let history = HistoryReader::create_for_topic_with_options(
+            ctx,
+            &unit_type,
+            topic_name,
+            10,
+            SubscriberOptionsV2::default(),
+        )
+        .await
+        .expect("HistoryReader creation failed");
         let mut observer = SubscriberStream::create_for_topic(
             ctx,
             &unit_type,
             topic_name,
             Duration::ZERO,
-            SubscriberOptions { fetch_last_message: false },
+            SubscriberOptionsV2::default(),
         )
         .await
         .expect("SubscriberStream creation failed");
@@ -1239,7 +1246,7 @@ async fn dt_subscriber_topic_create_before_publish() {
         let topic_name = "before-topic";
 
         // Create subscriber before publisher
-        let options = SubscriberOptions { fetch_last_message: false };
+        let options = SubscriberOptionsV2::default();
         let subscriber = Subscriber::create_for_topic(ctx, &unit_type, topic_name, options).await;
 
         assert!(subscriber.is_ok());
@@ -1351,7 +1358,7 @@ async fn dt_subscriber_topic_invalid_name() {
         let unit_type = make_unit_type("SubscriberTopicInvalidTopic").expect("Valid UnitType");
         let topic_name = "INVALID\x07TOPIC-NAME"; // Invalid topic name
 
-        let options = SubscriberOptions { fetch_last_message: false };
+        let options = SubscriberOptionsV2::default();
         let subscriber_result =
             Subscriber::create_for_topic(ctx, &unit_type, topic_name, options).await;
 
@@ -1484,7 +1491,7 @@ async fn dt_subscriber_topic_stream_create_before_publish() {
         let topic_name = "before-topic-stream";
 
         // Create subscriber before publisher
-        let options = SubscriberOptions { fetch_last_message: false };
+        let options = SubscriberOptionsV2::default();
         let subscriber = SubscriberStream::create_for_topic(
             ctx,
             &unit_type,
@@ -1512,7 +1519,7 @@ async fn dt_subscriber_topic_stream_invalid_name() {
             make_unit_type("SubscriberTopicStreamInvalidTopic").expect("Valid UnitType");
         let topic_name = "INVALID\x07TOPIC-NAME"; // Invalid topic name
 
-        let options = SubscriberOptions { fetch_last_message: false };
+        let options = SubscriberOptionsV2::default();
         let subscriber_result = SubscriberStream::create_for_topic(
             ctx,
             &unit_type,
@@ -1631,4 +1638,205 @@ async fn dt_instant_read_on_topic_success() {
     // successfully read last published message
     let read_buff = instant_reader.read_last_message().await.unwrap();
     assert_eq!(&read_buff[..BUFFER_SIZE], &[0xCC_u8; BUFFER_SIZE]);
+}
+
+#[tokio::test]
+async fn dt_test_multipub_creation_without_publisher() {
+    binder::ProcessState::start_thread_pool();
+
+    tokio::spawn(async {
+        let fqin = ServiceFqin::from_str(
+            "vm-name:com.google.comms_stack_tests.DTTestMultipubNoPub/instance",
+        )
+        .expect("ServiceFqin should not be malformed");
+        let ctx = ContextRef::create(fqin);
+
+        let unit_type = make_unit_type("TestMultipubNoPub").expect("Valid UnitType");
+        let options = SubscriberOptions { fetch_last_message: false };
+
+        // Subscriber::create_for_multipub fails when no publisher exists
+        let sub_result = Subscriber::create_for_multipub(ctx, &unit_type, options).await;
+        assert_eq!(sub_result.err().map(|e| e.status_code()), Some(SdvStatusCode::NotFound));
+
+        // SubscriberStream::create_for_multipub fails when no publisher exists
+        let stream_result =
+            SubscriberStream::create_for_multipub(ctx, &unit_type, Duration::ZERO, options).await;
+        assert_eq!(stream_result.err().map(|e| e.status_code()), Some(SdvStatusCode::NotFound));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn dt_test_topic_creation_without_publisher_option_v1() {
+    binder::ProcessState::start_thread_pool();
+
+    tokio::spawn(async {
+        let fqin = ServiceFqin::from_str(
+            "vm-name:com.google.comms_stack_tests.DTTestTopicNoPubV1/instance",
+        )
+        .expect("ServiceFqin should not be malformed");
+        let ctx = ContextRef::create(fqin);
+
+        let unit_type = make_unit_type("TestTopicNoPubV1").expect("Valid UnitType");
+        let topic_name = "test-topic-option-v1";
+        let options = SubscriberOptions { fetch_last_message: false };
+        let history_size = 10;
+
+        // Subscriber::create_for_topic with V1 options fails when no publisher exists
+        let sub_result = Subscriber::create_for_topic(ctx, &unit_type, topic_name, options).await;
+        assert_eq!(sub_result.err().map(|e| e.status_code()), Some(SdvStatusCode::NotFound));
+
+        // SubscriberStream::create_for_topic with V1 options fails when no publisher exists
+        let stream_result = SubscriberStream::create_for_topic(
+            ctx,
+            &unit_type,
+            topic_name,
+            Duration::ZERO,
+            options,
+        )
+        .await;
+        assert_eq!(stream_result.err().map(|e| e.status_code()), Some(SdvStatusCode::NotFound));
+
+        // HistoryReader::create_for_topic_with_options with V1 options fails when no publisher exists
+        let history_result = HistoryReader::create_for_topic_with_options(
+            ctx,
+            &unit_type,
+            topic_name,
+            history_size,
+            options,
+        )
+        .await;
+        assert_eq!(history_result.err().map(|e| e.status_code()), Some(SdvStatusCode::NotFound));
+
+        // InstantReader::create_for_topic_with_options with V1 options fails when no publisher exists
+        let instant_result =
+            InstantReader::create_for_topic_with_options(ctx, &unit_type, topic_name, options)
+                .await;
+        assert_eq!(instant_result.err().map(|e| e.status_code()), Some(SdvStatusCode::NotFound));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn dt_test_topic_creation_without_publisher_option_v2() {
+    binder::ProcessState::start_thread_pool();
+
+    tokio::spawn(async {
+        let fqin = ServiceFqin::from_str(
+            "vm-name:com.google.comms_stack_tests.DTTestTopicNoPubV2/instance",
+        )
+        .expect("ServiceFqin should not be malformed");
+        let ctx = ContextRef::create(fqin);
+
+        let unit_type = make_unit_type("TestTopicNoPubV2").expect("Valid UnitType");
+        let topic_name = "test-topic-option-v2";
+        let history_size = 10;
+
+        // Default V2 options succeed without publisher
+        let default_options = SubscriberOptionsV2::default();
+
+        let sub_ok =
+            Subscriber::create_for_topic(ctx, &unit_type, topic_name, default_options).await;
+        assert!(sub_ok.is_ok(), "Subscriber creation failed: {:?}", sub_ok.err());
+
+        let stream_ok = SubscriberStream::create_for_topic(
+            ctx,
+            &unit_type,
+            topic_name,
+            Duration::ZERO,
+            default_options,
+        )
+        .await;
+        assert!(stream_ok.is_ok(), "SubscriberStream creation failed: {:?}", stream_ok.err());
+
+        let history_ok = HistoryReader::create_for_topic_with_options(
+            ctx,
+            &unit_type,
+            topic_name,
+            history_size,
+            default_options,
+        )
+        .await;
+        assert!(history_ok.is_ok(), "HistoryReader creation failed: {:?}", history_ok.err());
+
+        let instant_ok = InstantReader::create_for_topic_with_options(
+            ctx,
+            &unit_type,
+            topic_name,
+            default_options,
+        )
+        .await;
+        assert!(instant_ok.is_ok(), "InstantReader creation failed: {:?}", instant_ok.err());
+
+        // InstantReader convenience function defaults to V2 behavior and succeeds without publisher
+        let instant_convenience_ok =
+            InstantReader::create_for_topic(ctx, &unit_type, topic_name).await;
+        assert!(
+            instant_convenience_ok.is_ok(),
+            "InstantReader::create_for_topic failed: {:?}",
+            instant_convenience_ok.err()
+        );
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn dt_test_topic_creation_without_publisher_option_v2_require_publisher_exists() {
+    binder::ProcessState::start_thread_pool();
+
+    tokio::spawn(async {
+        let fqin = ServiceFqin::from_str(
+            "vm-name:com.google.comms_stack_tests.DTTestTopicOptionV2ReqPub/instance",
+        )
+        .expect("ServiceFqin should not be malformed");
+        let ctx = ContextRef::create(fqin);
+
+        let unit_type = make_unit_type("TestTopicOptionV2ReqPub").expect("Valid UnitType");
+        let topic_name = "test-topic-option-v2-req-pub";
+        let history_size = 10;
+
+        // require_publisher_exists(true) makes creation fail without publisher
+        let fail_options = SubscriberOptionsV2::builder().require_publisher_exists(true).build();
+
+        let sub_err = Subscriber::create_for_topic(ctx, &unit_type, topic_name, fail_options).await;
+        assert_eq!(sub_err.err().map(|e| e.status_code()), Some(SdvStatusCode::NotFound));
+
+        let stream_err = SubscriberStream::create_for_topic(
+            ctx,
+            &unit_type,
+            topic_name,
+            Duration::ZERO,
+            fail_options,
+        )
+        .await;
+        assert_eq!(stream_err.err().map(|e| e.status_code()), Some(SdvStatusCode::NotFound));
+
+        let history_err = HistoryReader::create_for_topic_with_options(
+            ctx,
+            &unit_type,
+            topic_name,
+            history_size,
+            fail_options,
+        )
+        .await;
+        assert_eq!(history_err.err().map(|e| e.status_code()), Some(SdvStatusCode::NotFound));
+
+        let instant_err =
+            InstantReader::create_for_topic_with_options(ctx, &unit_type, topic_name, fail_options)
+                .await;
+        assert_eq!(instant_err.err().map(|e| e.status_code()), Some(SdvStatusCode::NotFound));
+
+        // HistoryReader::create_for_topic requires active publisher and fails when none exists
+        let history_convenience_err =
+            HistoryReader::create_for_topic(ctx, &unit_type, topic_name, history_size).await;
+        assert_eq!(
+            history_convenience_err.err().map(|e| e.status_code()),
+            Some(SdvStatusCode::NotFound)
+        );
+    })
+    .await
+    .unwrap();
 }
