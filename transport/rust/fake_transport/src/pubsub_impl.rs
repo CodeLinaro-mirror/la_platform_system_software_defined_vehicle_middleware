@@ -22,8 +22,8 @@
 /// compile, run, and test the sdv_mw_rs_comms crate.
 use crate::LocalComms;
 use async_trait::async_trait;
-use futures::channel::mpsc;
 use futures::Stream;
+use futures::channel::mpsc;
 use sdv_mw_rs_comms::{
     ByteBuffersStream, InstantRead, Publication, Publish, ReadHistory, Subscribe, SubscribeOptions,
 };

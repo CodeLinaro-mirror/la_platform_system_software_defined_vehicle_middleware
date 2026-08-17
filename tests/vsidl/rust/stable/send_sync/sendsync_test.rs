@@ -19,19 +19,19 @@ mod test {
     use futures::StreamExt;
     use std::str::FromStr;
     use std::sync::Arc;
-    use tokio::time::{interval, Duration};
+    use tokio::time::{Duration, interval};
     use tokio_util::sync::CancellationToken;
     // sdv
-    use sdv::comms::id::ServiceFqin;
     use sdv::comms::ContextRef;
+    use sdv::comms::id::ServiceFqin;
     use sdv::mw::{Availability, ClientOptions, RpcClient, SdvComms, SubscribeOptions, UnitName};
     use sdv::status::SdvResult;
     // test catalog
     use sdv_mw_rs_sdv_vsidl_test_stable_sendsync_bundle_one::{
-        publisher as publisher_one, BundleOne,
+        BundleOne, publisher as publisher_one,
     };
     use sdv_mw_rs_sdv_vsidl_test_stable_sendsync_bundle_two::{
-        publisher as publisher_two, subscriber, BundleTwo,
+        BundleTwo, publisher as publisher_two, subscriber,
     };
     use sdv_vsidl_test_stable_sendsync_other_tire_status_rpc as other_status;
     use sdv_vsidl_test_stable_sendsync_tire_status_rpc as status;

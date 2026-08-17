@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::sd::ServiceUnitDefinition;
 use crate::ContextRef;
+use crate::sd::ServiceUnitDefinition;
 use futures::channel::mpsc;
 use futures::stream::Stream;
 use futures::task::{Context, Poll};
@@ -21,11 +21,11 @@ use log::error;
 use pin_project::{pin_project, pinned_drop};
 use sdv_comms_bindgen::{
     ASDV_ServiceDiscoveryManager_unregisterServiceUnitChangeListener, ASDV_ServiceUnitChangeEvent,
+    ASDV_ServiceUnitChangeEvent_extractDefinition, ASDV_ServiceUnitChangeEvent_getEventType,
     ASDV_ServiceUnitChangeEventType,
     ASDV_ServiceUnitChangeEventType_ASDV_SERVICE_UNIT_CHANGED as ASDV_SERVICE_UNIT_CHANGED,
     ASDV_ServiceUnitChangeEventType_ASDV_SERVICE_UNIT_REGISTERED as ASDV_SERVICE_UNIT_REGISTERED,
     ASDV_ServiceUnitChangeEventType_ASDV_SERVICE_UNIT_UNREGISTERED as ASDV_SERVICE_UNIT_UNREGISTERED,
-    ASDV_ServiceUnitChangeEvent_extractDefinition, ASDV_ServiceUnitChangeEvent_getEventType,
     ASDV_ServiceUnitChangeListenerHandle,
 };
 use sdv_comms_common::callback::sdk::OnceCallbackReceivable;
@@ -139,7 +139,9 @@ impl Stream for UnitChangeEventStream {
             Poll::Ready(Some(event)) => match event.try_into() {
                 Ok(event) => Poll::Ready(Some(event)),
                 Err(err) => {
-                    error!("Unexpected event received. Stream is ended and should be dropped by reader: {err:?}");
+                    error!(
+                        "Unexpected event received. Stream is ended and should be dropped by reader: {err:?}"
+                    );
                     Poll::Ready(None)
                 }
             },

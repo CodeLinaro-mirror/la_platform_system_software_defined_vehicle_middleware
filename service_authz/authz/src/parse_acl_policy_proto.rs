@@ -21,7 +21,7 @@ use std::collections::HashSet;
 use std::str::FromStr;
 
 use anyhow::bail;
-use anyhow::{anyhow, Context};
+use anyhow::{Context, anyhow};
 use protobuf::MessageDyn;
 use sdv_authz_policy::{Acl, AclName};
 use sdv_authz_policy_proto_rust::authz_policy::{
@@ -121,7 +121,9 @@ fn parse_subscribe_permissions(
             }
             parsed_permissions.add_permission(PermissionModel::Type(type_name.clone()));
         } else if proto_permission.topic.is_empty() {
-            bail!("'allow_all_topics' == false, with empty 'topic' in SubscribePermission has no effect");
+            bail!(
+                "'allow_all_topics' == false, with empty 'topic' in SubscribePermission has no effect"
+            );
         }
     }
     Ok(parsed_permissions)
@@ -152,7 +154,9 @@ fn parse_serve_permissions(
             }
             parsed_permissions.add_permission(PermissionModel::Type(type_name.clone()));
         } else if proto_permission.channel.is_empty() {
-            bail!("'allow_all_channels' == false, with empty 'channel' in ServePermission has no effect");
+            bail!(
+                "'allow_all_channels' == false, with empty 'channel' in ServePermission has no effect"
+            );
         }
     }
     Ok(parsed_permissions)
@@ -183,7 +187,9 @@ fn parse_call_permissions(
             }
             parsed_permissions.add_permission(PermissionModel::Type(type_name.clone()));
         } else if proto_permission.channel.is_empty() {
-            bail!("'allow_all_channels' == false, with empty 'channel' in CallPermission has no effect");
+            bail!(
+                "'allow_all_channels' == false, with empty 'channel' in CallPermission has no effect"
+            );
         }
     }
     Ok(parsed_permissions)
@@ -346,10 +352,14 @@ mod tests {
 
         let acl_policy = parse_acl_policy_from_proto(proto).unwrap();
 
-        assert!(acl_policy
-            .has_service_unit(&ServiceUnitName::from_str("tire-pressure-publisher-1").unwrap()));
-        assert!(acl_policy
-            .has_service_unit(&ServiceUnitName::from_str("tire-pressure-publisher-2").unwrap()));
+        assert!(
+            acl_policy
+                .has_service_unit(&ServiceUnitName::from_str("tire-pressure-publisher-1").unwrap())
+        );
+        assert!(
+            acl_policy
+                .has_service_unit(&ServiceUnitName::from_str("tire-pressure-publisher-2").unwrap())
+        );
 
         assert!(acl_policy.has_unit_type(&UnitTypeName::from_str("TirePressureTopic1").unwrap()));
         assert!(acl_policy.has_unit_type(&UnitTypeName::from_str("TirePressureTopic2").unwrap()));

@@ -23,29 +23,29 @@ mod test {
     // protobuf
     use protobuf::well_known_types::wrappers::BoolValue;
     use protobuf::{
-        reflect::FileDescriptor, reflect::MessageDescriptor, reflect::ReflectValueRef,
-        well_known_types, CodedInputStream, MessageDyn,
+        CodedInputStream, MessageDyn, reflect::FileDescriptor, reflect::MessageDescriptor,
+        reflect::ReflectValueRef, well_known_types,
     };
     // sdv
+    use sdv::comms::ContextRef;
     use sdv::comms::dt::{Subscriber as DtSubscriber, SubscriberOptions as DtSubscriberOptions};
     use sdv::comms::id::ServiceFqin;
     use sdv::comms::sd::{ServiceDiscoveryManager, ServiceUnitDefinition, UnitNameDiscoveryArgs};
-    use sdv::comms::ContextRef;
     use sdv::mw::{Publisher, SdvComms};
     use sdv_proto_reflection_rs::message_metadata::MessageMetadata;
     // sample
     use sdv_mw_rs_sdv_vsidl_test_stable_metadata_sample_bundle::{
-        publisher as publisher_foo, SampleBundle,
+        SampleBundle, publisher as publisher_foo,
     };
     use sdv_mw_rs_sdv_vsidl_test_stable_metadata_sample_bundle_without::{
-        publisher as publisher_bar, SampleBundleWithout,
+        SampleBundleWithout, publisher as publisher_bar,
     };
     use vsidl_test_stable_proto_metadata_another_protos::another::Another;
     use vsidl_test_stable_proto_metadata_protos::childdir::Child;
     use vsidl_test_stable_proto_metadata_protos::reference::Neighbor;
-    use vsidl_test_stable_proto_metadata_protos::sample_message::sample_message::Nested;
     use vsidl_test_stable_proto_metadata_protos::sample_message::SampleMessage;
     use vsidl_test_stable_proto_metadata_protos::sample_message::Sibling;
+    use vsidl_test_stable_proto_metadata_protos::sample_message::sample_message::Nested;
 
     const PACKAGE: &str = "sdv.vsidl.test.stable.metadata";
 

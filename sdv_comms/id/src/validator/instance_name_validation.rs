@@ -16,7 +16,7 @@
 
 use thiserror::Error;
 
-use super::alphanumhyphen_validation::{validate_alphanumhyphen, AlphanumHyphenValidationError};
+use super::alphanumhyphen_validation::{AlphanumHyphenValidationError, validate_alphanumhyphen};
 
 /// Maximum number of the Instance Name in bytes.
 ///

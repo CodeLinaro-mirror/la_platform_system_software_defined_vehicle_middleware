@@ -24,9 +24,9 @@ mod test {
     use std::thread;
     use std::time::Duration;
     // sdv
-    use sdv::comms::id::ServiceFqin;
     use sdv::comms::ContextRef;
-    use sdv::mw::{clientlib, SdvComms, SubscribeOptions};
+    use sdv::comms::id::ServiceFqin;
+    use sdv::mw::{SdvComms, SubscribeOptions, clientlib};
     // test catalog
     use sdv_mw_rs_sdv_vsidl_multipub_test_hvac_control::SubscriberDescriptors as HvacSubscriberDescriptors;
     use vsidl_multipub_test::cabin::CabinTemperature;

@@ -16,8 +16,8 @@ use crate::id::ServiceFqin;
 use bytemuck::TransparentWrapper;
 use sdv_comms_bindgen::ASDV_ServiceIdentity;
 use sdv_comms_bindgen::ASDV_ServicePublicKey;
-use sdv_comms_bindgen::ASDV_UnitIdentifier;
 use sdv_comms_bindgen::ASDV_UNIT_NAME_MAX_SIZE_BYTES_INCLUDING_NUL;
+use sdv_comms_bindgen::ASDV_UnitIdentifier;
 use sdv_comms_common::ffi_str::bytes_to_str;
 use sdv_status_rs::SdvStatusCode;
 

@@ -68,7 +68,7 @@
 
 use cfg_if::cfg_if;
 use futures::channel::{mpsc, oneshot};
-use sdv_status_rs::{sdv_status_t, SdvResult, SdvStatus, SdvStatusCode};
+use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode, sdv_status_t};
 use std::ffi::c_void;
 use std::ptr::NonNull;
 

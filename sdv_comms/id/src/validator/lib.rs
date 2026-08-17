@@ -33,30 +33,30 @@ pub mod vm_name_validation;
 pub use alphanumhyphen_validation::AlphanumHyphenValidationError;
 
 pub use instance_name_validation::{
-    validate_instance_name, InstanceNameValidationError, INSTANCE_NAME_MAX_LENGTH_BYTES,
+    INSTANCE_NAME_MAX_LENGTH_BYTES, InstanceNameValidationError, validate_instance_name,
 };
 
 pub use package_identifier_validation::PACKAGE_IDENTIFIER_MAX_LENGTH_BYTES as PACKAGE_NAME_MAX_LENGTH_BYTES;
 pub use package_identifier_validation::PACKAGE_IDENTIFIER_MAX_LENGTH_BYTES as PACKAGE_NAMESPACE_MAX_LENGTH_BYTES;
 pub use package_identifier_validation::{
-    validate_package_name, validate_package_namespace, PackageIdentifierValidationError,
-    PackageNameValidationError, PackageNamespaceValidationError,
+    PackageIdentifierValidationError, PackageNameValidationError, PackageNamespaceValidationError,
+    validate_package_name, validate_package_namespace,
 };
 
 pub use service_name_validation::{
-    validate_service_name, ServiceNameValidationError, SERVICE_NAME_MAX_LENGTH_BYTES,
+    SERVICE_NAME_MAX_LENGTH_BYTES, ServiceNameValidationError, validate_service_name,
 };
 
 pub use service_unit_name_validation::{
-    validate_service_unit_name, ServiceUnitNameValidationError, SERVICE_UNIT_NAME_MAX_LENGTH_BYTES,
+    SERVICE_UNIT_NAME_MAX_LENGTH_BYTES, ServiceUnitNameValidationError, validate_service_unit_name,
 };
 
 pub use unit_type_name_validation::{
-    validate_unit_type_name, UnitTypeNameValidationError, UNIT_TYPE_NAME_MAX_LENGTH_BYTES,
+    UNIT_TYPE_NAME_MAX_LENGTH_BYTES, UnitTypeNameValidationError, validate_unit_type_name,
 };
 
-pub use vm_name_validation::{validate_vm_name, VmNameValidationError, VM_NAME_MAX_LENGTH_BYTES};
+pub use vm_name_validation::{VM_NAME_MAX_LENGTH_BYTES, VmNameValidationError, validate_vm_name};
 
 pub use topic_name_validation::{
-    validate_topic_name, TopicNameValidationError, TOPIC_NAME_MAX_LENGTH_BYTES,
+    TOPIC_NAME_MAX_LENGTH_BYTES, TopicNameValidationError, validate_topic_name,
 };

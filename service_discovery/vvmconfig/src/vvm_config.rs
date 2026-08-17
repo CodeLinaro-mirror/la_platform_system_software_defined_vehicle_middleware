@@ -16,17 +16,17 @@
 //! it to/from CBOR and JSON.
 //! The CBOR format is described in vvmconfig.cddl
 
-use crate::dice_policy_json::{json_to_dice_policy, DicePolicyJson};
+use crate::dice_policy_json::{DicePolicyJson, json_to_dice_policy};
 use crate::error::semantic_error;
-use crate::json_web_key::{jwk_to_cose_key, JsonWebKey};
+use crate::json_web_key::{JsonWebKey, jwk_to_cose_key};
 use crate::vm_config::VmConfig;
+use CoseError::EncodeFailed;
 use ciborium::Value;
 use coset::{AsCborValue, CborSerializable, CoseError, CoseKey};
 use dice_policy::DicePolicy;
 use hwtrust::publickey::PublicKey;
 use serde::{Deserialize, Deserializer};
 use std::collections::BTreeMap;
-use CoseError::EncodeFailed;
 
 /// Version of the VvmConfig spec
 const VVMCONFIG_VERSION: u32 = 1;
@@ -208,14 +208,14 @@ impl<'de> Deserialize<'de> for VvmConfig {
 #[cfg(test)]
 mod tests {
     use super::VvmConfig;
-    use super::{VvmConfigJson, VVMCONFIG_VERSION};
+    use super::{VVMCONFIG_VERSION, VvmConfigJson};
     use crate::{IpAndPort, VmConfig};
-    use anyhow::{anyhow, bail, Context};
-    use coset::{iana::EllipticCurve, AsCborValue};
+    use anyhow::{Context, anyhow, bail};
+    use coset::{AsCborValue, iana::EllipticCurve};
     use coset::{CborSerializable, CoseKeyBuilder};
     use dice_policy::{
-        Constraint, DicePolicy, NodeConstraints, EXACT_MATCH_CONSTRAINT,
-        GREATER_OR_EQUAL_CONSTRAINT,
+        Constraint, DicePolicy, EXACT_MATCH_CONSTRAINT, GREATER_OR_EQUAL_CONSTRAINT,
+        NodeConstraints,
     };
     use hwtrust::publickey::PublicKey;
     use std::collections::BTreeMap;
@@ -449,10 +449,12 @@ mod tests {
         // Try to deserialize and expect an error
         let result = VvmConfig::from_slice(&cbor_bytes);
         assert!(result.is_err());
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .contains("VvmConfig::vm_configs map key must be a tstr"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("VvmConfig::vm_configs map key must be a tstr")
+        );
 
         Ok(())
     }

@@ -14,9 +14,10 @@
 
 use bytemuck::TransparentWrapper;
 use sdv_comms_bindgen::{
-    sdv_status_t, ASDV_UnitType, ASDV_PACKAGE_NAME_MAX_SIZE_BYTES_INCLUDING_NUL,
+    ASDV_PACKAGE_NAME_MAX_SIZE_BYTES_INCLUDING_NUL,
     ASDV_SERVICE_BUNDLE_NAME_MAX_SIZE_BYTES_INCLUDING_NUL,
     ASDV_UNIT_TYPE_MAX_SIZE_BYTES_INCLUDING_NUL, ASDV_UNIT_TYPE_NAME_MAX_SIZE_BYTES_INCLUDING_NUL,
+    ASDV_UnitType, sdv_status_t,
 };
 use sdv_comms_common::ffi_str::{bytes_to_str, str_to_bytes};
 use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
@@ -235,8 +236,14 @@ mod tests {
         let result = UnitType::from_str(s);
         let ut = result.unwrap();
 
-        assert_eq!(ut.get_sdv_package_name(), "com.google.sdv.with_127_length_x01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234");
-        assert_eq!(ut.get_unit_type_name(), "UnitTypeWith96symbolsintotal2354567890123456789012345678901234567890123456789012345678901234567");
+        assert_eq!(
+            ut.get_sdv_package_name(),
+            "com.google.sdv.with_127_length_x01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234"
+        );
+        assert_eq!(
+            ut.get_unit_type_name(),
+            "UnitTypeWith96symbolsintotal2354567890123456789012345678901234567890123456789012345678901234567"
+        );
 
         // Add `x` to the end of `s` thus it should exceed the maximum allowed length.
         let result = UnitType::from_str(&format!("{}{}", s, 'x'));
@@ -362,7 +369,10 @@ mod tests {
             .set_unit_type_name("UnitTypeWith47symbolsintotal2354567890123456789")
             .build()
             .unwrap();
-        assert_eq!(unit_type.get_sdv_package_name(), "com.google.sdv.with_127_length_x01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234");
+        assert_eq!(
+            unit_type.get_sdv_package_name(),
+            "com.google.sdv.with_127_length_x01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234"
+        );
         assert_eq!(
             unit_type.get_unit_type_name(),
             "UnitTypeWith47symbolsintotal2354567890123456789"
@@ -375,7 +385,7 @@ mod tests {
             "",
             "comgoogsdv",
             "non.ascїї.sdv",
-            "com.google.sdv.with_128_length_x012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345"
+            "com.google.sdv.with_128_length_x012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345",
         ] {
             let err = UnitType::builder()
                 .set_sdv_package_name(sdv_package_name)

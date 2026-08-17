@@ -56,7 +56,7 @@
 //! TODO(b/357912905): Handle panics across the callback if `cfg!(not(panic = "abort"))` to
 //! prevent undefined behaviour across the C ABI boundary.
 
-use sdv_status_rs::{sdv_status_t, SdvResult, SdvStatus, SdvStatusCode};
+use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode, sdv_status_t};
 use std::ffi::c_void;
 
 /// An FFI side wrapper for a Callback.

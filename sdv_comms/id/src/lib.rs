@@ -20,13 +20,13 @@ pub mod names;
 
 mod service_fqin;
 pub use service_fqin::{
-    ServiceFqin, ServiceFqinBuilder, ServiceFqinValidationError, SERVICE_FQIN_MAX_LENGTH_BYTES,
+    SERVICE_FQIN_MAX_LENGTH_BYTES, ServiceFqin, ServiceFqinBuilder, ServiceFqinValidationError,
 };
 
 mod service_identity;
 pub use service_identity::{
-    get_binder_caller_process_identity, register_new_identity, ServiceIdentity, ServicePublicKey,
-    SERVICE_PUBLIC_KEY_SIZE_BYTES,
+    SERVICE_PUBLIC_KEY_SIZE_BYTES, ServiceIdentity, ServicePublicKey,
+    get_binder_caller_process_identity, register_new_identity,
 };
 
 mod unit_identifier;

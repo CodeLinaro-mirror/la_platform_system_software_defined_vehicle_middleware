@@ -18,7 +18,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use sdv_comms_id_validator::unit_type_name_validation::{
-    validate_unit_type_name, UnitTypeNameValidationError,
+    UnitTypeNameValidationError, validate_unit_type_name,
 };
 
 /// Unit Type Name, e.g. `Temperature`, `CalibrationService`.

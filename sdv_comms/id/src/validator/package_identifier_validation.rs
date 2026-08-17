@@ -147,7 +147,12 @@ mod tests {
 
         assert_eq!(validate_package_name("c_0_m.g_0_0_g_1_e.s_d_v"), Ok(()));
 
-        assert_eq!(validate_package_name("com.google.sdv.with_127_length_x01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234"), Ok(()));
+        assert_eq!(
+            validate_package_name(
+                "com.google.sdv.with_127_length_x01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234"
+            ),
+            Ok(())
+        );
     }
 
     #[test]
@@ -160,7 +165,9 @@ mod tests {
 
     #[test]
     fn test_package_name_exceeds_max_length() {
-        let result = validate_package_name("com.google.sdv.with_128_length_x01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234x");
+        let result = validate_package_name(
+            "com.google.sdv.with_128_length_x01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234x",
+        );
         assert_eq!(
             result,
             Err(PackageNameValidationError(PackageIdentifierValidationError::ExceedsMaxLength(

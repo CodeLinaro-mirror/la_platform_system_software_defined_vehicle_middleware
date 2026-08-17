@@ -282,8 +282,8 @@ mod tests {
     }
 
     #[test]
-    fn test_build_unit_type_should_fail_when_service_unit_name_contains_two_consequtive_underscores(
-    ) {
+    fn test_build_unit_type_should_fail_when_service_unit_name_contains_two_consequtive_underscores()
+     {
         let result = UnitNameDiscoveryArgs::builder()
             .package_name("com.goog.sdv")
             .service_bundle_name("WindowManager")

@@ -20,15 +20,15 @@ mod test {
     use log::warn;
     // protobuf
     use protobuf::{
-        reflect::MessageDescriptor, reflect::ReflectValueRef, MessageDyn, MessageField,
+        MessageDyn, MessageField, reflect::MessageDescriptor, reflect::ReflectValueRef,
     };
     // sample
     use protobuf::CodedInputStream;
     use protobuf::Message;
     use sdv_proto_test_messages::nested_test_message::NestedTestMessage;
     use sdv_proto_test_messages::repeated_nested_test_message::RepeatedNestedTestMessage;
-    use sdv_proto_test_messages::test_message::test_message::{InnerTestMessage, TestOneof};
     use sdv_proto_test_messages::test_message::TestMessage;
+    use sdv_proto_test_messages::test_message::test_message::{InnerTestMessage, TestOneof};
     use sdv_proto_test_messages::test_message::{Enum0123, Enum4567};
 
     #[tokio::test]

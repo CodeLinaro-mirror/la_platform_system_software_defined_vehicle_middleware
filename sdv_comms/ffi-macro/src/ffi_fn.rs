@@ -15,11 +15,11 @@
 //! Implementation of the #[comms_stack_ffi_fn] macro.
 
 use proc_macro2::TokenStream;
-use quote::{format_ident, ToTokens};
+use quote::{ToTokens, format_ident};
 use syn::parse::{Error as SynError, Result as SynResult};
 use syn::spanned::Spanned;
 use syn::{
-    parse_quote, Attribute, Block, Expr, FnArg, ItemFn, Meta, PatType, Path, ReturnType, Stmt, Type,
+    Attribute, Block, Expr, FnArg, ItemFn, Meta, PatType, Path, ReturnType, Stmt, Type, parse_quote,
 };
 
 const FN_MACRO: &str = "#[comms_stack_ffi_fn]";

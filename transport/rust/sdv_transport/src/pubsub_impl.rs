@@ -15,6 +15,7 @@
  */
 
 use async_trait::async_trait;
+use sdv_comms::ContextRef;
 use sdv_comms::dt::HistoryReader as DtHistory;
 use sdv_comms::dt::InstantReader as DtInstantReader;
 use sdv_comms::dt::Publisher as DtPublisher;
@@ -23,7 +24,6 @@ use sdv_comms::dt::SubscriberOptions as DtSubscriberOptions;
 use sdv_comms::dt::SubscriberStream as DtStream;
 use sdv_comms::id::UnitIdentifier;
 use sdv_comms::sd::ServiceUnitDefinition;
-use sdv_comms::ContextRef;
 use sdv_mw_rs_comms::{
     ByteBuffersStream, InstantRead, Publication, Publish, ReadHistory, Subscribe, SubscribeOptions,
 };
@@ -215,11 +215,7 @@ impl Subscribe for SdvSubscriber {
         // in an overflow state and the read_messages() call will fail with a DataLoss error.
         // Given that, revise the message count to 1 to minimize the size the allocation that won't
         // actually be used, and avoid a possible out-of-memory error.
-        if count > queue_capacity {
-            Ok(1)
-        } else {
-            Ok(count as usize)
-        }
+        if count > queue_capacity { Ok(1) } else { Ok(count as usize) }
     }
 
     #[tracing::instrument(name = "MW::SdvSubscriber::read_flat_batch", skip(self, buffer))]
@@ -284,11 +280,7 @@ impl InstantRead for SdvInstantReader {
     #[tracing::instrument(name = "MW::InstantRead::read_latest_message", skip(self))]
     async fn read_latest_message(&self) -> SdvResult<Option<Box<[u8]>>> {
         let bytes = DtInstantReader::get_last_message(self.context, &self.unit_id).await?;
-        if bytes.is_empty() {
-            Ok(None)
-        } else {
-            Ok(Some(bytes.into()))
-        }
+        if bytes.is_empty() { Ok(None) } else { Ok(Some(bytes.into())) }
     }
 }
 
@@ -314,11 +306,7 @@ impl InstantRead for SdvTopicInstantReader {
     async fn read_latest_message(&self) -> SdvResult<Option<Box<[u8]>>> {
         let bytes = self.dt_handle.read_last_message().await?;
 
-        if bytes.is_empty() {
-            Ok(None)
-        } else {
-            Ok(Some(bytes.into()))
-        }
+        if bytes.is_empty() { Ok(None) } else { Ok(Some(bytes.into())) }
     }
 }
 

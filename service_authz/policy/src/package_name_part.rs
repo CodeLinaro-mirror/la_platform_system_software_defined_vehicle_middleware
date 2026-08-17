@@ -15,8 +15,8 @@
 //! Represents ACL constant value type used to define ACL statements.
 
 use sdv_comms_id_validator::{
-    validate_package_name, validate_package_namespace, PackageNameValidationError,
-    PackageNamespaceValidationError,
+    PackageNameValidationError, PackageNamespaceValidationError, validate_package_name,
+    validate_package_namespace,
 };
 use thiserror::Error;
 

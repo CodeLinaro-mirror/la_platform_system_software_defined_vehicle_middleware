@@ -21,8 +21,8 @@ mod test {
     use std::sync::Arc;
     use std::time::Duration;
     // sdv
-    use sdv::comms::id::ServiceFqin;
     use sdv::comms::ContextRef;
+    use sdv::comms::id::ServiceFqin;
     use sdv::mw::{Availability, ClientOptions, SdvComms, UnitName};
     use sdv::status::{SdvResult, SdvStatus, SdvStatusCode};
     // test catalog

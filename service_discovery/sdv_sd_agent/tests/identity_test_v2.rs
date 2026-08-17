@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use binder::{binder_impl::Binder, Interface, Result as BinderResult};
+use binder::{Interface, Result as BinderResult, binder_impl::Binder};
 use google_sdv_identity::aidl::google::sdv::identity::{
     ServiceFqin::ServiceFqin, ServiceIdentity::EcPublicKey::EcPublicKey,
     ServiceIdentity::ServiceIdentity,
@@ -106,7 +106,10 @@ fn create_with_invalid_identity_fails() {
     let _guard = lock.lock().unwrap();
     let create_error = create_and_register_identity("invalid_instance".to_string())
         .expect_err("Registration of identity with underscore in instance name should fail when authz enforcement enabled.");
-    assert_eq!(create_error.to_string(), "Status(-3, EX_ILLEGAL_ARGUMENT): 'invalid Instance Name: should consist of [a-z, 0-9, -] characters, found '_''");
+    assert_eq!(
+        create_error.to_string(),
+        "Status(-3, EX_ILLEGAL_ARGUMENT): 'invalid Instance Name: should consist of [a-z, 0-9, -] characters, found '_''"
+    );
 }
 
 #[test]

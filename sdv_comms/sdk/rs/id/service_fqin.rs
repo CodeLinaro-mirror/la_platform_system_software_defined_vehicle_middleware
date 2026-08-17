@@ -13,8 +13,8 @@
 // limitations under the License.
 
 use bytemuck::TransparentWrapper;
-use sdv_comms_bindgen::sdv_status_t;
 use sdv_comms_bindgen::ASDV_ServiceFqin;
+use sdv_comms_bindgen::sdv_status_t;
 use sdv_comms_bindgen::{
     ASDV_PACKAGE_NAME_MAX_SIZE_BYTES_INCLUDING_NUL,
     ASDV_SERVICE_BUNDLE_NAME_MAX_SIZE_BYTES_INCLUDING_NUL,
@@ -257,7 +257,10 @@ mod tests {
         let result = ServiceFqin::from_str(longest_fqin);
         let fqin = result.unwrap();
         assert_eq!(fqin.get_sdv_vm_name(), "vm-has-31-symbols-9012345678901");
-        assert_eq!(fqin.get_sdv_package_name(), "com.google.sdv.with_127_length_x01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234");
+        assert_eq!(
+            fqin.get_sdv_package_name(),
+            "com.google.sdv.with_127_length_x01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234"
+        );
         assert_eq!(
             fqin.get_service_bundle_name(),
             "ServiceWith_47_Symbols0123456789012345678901234"
@@ -366,7 +369,10 @@ mod tests {
             .unwrap();
 
         assert_eq!(fqin.get_sdv_vm_name(), "vm-has-31-symbols-9012345678901");
-        assert_eq!(fqin.get_sdv_package_name(), "com.google.sdv.with_127_length_x01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234");
+        assert_eq!(
+            fqin.get_sdv_package_name(),
+            "com.google.sdv.with_127_length_x01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234"
+        );
         assert_eq!(
             fqin.get_service_bundle_name(),
             "ServiceWith_47_Symbols0123456789012345678901234"
@@ -400,7 +406,7 @@ mod tests {
         for sdv_package_name in [
             "",
             "non.ascїї.sdv",
-            "com.google.sdv.with_128_length_x012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345"
+            "com.google.sdv.with_128_length_x012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345",
         ] {
             let err = ServiceFqin::builder()
                 .sdv_vm_name("vm")

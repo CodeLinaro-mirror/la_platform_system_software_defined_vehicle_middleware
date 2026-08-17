@@ -25,7 +25,7 @@ mod ffi_fn;
 mod ffi_struct;
 
 use proc_macro::TokenStream;
-use syn::{parse_macro_input, ItemFn, ItemStruct};
+use syn::{ItemFn, ItemStruct, parse_macro_input};
 
 use crate::ffi_struct::FfiStructKind;
 
