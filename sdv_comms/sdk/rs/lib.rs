@@ -16,8 +16,8 @@
 
 /// The single entry point for all Comms Stack SDK APIs.
 mod context;
-pub use crate::context::wait_for_agents;
 pub use crate::context::ContextRef;
+pub use crate::context::wait_for_agents;
 
 pub mod id;
 

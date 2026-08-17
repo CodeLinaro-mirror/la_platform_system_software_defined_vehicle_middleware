@@ -21,6 +21,7 @@ use async_trait::async_trait;
 use futures::{FutureExt, Stream, StreamExt};
 use protobuf::Message;
 use sdv_comms::{
+    ContextRef,
     dt::{
         Publisher as DtPublisher, Subscriber as DtSubscriber,
         SubscriberOptions as DtSubscriberOptions, SubscriberStream as DtStream,
@@ -30,7 +31,6 @@ use sdv_comms::{
         PublisherUnitMetadata, ServiceDiscoveryManager, ServiceUnitChangeEvent,
         ServiceUnitDefinition, UnitMetadata, UnitNameDiscoveryArgs, UnitRegistrationArgs, UnitType,
     },
-    ContextRef,
 };
 use sdv_mw_rs_comms::{
     Availability, ByteBuffersStream, ClientAttributes, ClientTransport, Communicate, Publication,
@@ -119,7 +119,7 @@ impl Communicate for SdvComms {
                 return Err(SdvStatus::with_message(
                     SdvStatusCode::Unimplemented,
                     "UnitQuery variant not handled.",
-                ))
+                ));
             }
         };
         Ok(Arc::new(SdvPublication::new(self.context, service_unit)))
@@ -465,7 +465,7 @@ impl Communicate for SdvComms {
                 return Err(SdvStatus::with_message(
                     SdvStatusCode::Unimplemented,
                     "UnitQuery variant not handled.",
-                ))
+                ));
             }
         };
 
@@ -550,10 +550,9 @@ mod test {
     use sdv_comms::id::ServiceFqin;
     use sdv_mw_commstests_protos::test_messages::{Payload, Pressure, VariableString};
     use sdv_mw_rs_comms::{
-        call_client_streaming_method, call_method, call_server_streaming_method, observe,
         ClientAttributes, ClientOptions, History, InstantReader, MethodMapBuilder, Publisher,
         PublisherMetadata, ServerAttributes, ServerOptions, SubscribeOptions, Subscriber, TypeName,
-        UnitName,
+        UnitName, call_client_streaming_method, call_method, call_server_streaming_method, observe,
     };
     use std::str::FromStr;
     use std::thread;
@@ -1244,12 +1243,14 @@ mod test {
         let _publisher = create_pressure_publisher(comms.clone(), service_unit_name, None).await;
 
         // THEN both event streams receives no items an available item.
-        assert!(tokio::time::timeout(
-            EVENT_STREAM_TIMEOUT,
-            registration_event_stream_created_at_start.next()
-        )
-        .await
-        .is_err(),);
+        assert!(
+            tokio::time::timeout(
+                EVENT_STREAM_TIMEOUT,
+                registration_event_stream_created_at_start.next()
+            )
+            .await
+            .is_err(),
+        );
     }
 
     #[tokio::test]

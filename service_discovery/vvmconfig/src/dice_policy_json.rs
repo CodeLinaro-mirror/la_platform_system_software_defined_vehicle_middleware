@@ -14,7 +14,7 @@
 
 use anyhow::anyhow;
 use dice_policy::{
-    Constraint, DicePolicy, NodeConstraints, EXACT_MATCH_CONSTRAINT, GREATER_OR_EQUAL_CONSTRAINT,
+    Constraint, DicePolicy, EXACT_MATCH_CONSTRAINT, GREATER_OR_EQUAL_CONSTRAINT, NodeConstraints,
 };
 use serde::Deserialize;
 
@@ -40,8 +40,8 @@ pub enum ConstraintJson {
 }
 
 mod base64_serde {
-    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use base64::Engine;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use serde::Deserialize;
     use serde::Deserializer;
 

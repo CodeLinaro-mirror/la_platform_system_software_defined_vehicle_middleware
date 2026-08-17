@@ -20,7 +20,7 @@ use log::{debug, error, info, warn};
 use std::io::Write;
 use std::str::FromStr;
 use std::thread::JoinHandle;
-use tokio::time::{sleep, Duration};
+use tokio::time::{Duration, sleep};
 use tokio_util::sync::CancellationToken;
 use tracing::instrument;
 
@@ -171,7 +171,9 @@ async fn wait_for_server_to_start(context: ContextRef) -> SdvResult<UnitIdentifi
         let server_identifier = discovery_result[0].get_unit_identifier();
         assert_eq!(server_identifier.get_unit_name(), TESTED_SERVER_SERVICE_UNIT);
 
-        info!("Non-connectable RPC server was not discovered due to ACLs configuration as it was expected.");
+        info!(
+            "Non-connectable RPC server was not discovered due to ACLs configuration as it was expected."
+        );
 
         info!(
             "Connectable RPC server identifiers: SID {}, UnitName {}",
@@ -232,7 +234,9 @@ async fn test_request_to_non_connectable_server(
 
     match non_connectable_client.unary_call("echo", b"hello_world").await {
         Ok(res) => {
-            let err_str = format!("Received response from non-connectable RPC server meaning that ACLs are not enforced: {res:?}");
+            let err_str = format!(
+                "Received response from non-connectable RPC server meaning that ACLs are not enforced: {res:?}"
+            );
             error!("{err_str}");
             Err(SdvStatus::with_message(SdvStatusCode::Internal, err_str))
         }
@@ -240,11 +244,15 @@ async fn test_request_to_non_connectable_server(
             if err.status_code() != SdvStatusCode::PermissionDenied
                 || !err.to_string().contains("ACL check didn't allow this operation")
             {
-                let err_str = format!("Unexpected error occurred while performing RPC request to non-connectable RPC server: {err}");
+                let err_str = format!(
+                    "Unexpected error occurred while performing RPC request to non-connectable RPC server: {err}"
+                );
                 error!("{err_str}");
                 Err(SdvStatus::with_message(SdvStatusCode::Internal, err_str))
             } else {
-                info!("Non-connectable RPC server denied connection due to ACLs configuration as it was expected.");
+                info!(
+                    "Non-connectable RPC server denied connection due to ACLs configuration as it was expected."
+                );
                 Ok(())
             }
         }
@@ -304,7 +312,9 @@ async fn wait_for_publisher_to_start(
         let publisher_identifier = discovery_result[0].get_unit_identifier();
         assert_eq!(publisher_identifier.get_unit_name(), TESTED_PUBLISHER_SERVICE_UNIT);
 
-        info!("Non-connectable DT publisher was not discovered due to ACLs configuration as it was expected.");
+        info!(
+            "Non-connectable DT publisher was not discovered due to ACLs configuration as it was expected."
+        );
 
         info!(
             "Connectable DT publisher identifiers: SID {}, UnitName {}",
@@ -415,11 +425,15 @@ async fn test_subscribe_to_non_connectable_publisher(
             // Error message is not propagated through C ABI layer, thus only
             // the status code can be verified.
             if err.status_code() != SdvStatusCode::PermissionDenied {
-                let err_str = format!("Unexpected error occurred while subscribing to non-connectable DT publisher: {err}");
+                let err_str = format!(
+                    "Unexpected error occurred while subscribing to non-connectable DT publisher: {err}"
+                );
                 error!("{err_str}");
                 Err(SdvStatus::with_message(SdvStatusCode::Internal, err_str))
             } else {
-                info!("Non-connectable DT publisher denied connection due to ACLs configuration as it was expected.");
+                info!(
+                    "Non-connectable DT publisher denied connection due to ACLs configuration as it was expected."
+                );
                 Ok(())
             }
         }

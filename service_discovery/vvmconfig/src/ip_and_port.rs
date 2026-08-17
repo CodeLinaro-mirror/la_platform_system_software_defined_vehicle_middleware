@@ -54,7 +54,7 @@ impl AsCborValue for IpAndPort {
                 Err(_) => {
                     return Err(semantic_error(
                         "IpAndPort::ip bstr must be either 4 or 16 bytes long",
-                    ))
+                    ));
                 }
             },
         };

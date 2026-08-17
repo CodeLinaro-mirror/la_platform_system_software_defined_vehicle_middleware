@@ -25,7 +25,7 @@ use crate::{
     {LocalMessageQueue, LocalPublisher},
 };
 use async_trait::async_trait;
-use futures::{channel::mpsc, Stream};
+use futures::{Stream, channel::mpsc};
 use sdv_comms::rpc::{RpcMethod, UnaryRpcMethod};
 use sdv_mw_rs_comms::{
     Availability, ByteBuffersStream, ClientAttributes, ClientOptions, ClientTransport, Communicate,
@@ -152,7 +152,7 @@ impl Communicate for LocalComms {
                 return Err(SdvStatus::with_message(
                     SdvStatusCode::Unimplemented,
                     "UnitQuery variant not handled.",
-                ))
+                ));
             }
         };
 
@@ -184,7 +184,7 @@ impl Communicate for LocalComms {
                 return Err(SdvStatus::with_message(
                     SdvStatusCode::Unimplemented,
                     "UnitQuery::Type not handled for create_registration_event_stream.",
-                ))
+                ));
             }
         };
 
@@ -330,8 +330,8 @@ mod test {
     use futures::StreamExt;
     use sdv_mw_commstests_protos::test_messages::Pressure;
     use sdv_mw_rs_comms::{
-        observe, History, InstantReader, Publisher, PublisherMetadata, SubscribeOptions,
-        Subscriber, TypeName, UnitName,
+        History, InstantReader, Publisher, PublisherMetadata, SubscribeOptions, Subscriber,
+        TypeName, UnitName, observe,
     };
 
     fn assert_send<T: Send>(_t: &T) {}

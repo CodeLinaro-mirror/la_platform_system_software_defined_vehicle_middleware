@@ -16,7 +16,7 @@ use crate::agents::SdvAgents;
 use crate::executor::{self, AsyncExecutor};
 
 use google_sdv_comms::aidl::google::sdv::comms::ContextInitializationToken::ContextInitializationToken;
-use sdv_comms_id::{register_new_identity, ServiceFqin, ServiceIdentity, ServicePublicKey};
+use sdv_comms_id::{ServiceFqin, ServiceIdentity, ServicePublicKey, register_new_identity};
 use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
 
 /// An implementation of the internals of Context object.

@@ -18,7 +18,7 @@ use std::convert::TryFrom;
 use std::fmt;
 use std::str::FromStr;
 
-use sdv_comms_id_validator::vm_name_validation::{validate_vm_name, VmNameValidationError};
+use sdv_comms_id_validator::vm_name_validation::{VmNameValidationError, validate_vm_name};
 
 /// Virtual Machine Name, e.g. `vm`, `front-left-vm-10`.
 #[repr(transparent)]

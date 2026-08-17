@@ -18,8 +18,8 @@ use crate::authz_service::ServiceUnitRegistry;
 use crate::{AclPolicyModel, AclPolicyProvider, AuthzResult, VmAuthzPolicyModel};
 use log::error;
 use sdv_comms_id::{
-    names::{PackageName, ServiceUnitName, TopicName, UnitTypeName, VmName},
     ServiceFqin,
+    names::{PackageName, ServiceUnitName, TopicName, UnitTypeName, VmName},
 };
 use sdv_comms_sd::discovery::UnitType;
 use std::str::FromStr;
@@ -62,7 +62,7 @@ impl AuthzViaPermissions {
         {
             Some(def) => def,
             None => {
-                return AuthzResult::ImplicitlyDenied("Failed to get unit definition".to_string())
+                return AuthzResult::ImplicitlyDenied("Failed to get unit definition".to_string());
             }
         };
 

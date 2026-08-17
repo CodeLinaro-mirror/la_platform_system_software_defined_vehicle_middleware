@@ -81,7 +81,7 @@ pub mod __macro_imports {
 #[cfg(test)]
 mod tests {
     use log::Level;
-    use sdv_status_rs::{sdv_status_t, SdvStatus, SdvStatusCode};
+    use sdv_status_rs::{SdvStatus, SdvStatusCode, sdv_status_t};
     use std::sync::Mutex;
 
     struct TestLogger {

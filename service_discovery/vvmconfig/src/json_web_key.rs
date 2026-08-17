@@ -37,8 +37,8 @@ pub struct JsonWebKey {
 }
 
 mod option_base64 {
-    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use base64::Engine;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use serde::Deserialize;
     use serde::Deserializer;
 

@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 use std::str::FromStr;
 
 use anyhow::anyhow;
-use sdv_comms_id::{names::PackageName, names::ServiceUnitName, names::UnitTypeName, ServiceFqin};
+use sdv_comms_id::{ServiceFqin, names::PackageName, names::ServiceUnitName, names::UnitTypeName};
 use tracing::instrument;
 
 use std::sync::Arc;
@@ -56,7 +56,7 @@ impl AuthzViaAcls {
             Err(err) => {
                 return AuthzResult::ExplicitlyDenied(format!(
                     "failed to create AuthzGuard: {err:?}"
-                ))
+                ));
             }
         };
 
@@ -78,7 +78,7 @@ impl AuthzViaAcls {
             Err(err) => {
                 return AuthzResult::ExplicitlyDenied(format!(
                     "failed to create AuthzGuard: {err:?}"
-                ))
+                ));
             }
         };
 

@@ -13,7 +13,7 @@
 // limitations under the License.
 #![allow(dead_code)]
 use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
-use std::ffi::{c_char, CStr};
+use std::ffi::{CStr, c_char};
 
 /// Copies `&str` into a NUL-terminated ASCII encoded byte array.
 pub fn str_to_bytes(in_str: &str, out_bytes: &mut [u8]) -> SdvResult<()> {

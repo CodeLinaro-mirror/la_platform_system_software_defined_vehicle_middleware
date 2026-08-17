@@ -23,14 +23,14 @@ mod test {
     use std::thread;
     use std::time::Duration;
     // sdv
-    use sdv::comms::id::ServiceFqin;
     use sdv::comms::ContextRef;
+    use sdv::comms::id::ServiceFqin;
     use sdv::mw::{SdvComms, SubscribeOptions};
     use sdv::status::SdvStatusCode;
     // test catalog
-    use sdv_mw_rs_sdv_vsidl_test_stable_pubsub_publishing_bundle::{publisher, PublishingBundle};
+    use sdv_mw_rs_sdv_vsidl_test_stable_pubsub_publishing_bundle::{PublishingBundle, publisher};
     use sdv_mw_rs_sdv_vsidl_test_stable_pubsub_subscribing_bundle::{
-        subscriber, SubscribingBundle,
+        SubscribingBundle, subscriber,
     };
     use vsidl_test_stable_pubsub_protos::tire::TirePressure;
 
@@ -426,10 +426,12 @@ mod test {
             .expect("pressure_pub publishing failed.");
 
         // THEN the observer's stream must still return None
-        assert!(tokio::time::timeout(PUBLISHER_DROP_SIGNAL_PROPAGATION, observer.next())
-            .await
-            .expect("We must get None from the stream instead of time out.")
-            .is_none());
+        assert!(
+            tokio::time::timeout(PUBLISHER_DROP_SIGNAL_PROPAGATION, observer.next())
+                .await
+                .expect("We must get None from the stream instead of time out.")
+                .is_none()
+        );
     }
 
     #[tokio::test]

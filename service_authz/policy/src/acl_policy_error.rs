@@ -37,6 +37,8 @@ pub enum ParseAclsError {
     DuplicateAclName(AclName),
     /// Indicates that `never_include` statement specifies more than just
     /// the VM name, which is not allowed.
-    #[error("ACL list {0:?} contains never_include statement {1:?} which specifies more than just the VM name, which is not allowed")]
+    #[error(
+        "ACL list {0:?} contains never_include statement {1:?} which specifies more than just the VM name, which is not allowed"
+    )]
     NeverIncludeSpecificationError(AclName, AclStatementStr),
 }

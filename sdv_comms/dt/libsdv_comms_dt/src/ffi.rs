@@ -20,7 +20,7 @@ use sdv_comms_ctx::ffi::ASDV_Context;
 use sdv_comms_id::ffi::ASDV_UnitIdentifier;
 use sdv_comms_sd::ffi::{ASDV_PublisherUnitMetadata, ASDV_UnitRegistrationArgs, ASDV_UnitType};
 use sdv_comms_stack_ffi_macro::comms_stack_ffi_fn;
-use sdv_status_rs::{sdv_status_t, SdvStatusCode};
+use sdv_status_rs::{SdvStatusCode, sdv_status_t};
 
 #[cfg(comms_stack_ffi)]
 pub(crate) mod ffi_impl;

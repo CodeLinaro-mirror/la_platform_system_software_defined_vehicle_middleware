@@ -15,7 +15,7 @@
 //! Represents ACL constant value type used to define ACL statements.
 
 use sdv_comms_id::ServiceFqin;
-use sdv_comms_id_validator::{validate_package_namespace, PackageNamespaceValidationError};
+use sdv_comms_id_validator::{PackageNamespaceValidationError, validate_package_namespace};
 use thiserror::Error;
 
 use std::fmt;
@@ -230,11 +230,7 @@ impl fmt::Display for FqinStatement {
         // VM name part should be dropped if it is `*`.
         let vm_name_part = {
             let vm_name = self.vm_name.to_string();
-            if vm_name == "*" {
-                String::new()
-            } else {
-                vm_name + ":"
-            }
+            if vm_name == "*" { String::new() } else { vm_name + ":" }
         };
 
         // Unlike other parts, package name part should not be dropped even if it is `*`.
@@ -243,21 +239,13 @@ impl fmt::Display for FqinStatement {
         // Service name part should be dropped if it is `*`.
         let service_name_part = {
             let service_name = self.service_name.to_string();
-            if service_name == "*" {
-                String::new()
-            } else {
-                String::from(".") + &service_name
-            }
+            if service_name == "*" { String::new() } else { String::from(".") + &service_name }
         };
 
         // Instance name part should be dropped if it is `*`.
         let instance_name_part = {
             let instance_name = self.instance_name.to_string();
-            if instance_name == "*" {
-                String::new()
-            } else {
-                String::from("/") + &instance_name
-            }
+            if instance_name == "*" { String::new() } else { String::from("/") + &instance_name }
         };
 
         write!(f, "{vm_name_part}{package_name_part}{service_name_part}{instance_name_part}")

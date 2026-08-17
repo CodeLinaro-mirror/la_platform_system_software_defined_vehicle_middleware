@@ -18,13 +18,13 @@
 use sdv_comms_common::{ptr, try_status};
 use sdv_comms_id::ffi::{ASDV_ServiceFqin, ASDV_ServiceIdentity};
 use sdv_comms_stack_ffi_macro::{comms_stack_ffi_fn, comms_stack_ffi_struct};
-use sdv_status_rs::{sdv_status_t, SdvStatus, SdvStatusCode};
+use sdv_status_rs::{SdvStatus, SdvStatusCode, sdv_status_t};
 
 #[cfg(comms_stack_ffi)]
 use sdv_comms_id::ServiceFqin;
 
 #[cfg(not(comms_stack_stub))]
-use crate::{agents, ContextImpl};
+use crate::{ContextImpl, agents};
 
 /// Privileged API.
 /// Waits (and blocks current thread) for SDV Comms Agents to be available, or start them if any

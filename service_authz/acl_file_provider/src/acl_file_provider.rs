@@ -299,10 +299,12 @@ mod tests {
             ),
         ];
 
-        assert_eq!(AclFileProvider::new(mappings.into_iter(), std::iter::empty(), None)
-            .unwrap_err()
-            .to_string(),
-            "Multiple Authz policy files found for com.package.Bundle: /acls/com.package.Bundle.textproto and /more_acls/com.package.Bundle.textproto");
+        assert_eq!(
+            AclFileProvider::new(mappings.into_iter(), std::iter::empty(), None)
+                .unwrap_err()
+                .to_string(),
+            "Multiple Authz policy files found for com.package.Bundle: /acls/com.package.Bundle.textproto and /more_acls/com.package.Bundle.textproto"
+        );
     }
 
     #[test]
@@ -355,11 +357,13 @@ mod tests {
         )
         .unwrap();
 
-        assert!(provider
-            .get_acl_policy_proto(&pkg_name, Some(&bundle_name))
-            .unwrap_err()
-            .to_string()
-            .contains("Failed to parse AuthzPolicy textproto file"));
+        assert!(
+            provider
+                .get_acl_policy_proto(&pkg_name, Some(&bundle_name))
+                .unwrap_err()
+                .to_string()
+                .contains("Failed to parse AuthzPolicy textproto file")
+        );
     }
 
     #[test]

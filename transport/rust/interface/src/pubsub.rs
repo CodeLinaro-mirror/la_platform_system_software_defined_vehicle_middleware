@@ -18,8 +18,8 @@
 
 use crate::codec;
 use crate::{ByteBuffersStream, InstantRead, Publish, ReadHistory, Subscribe};
-use futures::stream::Stream;
 use futures::StreamExt;
+use futures::stream::Stream;
 use log::warn;
 use protobuf::Message;
 use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};

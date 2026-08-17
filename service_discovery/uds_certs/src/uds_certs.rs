@@ -18,7 +18,7 @@ use crate::{
     cbor::{ce, x509_from_cbor_value, x509_to_cbor_value},
     validation::validate_chain,
 };
-use anyhow::{anyhow, Context};
+use anyhow::{Context, anyhow};
 use ciborium::value::Value;
 use coset::{AsCborValue, CborSerializable, CoseError};
 use hwtrust::publickey::PublicKey;

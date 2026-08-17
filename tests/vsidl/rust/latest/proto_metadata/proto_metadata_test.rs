@@ -23,24 +23,24 @@ mod test {
     // protobuf
     use protobuf::well_known_types::wrappers::BoolValue;
     use protobuf::{
-        reflect::FileDescriptor, reflect::MessageDescriptor, reflect::ReflectValueRef,
-        well_known_types, CodedInputStream, MessageDyn,
+        CodedInputStream, MessageDyn, reflect::FileDescriptor, reflect::MessageDescriptor,
+        reflect::ReflectValueRef, well_known_types,
     };
     // sdv
+    use sdv::comms::ContextRef;
     use sdv::comms::dt::{Subscriber as DtSubscriber, SubscriberOptions as DtSubscriberOptions};
     use sdv::comms::id::ServiceFqin;
     use sdv::comms::sd::{ServiceDiscoveryManager, ServiceUnitDefinition, UnitNameDiscoveryArgs};
-    use sdv::comms::ContextRef;
-    use sdv::mw::{clientlib, Publisher, SdvComms};
+    use sdv::mw::{Publisher, SdvComms, clientlib};
     use sdv_proto_reflection_rs::message_metadata::MessageMetadata;
     // sample
     use sdv_mw_rs_sdv_vsidl_tests_metadata_sample_bundle::PublisherDescriptors as PublisherDescriptorsFoo;
     use sdv_mw_rs_sdv_vsidl_tests_metadata_sample_bundle_without::PublisherDescriptors as PublisherDescriptorsBar;
     use vsidl_tests_proto_metadata::childdir::Child;
     use vsidl_tests_proto_metadata::reference::Neighbor;
-    use vsidl_tests_proto_metadata::sample_message::sample_message::Nested;
     use vsidl_tests_proto_metadata::sample_message::SampleMessage;
     use vsidl_tests_proto_metadata::sample_message::Sibling;
+    use vsidl_tests_proto_metadata::sample_message::sample_message::Nested;
     use vsidl_tests_proto_metadata_another::another::Another;
 
     const PACKAGE: &str = "sdv.vsidl.tests.metadata";

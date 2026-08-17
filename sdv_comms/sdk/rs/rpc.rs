@@ -21,7 +21,7 @@ pub mod client;
 mod server;
 
 mod codec;
-pub use client::{internal, Client, ClientOptions};
+pub use client::{Client, ClientOptions, internal};
 pub use server::{
     ClientStreamingRpcMethod, RpcMethod, Server, ServerOptions, ServerStreamingRpcMethod,
     UnaryRpcMethod,

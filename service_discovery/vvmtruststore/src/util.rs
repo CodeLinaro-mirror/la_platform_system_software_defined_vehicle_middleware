@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use CoseError::DecodeFailed;
 use anyhow::Context;
 use ciborium::de::Error;
 use coset::{CoseError, CoseKey};
 use hwtrust::publickey::PublicKey;
 use openssl::pkey::{PKey, Public};
-use CoseError::DecodeFailed;
 
 /// Helper function for creating a semantic CoseError.
 pub(crate) fn ce(s: &str) -> CoseError {

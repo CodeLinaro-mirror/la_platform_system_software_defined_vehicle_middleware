@@ -14,7 +14,7 @@
 
 //! Represents ACL constant value type used to define ACL statements.
 
-use sdv_comms_id_validator::{validate_vm_name, VmNameValidationError};
+use sdv_comms_id_validator::{VmNameValidationError, validate_vm_name};
 use thiserror::Error;
 
 use std::fmt;

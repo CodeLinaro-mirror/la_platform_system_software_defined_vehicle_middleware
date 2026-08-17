@@ -22,7 +22,7 @@ use std::io::Write;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use tokio::time::{sleep, Duration};
+use tokio::time::{Duration, sleep};
 use tokio_util::sync::CancellationToken;
 use tracing::instrument;
 

@@ -19,7 +19,7 @@ mod service_unit_definition;
 pub use service_unit_definition::ServiceUnitDefinition;
 
 mod unit_type;
-pub use unit_type::{UnitType, UNIT_TYPE_MAX_LENGTH_BYTES};
+pub use unit_type::{UNIT_TYPE_MAX_LENGTH_BYTES, UnitType};
 
 mod unit_name_discovery_args;
 pub use unit_name_discovery_args::UnitNameDiscoveryArgs;

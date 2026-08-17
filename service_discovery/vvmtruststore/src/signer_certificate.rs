@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use crate::{Claims, KeyUsage};
-use anyhow::{anyhow, bail, Context};
+use anyhow::{Context, anyhow, bail};
 use coset::{CborSerializable, CoseSign1};
 use hwtrust::publickey::PublicKey;
 use hwtrust_private_key::private_key::PrivateKey;

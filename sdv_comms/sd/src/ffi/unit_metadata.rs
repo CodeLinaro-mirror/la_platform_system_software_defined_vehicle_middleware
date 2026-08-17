@@ -15,7 +15,7 @@
 use core::ffi::c_char;
 use sdv_comms_common::ffi_str;
 use sdv_comms_stack_ffi_macro::{comms_stack_ffi_fn, comms_stack_ffi_struct};
-use sdv_status_rs::{derive, sdv_status_t, SdvStatusCode};
+use sdv_status_rs::{SdvStatusCode, derive, sdv_status_t};
 
 #[cfg(not(comms_stack_stub))]
 use crate::metadata::{InferredMetadata, PublisherUnitMetadata, ServerUnitMetadata};

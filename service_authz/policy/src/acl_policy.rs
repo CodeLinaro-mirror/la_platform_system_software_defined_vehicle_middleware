@@ -14,8 +14,8 @@
 
 //! Represent public interface related types of Authz policy crate.
 
-use sdv_comms_id::names::VmName;
 use sdv_comms_id::ServiceFqin;
+use sdv_comms_id::names::VmName;
 
 use std::str::FromStr;
 
@@ -23,7 +23,7 @@ use crate::acl_name::AclName;
 use crate::acl_policy_error::ParseAclsError;
 use crate::acl_statement_str::AclStatementStr;
 use crate::fqin_set::{FqinSet, FqinSetsIntersectionResult};
-use crate::fqin_statement::{has_vm_name_only_specified, FqinStatement};
+use crate::fqin_statement::{FqinStatement, has_vm_name_only_specified};
 use crate::instance_name_part::InstanceNamePart;
 use crate::package_name_part::PackageNamePart;
 use crate::selector::StarSelector;

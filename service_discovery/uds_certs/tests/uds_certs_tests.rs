@@ -22,15 +22,15 @@ mod validation;
 #[path = "../src/uds_certs.rs"]
 mod uds_certs;
 
-use anyhow::{anyhow, Context};
+use anyhow::{Context, anyhow};
 use coset::CborSerializable;
 use crypto_rpc::cert::{build_root_certificate, public_from_private, to_x509_common_name};
 use openssl::x509::X509;
 use sample_dice_handover::create_random_uds;
 use test_uds_certs_generator::{
-    create_x509_uds_cert_chain_from_pkey_secrets, generate_ec_p256_key, uds_public_pkey_from_uds,
-    UdsCertificateBuilder, UdsIntermediateCaCertificateBuilder, UdsRootCaCertificateBuilder,
-    AN_EXAMPLE_UDS_ID,
+    AN_EXAMPLE_UDS_ID, UdsCertificateBuilder, UdsIntermediateCaCertificateBuilder,
+    UdsRootCaCertificateBuilder, create_x509_uds_cert_chain_from_pkey_secrets,
+    generate_ec_p256_key, uds_public_pkey_from_uds,
 };
 use uds_certs::{UdsCertChain, UdsCertificates};
 use validation::verify_uds_certificate_subject;

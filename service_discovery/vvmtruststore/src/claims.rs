@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::{util::ce, KeyUsage};
+use crate::{KeyUsage, util::ce};
 use ciborium::value::Value;
 use coset::{AsCborValue, CborSerializable, CoseError, CoseKey};
 

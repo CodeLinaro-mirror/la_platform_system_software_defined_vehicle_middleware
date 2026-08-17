@@ -25,7 +25,7 @@ use google_sdv_service_discovery_common::aidl::google::sdv::service_discovery::c
 };
 use google_sdv_service_discovery_discovery::aidl::google::sdv::service_discovery::discovery::ServiceUnitDefinition::ServiceUnitDefinition;
 
-use binder::{binder_impl::Binder, Interface};
+use binder::{Interface, binder_impl::Binder};
 
 use test_agents::{
     get_identity_agent, get_registration_agent, get_service_discovery_agent,

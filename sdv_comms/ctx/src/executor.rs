@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use futures_executor::{ThreadPool, ThreadPoolBuilder};
-use sdv_status_rs::{derive, SdvResult, SdvStatusCode};
+use sdv_status_rs::{SdvResult, SdvStatusCode, derive};
 use std::future::Future;
 use std::pin::Pin;
 
