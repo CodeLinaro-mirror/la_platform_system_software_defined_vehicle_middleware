@@ -39,6 +39,8 @@ rust_binary {
         "sdv_spiffe_id_resolver@rust_defaults",
     ],
     rustlibs: [
+        "google.sdv.identity-V2-rust",
+        "google.sdv.lifecycle_manager-rust",
         "libsdv_middleware_flags",
     ],
     features: [
@@ -66,9 +68,29 @@ rust_test {
     ],
     rustlibs: [
         "libsdv_middleware_flags_test",
+        "google.sdv.identity-V2-rust",
+        "google.sdv.lifecycle_manager-rust",
+        "libmockall",
     ],
     features: [
         "lcm", // Enable lcm path for testing
+    ],
+    test_suites: [
+        "automotive-sdv-tests",
+        "general-tests",
+    ],
+}
+
+rust_test {
+    name: "sdv_spiffe_id_resolver_ivi_test",
+    defaults: [
+        "sdv_spiffe_id_resolver@rust_defaults",
+    ],
+    rustlibs: [
+        "libsdv_middleware_flags_test",
+    ],
+    features: [
+        "pm", // Calls PackageManager
     ],
     test_suites: [
         "automotive-sdv-tests",
@@ -81,6 +103,8 @@ rust_test {
     require_root: true,
     srcs: ["tests/integration_test.rs"],
     rustlibs: [
+        "libanyhow",
+        "libnix",
         "libsdv_aid",
         "libsdv_middleware_flags",
         "libserde_json",
