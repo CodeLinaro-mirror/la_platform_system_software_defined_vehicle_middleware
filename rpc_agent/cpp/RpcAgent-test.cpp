@@ -217,8 +217,11 @@ TEST_F(RpcAgentServerTest, GetNetworkInterfaceName_PropertyEmpty) {
 
 TEST_F(RpcAgentServerTest, RegisterServer_Success) {
     g_mock_prop_info = &g_placeholder_prop_info;
-    g_mock_prop_value =
-            "sdv_rpc";  // Valid interface name, ensure this interface exists or ioctl will fail
+    // Use "lo" (loopback interface) because the test requires an existing interface to in the
+    // network namespace of the test (root network namespace), else ioctl will fail. We don't use
+    // "sdv_rpc" because it would require the test to be entered in the sdv_rpc_ns network
+    // namespace, something that is difficult to do.
+    g_mock_prop_value = "lo";
 
     auto server_result = RpcAgentServer::startService();
     ASSERT_TRUE(server_result.ok());
@@ -264,7 +267,7 @@ TEST_F(RpcAgentServerTest, RegisterServer_GetNetworkInterfaceFails) {
 
 TEST_F(RpcAgentServerTest, RegisterServer_SetAgentMetadataFails) {
     g_mock_prop_info = &g_placeholder_prop_info;
-    g_mock_prop_value = "sdv_rpc";
+    g_mock_prop_value = "lo";
 
     auto server_result = RpcAgentServer::startService();
     ASSERT_TRUE(server_result.ok());
@@ -291,7 +294,7 @@ TEST_F(RpcAgentServerTest, RegisterServer_SetAgentMetadataFails) {
 
 TEST_F(RpcAgentServerTest, RegisterServerPort_AutoAssignSuccess) {
     g_mock_prop_info = &g_placeholder_prop_info;
-    g_mock_prop_value = "sdv_rpc";
+    g_mock_prop_value = "lo";
 
     auto server_result = RpcAgentServer::startService();
     ASSERT_TRUE(server_result.ok());
@@ -313,7 +316,7 @@ TEST_F(RpcAgentServerTest, RegisterServerPort_AutoAssignSuccess) {
 
 TEST_F(RpcAgentServerTest, RegisterServerPort_SpecificPortSuccess) {
     g_mock_prop_info = &g_placeholder_prop_info;
-    g_mock_prop_value = "sdv_rpc";
+    g_mock_prop_value = "lo";
 
     auto server_result = RpcAgentServer::startService();
     ASSERT_TRUE(server_result.ok());
