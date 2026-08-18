@@ -292,11 +292,9 @@ impl ServiceRegistry {
             name: service_unit_name.to_string(),
         };
 
-        if let Some(service_unit_definition) = storage.service_unit_registry.remove(&unit_to_remove)
         {
+            let service_unit_definition = storage.service_unit_registry.remove(&unit_to_remove)?;
             storage.listeners.on_service_unit_removed(&service_unit_definition);
-        } else {
-            return None;
         }
 
         storage.listeners.notify_local_unit_event(ServiceUnitEvent::UnregisterServiceUnit(
