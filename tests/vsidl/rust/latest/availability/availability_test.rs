@@ -186,7 +186,7 @@ mod test {
         )
         .await;
 
-        // THEN observer creation succeeds.
+        // THEN observer creation succeeded.
         assert!(result.is_ok());
 
         // WHEN creating the publisher.

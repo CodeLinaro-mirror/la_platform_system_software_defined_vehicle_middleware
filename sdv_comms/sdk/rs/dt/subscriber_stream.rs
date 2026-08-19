@@ -24,7 +24,7 @@ use std::time::Duration;
 use std::vec::Vec;
 
 use crate::ContextRef;
-use crate::dt::{Subscriber, SubscriberOptions};
+use crate::dt::{Subscriber, SubscriberOptions, SubscriberOptionsV2};
 use crate::id::UnitIdentifier;
 use crate::sd::{PublisherUnitMetadata, UnitType};
 
@@ -98,6 +98,7 @@ impl SubscriberStream {
     ///   method call and, if method succeeded, a new Subscriber instance.
     #[allow(useless_deprecated)]
     #[allow(unused_attributes)]
+    #[allow(deprecated)]
     #[deprecated(since = "2.0.0", note = "Use SubscriberStream.create_for_topic instead")]
     pub async fn create(
         context: ContextRef,
@@ -153,6 +154,7 @@ impl SubscriberStream {
     ///   method call and, if method succeeded, a new Subscriber instance.
     #[allow(useless_deprecated)]
     #[allow(unused_attributes)]
+    #[allow(deprecated)]
     #[deprecated(since = "2.0.0", note = "Use SubscriberStream.create_for_topic instead")]
     pub async fn create_for_multipub(
         context: ContextRef,
@@ -202,7 +204,7 @@ impl SubscriberStream {
     ///                       callbacks for internal notifications implementation.
     ///                       Using Duration::ZERO disables minimal interval.
     ///                       See SubscriberStream description for details.
-    ///    [IN] options: see SubscriberOptions for details
+    ///    [IN] options: see SubscriberOptions or SubscriberOptionsV2 for details
     ///
     /// Return value:
     ///   Returns a Future of SdvResult that contains SdvStatus of the
@@ -212,7 +214,7 @@ impl SubscriberStream {
         unit_type: &UnitType,
         topic_name: &str,
         min_interval: Duration,
-        options: SubscriberOptions,
+        options: impl Into<SubscriberOptionsV2>,
     ) -> SdvResult<SubscriberStream> {
         let subscriber =
             Subscriber::create_for_topic(context, unit_type, topic_name, options).await?;

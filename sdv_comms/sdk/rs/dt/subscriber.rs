@@ -19,7 +19,7 @@ use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode, derive};
 use std::ffi::c_void;
 
 use crate::ContextRef;
-use crate::dt::SubscriberOptions;
+use crate::dt::{SubscriberOptions, SubscriberOptionsV2};
 use crate::id::UnitIdentifier;
 use crate::sd::{PublisherUnitMetadata, UnitType};
 
@@ -49,6 +49,7 @@ impl Subscriber {
     ///   method call and, if method succeeded, a new Subscriber instance.
     #[allow(useless_deprecated)]
     #[allow(unused_attributes)]
+    #[allow(deprecated)]
     #[deprecated(since = "2.0.0", note = "Use Subscriber.create_for_topic instead")]
     pub async fn create(
         context: ContextRef,
@@ -99,12 +100,15 @@ impl Subscriber {
     ///   method call and, if method succeeded, a new Subscriber instance.
     #[allow(useless_deprecated)]
     #[allow(unused_attributes)]
+    #[allow(deprecated)]
     #[deprecated(since = "2.0.0", note = "Use Subscriber.create_for_topic instead")]
     pub async fn create_for_multipub(
         context: ContextRef,
         unit_type: &UnitType,
         options: SubscriberOptions,
     ) -> SdvResult<Subscriber> {
+        crate::dt::util::verify_publisher_exists_for_unit_type(context, unit_type).await?;
+
         type SubscribeToUnitTypeCb = OnceCallbackWrapper<OwnedOpaquePtr<ASDV_SubscriptionHandle>>;
 
         let (cb, fut) = SubscribeToUnitTypeCb::new_async();
@@ -142,7 +146,7 @@ impl Subscriber {
     ///    [IN] context: Reference to the local SDV Comm Stack Context object
     ///    [IN] unit_type: Unit Type of the publications to subscribe
     ///    [IN] topic_name: The name of the topic to subscribe to
-    ///    [IN] options: see SubscriberOptions for details
+    ///    [IN] options: see SubscriberOptions or SubscriberOptionsV2 for details
     ///
     /// Return value:
     ///   Returns a Future of SdvResult that contains SdvStatus of the
@@ -151,8 +155,15 @@ impl Subscriber {
         context: ContextRef,
         unit_type: &UnitType,
         topic_name: &str,
-        options: SubscriberOptions,
+        options: impl Into<SubscriberOptionsV2>,
     ) -> SdvResult<Subscriber> {
+        let options: SubscriberOptionsV2 = options.into();
+
+        if options.require_publisher_exists() {
+            crate::dt::util::verify_publisher_exists_for_topic(context, unit_type, topic_name)
+                .await?;
+        }
+
         type SubscribeToTopicCb = OnceCallbackWrapper<OwnedOpaquePtr<ASDV_SubscriptionHandle>>;
 
         let (cb, fut) = SubscribeToTopicCb::new_async();

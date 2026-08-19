@@ -24,7 +24,8 @@ use sdv_comms::{
     ContextRef,
     dt::{
         Publisher as DtPublisher, Subscriber as DtSubscriber,
-        SubscriberOptions as DtSubscriberOptions, SubscriberStream as DtStream,
+        SubscriberOptions as DtSubscriberOptions, SubscriberOptionsV2 as DtSubscriberOptionsV2,
+        SubscriberStream as DtStream,
     },
     rpc::{Client, ClientOptions, RpcMethod, Server, ServerOptions, UnaryRpcMethod},
     sd::{
@@ -164,7 +165,9 @@ impl Communicate for SdvComms {
             self.context,
             &unit_type,
             topic_name,
-            DtSubscriberOptions { fetch_last_message: options.read_on_subscribe() },
+            DtSubscriberOptionsV2::builder()
+                .fetch_last_message(options.read_on_subscribe())
+                .build(),
         )
         .await?;
         Ok(Box::new(SdvSubscriber::new(dt_subscriber)))
@@ -211,7 +214,9 @@ impl Communicate for SdvComms {
             &unit_type,
             topic_name,
             options.get_min_interval(),
-            DtSubscriberOptions { fetch_last_message: options.read_on_subscribe() },
+            DtSubscriberOptionsV2::builder()
+                .fetch_last_message(options.read_on_subscribe())
+                .build(),
         )
         .await?;
         Ok(Box::pin(dt_stream))

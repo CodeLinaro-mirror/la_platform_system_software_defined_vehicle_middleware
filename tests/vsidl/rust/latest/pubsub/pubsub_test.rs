@@ -281,18 +281,6 @@ mod test {
             clientlib::create_instant_reader(sdv_comms.as_ref(), sub_topic, subscribe_option)
                 .await
                 .expect("Create TirePressure instant_reader failed.");
-        let history = clientlib::create_history(
-            sdv_comms.as_ref(),
-            sub_topic,
-            &SubscribeOptions::builder()
-                .message_count(HISTORY_BUFFER_SIZE)
-                .instance_name(instance_name)
-                .build()
-                .unwrap(),
-        )
-        .await
-        .expect("Create TirePressure history failed.");
-
         // THEN observer does not get any data
         let result = tokio::time::timeout(OBSERVER_TIMEOUT_DURATION, observer.next()).await;
         assert!(result.is_err(), "Expected timeout, got: {:?}", result);
@@ -300,10 +288,6 @@ mod test {
         // THEN subscriber can't retrieve any message
         let read = subscriber.read_next_messages_buffered(1).unwrap();
         assert_eq!(read.len(), 0);
-
-        // THEN history can't retrieve any message
-        let read_history = history.read_from_history(1).unwrap();
-        assert_eq!(read_history.len(), 0);
 
         // THEN instant reader can't retrieve any message
         let instant_read = instant_reader.read_latest_message().await.unwrap();
@@ -409,7 +393,7 @@ mod test {
             subscribe_option,
         )
         .await;
-        assert!(history.is_ok());
+        assert!(history.is_err());
     }
 
     #[tokio::test]
