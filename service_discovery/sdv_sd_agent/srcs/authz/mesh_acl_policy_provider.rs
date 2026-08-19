@@ -110,7 +110,7 @@ impl AclPolicyProvider for MeshAclPolicyProvider {
     fn get_available_vm_names(&self) -> Vec<VmName> {
         let mut vm_names = vec![self.local_vm_name.clone()];
 
-        for (vm_name, _) in self.remote_vm_acl_policy_providers.lock().unwrap().iter() {
+        for vm_name in self.remote_vm_acl_policy_providers.lock().unwrap().keys() {
             vm_names.push(vm_name.clone());
         }
 
