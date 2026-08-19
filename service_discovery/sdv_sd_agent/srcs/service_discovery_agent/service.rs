@@ -322,6 +322,8 @@ fn pretty_print_vm_service_units(
         pretty_print_fqin(&sud.identity.name, writer)?;
         writeln!(writer)?;
 
+        writeln!(writer, "    SID: {:016X}", sud.identity.sid)?;
+
         write!(writer, "    Unit Type: ")?;
         pretty_print_unit_type(&sud.unitType, writer)?;
         writeln!(writer)?;
@@ -1221,6 +1223,19 @@ mod test {
         register_service_units(Arc::clone(&sd_agent_service.service_registry))?;
         assert!(suds.lock().unwrap().is_empty());
 
+        Ok(())
+    }
+
+    #[test]
+    fn dump_includes_sid_test() -> anyhow::Result<()> {
+        use binder::Interface;
+        let sd_agent_service = create_sd_agent_service(false)?;
+        register_service_units(Arc::clone(&sd_agent_service.service_registry))?;
+
+        let mut buf = Vec::new();
+        sd_agent_service.dump(&mut buf, &[])?;
+        let output = String::from_utf8(buf)?;
+        assert!(output.contains("    SID: "));
         Ok(())
     }
 }
