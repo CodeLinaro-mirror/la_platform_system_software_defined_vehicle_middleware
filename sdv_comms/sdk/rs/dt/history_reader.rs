@@ -19,6 +19,7 @@ use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode, derive};
 use std::ffi::c_void;
 
 use crate::ContextRef;
+use crate::dt::SubscriberOptionsV2;
 use crate::id::UnitIdentifier;
 use crate::sd::{PublisherUnitMetadata, UnitType};
 
@@ -107,10 +108,7 @@ impl HistoryReader {
     /// Non blocking.
     /// Subscribes to all publications of specified unit_type and topic_name, wires them into a
     /// single DataTunnel publication and creates a "history_buffer_size"-size history aggregator
-    /// for it. The subscription is made dynamically to all current and future publications of
-    /// the specified UnitType and topic_name. Creating more than one HistoryReader instance for
-    /// the same UnitType and topic_name will create independent objects with separate buffers and
-    /// subscription related resources.
+    /// for it. Requires that an active publisher exists on the specified UnitType and topic_name.
     ///
     /// Parameters:
     ///    [IN] context: Reference to the local SDV Comm Stack Context object
@@ -127,6 +125,45 @@ impl HistoryReader {
         topic_name: &str,
         history_buffer_size: u32,
     ) -> SdvResult<HistoryReader> {
+        Self::create_for_topic_with_options(
+            context,
+            unit_type,
+            topic_name,
+            history_buffer_size,
+            SubscriberOptionsV2::builder().require_publisher_exists(true).build(),
+        )
+        .await
+    }
+
+    /// Non blocking.
+    /// Subscribes to all publications of specified unit_type and topic_name, wires them into a
+    /// single DataTunnel publication and creates a "history_buffer_size"-size history aggregator
+    /// for it with options.
+    ///
+    /// Parameters:
+    ///    [IN] context: Reference to the local SDV Comm Stack Context object
+    ///    [IN] unit_type: Unit Type of the publications to subscribe
+    ///    [IN] topic_name: The topic_name to subscribe to
+    ///    [IN] history_buffer_size: Number of messages to store in history
+    ///    [IN] options: see SubscriberOptions or SubscriberOptionsV2 for details
+    ///
+    /// Return value:
+    ///   Returns a Future of SdvResult that contains SdvStatus of the
+    ///   method call and, if method succeeded, a new HistoryReader instance.
+    pub async fn create_for_topic_with_options(
+        context: ContextRef,
+        unit_type: &UnitType,
+        topic_name: &str,
+        history_buffer_size: u32,
+        options: impl Into<SubscriberOptionsV2>,
+    ) -> SdvResult<HistoryReader> {
+        let options: SubscriberOptionsV2 = options.into();
+
+        if options.require_publisher_exists() {
+            crate::dt::util::verify_publisher_exists_for_topic(context, unit_type, topic_name)
+                .await?;
+        }
+
         type SubscribeToHistoryCb = OnceCallbackWrapper<OwnedOpaquePtr<ASDV_HistoryHandle>>;
 
         let (cb, fut) = SubscribeToHistoryCb::new_async();

@@ -21,7 +21,7 @@ mod subscriber;
 pub use subscriber::Subscriber;
 
 mod subscriber_options;
-pub use subscriber_options::SubscriberOptions;
+pub use subscriber_options::{SubscriberOptions, SubscriberOptionsV2, SubscriberOptionsV2Builder};
 
 mod subscriber_stream;
 pub use subscriber_stream::SubscriberStream;
@@ -31,6 +31,8 @@ pub use history_reader::HistoryReader;
 
 mod instant_reader;
 pub use instant_reader::InstantReader;
+
+pub(crate) mod util;
 
 #[cfg(test)]
 mod e2e_test;

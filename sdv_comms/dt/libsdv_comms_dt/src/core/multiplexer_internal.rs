@@ -24,7 +24,6 @@ use sdv_comms_ctx::ContextImpl;
 use sdv_comms_id::UnitIdentifier;
 use sdv_comms_id::names::TopicName;
 use sdv_comms_sd::discovery::{ServiceUnitDefinition, UnitType};
-use sdv_comms_sd::manager as sd_manager;
 use sdv_comms_sd::metadata::{PublisherUnitMetadata, UnitMetadata};
 use sdv_status_rs::{SdvResult, SdvStatus, SdvStatusCode};
 use std::sync::{Arc, Mutex};
@@ -48,17 +47,6 @@ impl MultiplexerInternal {
         unit_type: &UnitType,
         subscription_flags: u64,
     ) -> SdvResult<MultiplexerInternal> {
-        // List all the publication with given UnitType
-        let sud_list = sd_manager::list_service_units_by_type(ctx, unit_type).await?;
-        // Return Error if no publication was found
-        // TODO(b/365408445): Fix this workaround when UnitType metadata is introduced.
-        if sud_list.is_empty() {
-            return Err(SdvStatus::with_message(
-                SdvStatusCode::NotFound,
-                "No services registered with the specified UnitType were found.",
-            ));
-        }
-
         let multiplexer_impl = MultiplexerImpl::create_shared(None);
 
         let listener = PublisherListener::create(ctx, subscription_flags, multiplexer_impl.clone());

@@ -23,7 +23,7 @@ use std::mem::ManuallyDrop;
 use std::sync::Mutex;
 
 use crate::ContextRef;
-use crate::dt::HistoryReader;
+use crate::dt::{HistoryReader, SubscriberOptionsV2};
 use crate::id::UnitIdentifier;
 use crate::sd::UnitType;
 
@@ -115,8 +115,36 @@ impl InstantReader {
         unit_type: &UnitType,
         topic: &str,
     ) -> SdvResult<InstantReader> {
+        Self::create_for_topic_with_options(
+            context,
+            unit_type,
+            topic,
+            SubscriberOptionsV2::default(),
+        )
+        .await
+    }
+
+    /// Creates a new `InstantReader` for the given UnitType and topic name with options.
+    ///
+    /// Parameters:
+    ///    [IN] context: Reference to the local SDV Comm Stack Context object.
+    ///    [IN] unit_type: Unit Type of the publications to monitor.
+    ///    [IN] topic: The topic name to monitor.
+    ///    [IN] options: see SubscriberOptions or SubscriberOptionsV2 for details
+    ///
+    /// Return value:
+    ///    Returns a Future of SdvResult that contains SdvStatus of the
+    ///    method call and, if method succeeded, a new InstantReader instance.
+    pub async fn create_for_topic_with_options(
+        context: ContextRef,
+        unit_type: &UnitType,
+        topic: &str,
+        options: impl Into<SubscriberOptionsV2>,
+    ) -> SdvResult<InstantReader> {
         // Create an internal HistoryReader with a buffer size of 1.
-        let history_reader = HistoryReader::create_for_topic(context, unit_type, topic, 1).await?;
+        let history_reader =
+            HistoryReader::create_for_topic_with_options(context, unit_type, topic, 1, options)
+                .await?;
         Ok(InstantReader { history_reader: Mutex::new(history_reader) })
     }
 
