@@ -1,0 +1,227 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+#[cfg(test)]
+mod test {
+    // rust
+    use futures::StreamExt;
+    use std::str::FromStr;
+    use std::sync::Arc;
+    use std::thread;
+    use std::time::Duration;
+    // sdv
+    use sdv::comms::ContextRef;
+    use sdv::comms::id::ServiceFqin;
+    use sdv::mw::{Availability, SdvComms, SubscribeOptions, clientlib};
+
+    // test catalog
+    use sdv_mw_rs_sdv_vsidl_test_v26q2_multipub_cabin_sensor::PublisherDescriptors as CabinPublisherDescriptors;
+    use sdv_mw_rs_sdv_vsidl_test_v26q2_multipub_hvac_control::SubscriberDescriptors as HvacSubscriberDescriptors;
+    use sdv_mw_rs_sdv_vsidl_test_v26q2_pubsub_publishing_bundle::PublisherDescriptors;
+    use sdv_mw_rs_sdv_vsidl_test_v26q2_pubsub_subscribing_bundle::SubscriberDescriptors;
+    use vsidl_test_v26q2_multipub_protos::cabin::CabinTemperature;
+    use vsidl_test_v26q2_pubsub_protos::tire::TirePressure;
+
+    // Timeout to ensure propagation of Availability updates across discovery processes.
+    const EVENT_STREAM_TIMEOUT: Duration = Duration::from_millis(500);
+    // Time required by Topic multiplexer to learn about publishers
+    const TOPIC_PROCESSING_DURATION: Duration = Duration::from_millis(200);
+
+    #[tokio::test]
+    async fn test_publication_availability() {
+        // We need to init Binder for the event registration stream
+        // as Binder is used internally by SDV Service Discovery.
+        // Events are not emitted unless `binder::ProcessState::start_thread_pool()`
+        // is called beforehand.
+        binder::ProcessState::start_thread_pool();
+
+        // Timeout to ensure propagation of Availability updates across discovery processes.
+        const EVENT_STREAM_TIMEOUT: Duration = Duration::from_millis(500);
+
+        let context = ContextRef::create(
+            ServiceFqin::from_str("vm:sdv.vsidl.test.v26q2.pubsub.PublishingBundle/availability")
+                .unwrap(),
+        );
+        let sdv_comms = Arc::new(SdvComms { context });
+
+        // AND GIVEN an availability stream.
+        let mut availability_stream = clientlib::create_registration_event_stream(
+            sdv_comms.as_ref(),
+            SubscriberDescriptors::<TirePressure>::TOPIC_ZERO,
+        )
+        .await
+        .expect("Availability stream creation failed");
+
+        // WHEN trying to create an observer.
+        let result = clientlib::create_observer(
+            sdv_comms.as_ref(),
+            SubscriberDescriptors::<TirePressure>::TOPIC_ZERO,
+            &SubscribeOptions::default(),
+        )
+        .await;
+
+        // THEN observer creation succeeds.
+        assert!(result.is_ok());
+
+        // --------------------- Publisher Initially Available -----------------------
+
+        // WHEN creating the publisher.
+        let mut pressure_pub = clientlib::create_publisher(
+            sdv_comms.as_ref(),
+            PublisherDescriptors::<TirePressure>::TOPIC_ZERO,
+        )
+        .await
+        .expect("Creating publisher for PublisherDescriptors::TOPIC_ZERO failed.");
+
+        // THEN the availability steam yields 'Available'.
+        assert_eq!(
+            tokio::time::timeout(EVENT_STREAM_TIMEOUT, availability_stream.next()).await,
+            Ok(Some(Availability::Available))
+        );
+
+        // AND THEN we can create an observer and receive messages
+        let pressure = 12823;
+
+        let mut observer = clientlib::create_observer(
+            sdv_comms.as_ref(),
+            SubscriberDescriptors::<TirePressure>::TOPIC_ZERO,
+            &SubscribeOptions::default(),
+        )
+        .await
+        .expect("observer creation for TirePressure::TOPIC_ZERO failed.");
+
+        // SLEEP to ensure the topic multiplexer is created on a separate process.
+        thread::sleep(TOPIC_PROCESSING_DURATION);
+
+        pressure_pub
+            .publish_buffered(&TirePressure { pressure, ..Default::default() })
+            .expect("pressure_pub pulishing failed.");
+
+        let received = observer.next().await.unwrap().unwrap();
+        assert_eq!(received.len(), 1);
+        assert_eq!(received[0].pressure, pressure);
+
+        // ----------------------------- Publisher Dropped  -----------------------------
+
+        // AND WHEN the publisher is dropped.
+        drop(pressure_pub);
+
+        // THEN the availability steam yields 'Unavailable'.
+        assert_eq!(
+            tokio::time::timeout(EVENT_STREAM_TIMEOUT, availability_stream.next()).await,
+            Ok(Some(Availability::Unavailable))
+        );
+
+        // SLEEP to ensure the topic multiplexer is created on a separate process.
+        thread::sleep(TOPIC_PROCESSING_DURATION);
+
+        // --------------------- Publisher Available Again after Drop -----------------------
+
+        // AND WHEN the publisher becomes available again
+        let mut pressure_pub = clientlib::create_publisher(
+            sdv_comms.as_ref(),
+            PublisherDescriptors::<TirePressure>::TOPIC_ZERO,
+        )
+        .await
+        .expect("creating publisher for PublisherDescriptors::TOPIC_ZERO failed.");
+        // THEN the availability steam yields 'Available'.
+        assert_eq!(
+            tokio::time::timeout(EVENT_STREAM_TIMEOUT, availability_stream.next()).await,
+            Ok(Some(Availability::Available))
+        );
+
+        // AND WHEN publishing a message:
+        let pressure_two = 84723;
+
+        // SLEEP to ensure the topic multiplexer is created on a separate process.
+        thread::sleep(TOPIC_PROCESSING_DURATION);
+
+        pressure_pub
+            .publish_buffered(&TirePressure { pressure: pressure_two, ..Default::default() })
+            .expect("pressure_pub publishing failed.");
+
+        let received = observer.next().await.unwrap().unwrap();
+        assert_eq!(received.len(), 1);
+        assert_eq!(received[0].pressure, pressure_two);
+    }
+
+    #[tokio::test]
+    async fn test_multipub_availability() {
+        // We need to init Binder for the event registration stream
+        // as Binder is used internally by SDV Service Discovery.
+        // Events are not emitted unless `binder::ProcessState::start_thread_pool()`
+        // is called beforehand.
+        binder::ProcessState::start_thread_pool();
+
+        let context = ContextRef::create(
+            ServiceFqin::from_str("vm:sdv.vsidl.test.v26q2.multipub.MultipubTest/availability")
+                .unwrap(),
+        );
+        let sdv_comms = Arc::new(SdvComms { context });
+
+        // AND GIVEN an availability stream.
+        let mut availability_stream = clientlib::create_registration_event_stream(
+            sdv_comms.as_ref(),
+            HvacSubscriberDescriptors::<CabinTemperature>::MULTIPUB,
+        )
+        .await
+        .expect("Availability stream creation failed");
+
+        // WHEN trying to create an observer.
+        let result = clientlib::create_observer(
+            sdv_comms.as_ref(),
+            HvacSubscriberDescriptors::<CabinTemperature>::MULTIPUB,
+            &SubscribeOptions::default(),
+        )
+        .await;
+
+        // THEN observer creation succeeds.
+        assert!(result.is_ok());
+
+        // WHEN creating the publisher.
+        let mut cabin_pub = clientlib::create_publisher(
+            sdv_comms.as_ref(),
+            CabinPublisherDescriptors::<CabinTemperature>::MULTIPUB,
+        )
+        .await
+        .expect("Creating publisher for CabinTemperature failed.");
+        // THEN the availability steam yields 'Available'.
+        assert_eq!(
+            tokio::time::timeout(EVENT_STREAM_TIMEOUT, availability_stream.next()).await,
+            Ok(Some(Availability::Available))
+        );
+
+        // AND THEN we can create an observer and receive messages
+        let cabin_temp = 8562;
+
+        let mut observer = clientlib::create_observer(
+            sdv_comms.as_ref(),
+            HvacSubscriberDescriptors::<CabinTemperature>::MULTIPUB,
+            &SubscribeOptions::default(),
+        )
+        .await
+        .expect("Create CabinTemperature observer failed.");
+
+        // SLEEP to ensure the topic multiplexer is created on a separate process.
+        thread::sleep(TOPIC_PROCESSING_DURATION);
+        cabin_pub
+            .publish_buffered(&CabinTemperature { temperature: cabin_temp, ..Default::default() })
+            .expect("cabin_pub pulishing failed.");
+
+        let received = observer.next().await.unwrap().unwrap();
+        assert_eq!(received.len(), 1);
+        assert_eq!(received[0].temperature, cabin_temp);
+    }
+}
