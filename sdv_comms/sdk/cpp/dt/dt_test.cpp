@@ -15,6 +15,7 @@
 #include "../sdv_comms_impl.hpp"
 
 #include <android-base/logging.h>
+#include <binder/ProcessState.h>
 #include <gtest/gtest.h>
 #include <sdv/ctx.h>
 #include <sdv/unit_metadata.h>
@@ -49,6 +50,7 @@ static const char kSampleUnitName[] = "testpub";
 namespace sdv_comms::dt::test {
 
 id::ServiceFqin _MakeTestServiceFqin() {
+    android::ProcessState::self()->startThreadPool();  // idempotent
     auto fqin_result = id::ServiceFqin::FromString(kSampleFqinStr);
     CHECK(fqin_result.has_value());
     return fqin_result.value();
@@ -66,6 +68,17 @@ std::unique_ptr<SdvComms> _MakeTestComms() {
 std::string _MakeTestUnitName() {
     static int i = 1;
     return std::string("testunit") + std::to_string(i++);
+}
+
+template <typename Predicate>
+bool WaitFor(Predicate pred, std::chrono::milliseconds timeout = std::chrono::seconds(5),
+             std::chrono::milliseconds step = std::chrono::milliseconds(10)) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (pred()) return true;
+        std::this_thread::sleep_for(step);
+    }
+    return pred();
 }
 
 sd::UnitRegistrationArgs _MakeTestUnitRegArgs(uint32_t version, uint32_t message_size,
@@ -429,15 +442,10 @@ TEST(PublisherHistoryReader, WriteAndReadMessages) {
 
     // Write may not be instantly visible to HistoryReader;
     // retry in a loop for up to 5 seconds.
-    bool data_available = false;
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    for (; !data_available && (std::chrono::steady_clock::now() < deadline);
-         std::this_thread::sleep_for(std::chrono::milliseconds(100))) {
-        auto available_result = hr->AvailableToRead();
-        ASSERT_TRUE(available_result.has_value());
-        data_available = (available_result.value() == 1U);
-    }
-    ASSERT_TRUE(data_available);
+    ASSERT_TRUE(WaitFor([&] {
+        auto res = hr->AvailableToRead();
+        return res.has_value() && (res.value() == 1U);
+    })) << "Timed out waiting for message to be available to HistoryReader.";
 
     uint8_t read_buf[] = {0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0};
     auto read_result = hr->ReadLastMessages(read_buf, sizeof(read_buf));
@@ -553,7 +561,8 @@ TEST(Subscriber, CreateForTopicSuccess) {
     ASSERT_TRUE(sub_result.has_value());
 
     // Wait for subscriber to discover publisher
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    ASSERT_TRUE(WaitFor([&] { return sub_result.value()->GetMetadata().GetMessageSize() > 0; }))
+            << "Timed out waiting for subscriber to discover publisher.";
 
     // Verify correct metadata
     auto metadata = sub_result.value()->GetMetadata();
@@ -596,15 +605,19 @@ TEST(Subscriber, CreateForTopicWriteRead) {
     auto sub = std::move(sub_result.value());
 
     // Wait for subscriber to discover publisher
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    ASSERT_TRUE(WaitFor([&] { return sub->GetMetadata().GetMessageSize() > 0; }))
+            << "Timed out waiting for subscriber to discover publisher.";
 
     // Write a message
     auto write_res = pub->WriteMessages(msg_buf, kMsgSize);
     ASSERT_TRUE(write_res.has_value());
     EXPECT_EQ(write_res.value(), 1U);
 
-    // Wait a short time to ensure delivery
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    // Wait for message to be available to read
+    ASSERT_TRUE(WaitFor([&] {
+        auto res = sub->AvailableToRead();
+        return res.has_value() && (res.value() >= 1U);
+    })) << "Timed out waiting for message to be available.";
 
     // Verify message available and read
     auto available_res = sub->AvailableToRead();
@@ -694,8 +707,11 @@ TEST(InstantReader, ReadLastMessageForTopic) {
     ASSERT_TRUE(reader_res.has_value());
     auto reader = std::move(reader_res.value());
 
-    // Wait a short time to ensure delivery
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    // Wait for message arrival from first publisher
+    ASSERT_TRUE(WaitFor([&] {
+        auto res = reader->ReadLastMessage();
+        return res.has_value() && !res.value().empty();
+    })) << "Timed out waiting for message arrival from first publisher.";
 
     // Check the result from first publisher
     auto read_res1 = reader->ReadLastMessage();
@@ -726,8 +742,11 @@ TEST(InstantReader, ReadLastMessageForTopic) {
     ASSERT_TRUE(write_res2.has_value());
     EXPECT_EQ(write_res2.value(), 1U);
 
-    // Wait a short time to ensure delivery
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    // Wait for message update from second publisher
+    ASSERT_TRUE(WaitFor([&] {
+        auto res = reader->ReadLastMessage();
+        return res.has_value() && (res.value() != read_msg1);
+    })) << "Timed out waiting for message update from second publisher.";
 
     // Check last message is now from pub2
     auto read_res2 = reader->ReadLastMessage();
@@ -766,8 +785,9 @@ TEST(HistoryReader, CreateForTopicSuccess) {
                                                      /* history_size = */ 10);
     ASSERT_TRUE(result.has_value());
 
-    // Wait a short time to ensure discovery
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    // Wait for history reader to discover publisher
+    ASSERT_TRUE(WaitFor([&] { return result.value()->GetMetadata().GetMessageSize() > 0; }))
+            << "Timed out waiting for history reader to discover publisher.";
 
     // Verify correct metadata
     auto pub_md_out = result.value()->GetMetadata();
@@ -807,8 +827,9 @@ TEST(HistoryReader, CreateForTopicReadWhenNothingAvailable) {
     auto hr = std::move(hr_res.value());
     EXPECT_NE(hr, nullptr);
 
-    // Wait a short time to ensure discovery
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    // Wait for history reader to discover publisher
+    ASSERT_TRUE(WaitFor([&] { return hr->GetMetadata().GetMessageSize() > 0; }))
+            << "Timed out waiting for history reader to discover publisher.";
 
     auto available_res = hr->AvailableToRead();
     ASSERT_TRUE(available_res.has_value());
@@ -875,24 +896,20 @@ TEST(HistoryReader, WriteAndReadMessagesForTopic) {
     ASSERT_TRUE(hr_res.has_value());
     auto hr = std::move(hr_res.value());
 
-    // Wait a short time to ensure discovery of both publishers
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    // Wait for history reader to discover publisher
+    ASSERT_TRUE(WaitFor([&] { return hr->GetMetadata().GetMessageSize() > 0; }))
+            << "Timed out waiting for history reader to discover publisher.";
 
     // Write message to 1st publisher
     auto write_res1 = pub1->WriteMessages(msg_buf1, kMsgSize);
     ASSERT_TRUE(write_res1.has_value());
     EXPECT_EQ(write_res1.value(), 1U);
 
-    // Wait for message to be available in HistoryReader.
-    bool data_available = false;
-    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    for (; !data_available && (std::chrono::steady_clock::now() < deadline);
-         std::this_thread::sleep_for(std::chrono::milliseconds(100))) {
-        auto available_result = hr->AvailableToRead();
-        ASSERT_TRUE(available_result.has_value());
-        data_available = (available_result.value() >= 1U);
-    }
-    ASSERT_TRUE(data_available);
+    // Wait for message to be available in HistoryReader
+    ASSERT_TRUE(WaitFor([&] {
+        auto res = hr->AvailableToRead();
+        return res.has_value() && (res.value() >= 1U);
+    })) << "Timed out waiting for message in HistoryReader.";
 
     // Read the message from history, expect msg1
     uint8_t read_buf[kMsgSize];
@@ -907,15 +924,10 @@ TEST(HistoryReader, WriteAndReadMessagesForTopic) {
     EXPECT_EQ(write_res2.value(), 1U);
 
     // Wait for the second message to be available
-    data_available = false;
-    deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    for (; !data_available && (std::chrono::steady_clock::now() < deadline);
-         std::this_thread::sleep_for(std::chrono::milliseconds(100))) {
-        auto available_result = hr->AvailableToRead();
-        ASSERT_TRUE(available_result.has_value());
-        data_available = (available_result.value() >= 2U);
-    }
-    ASSERT_TRUE(data_available);
+    ASSERT_TRUE(WaitFor([&] {
+        auto res = hr->AvailableToRead();
+        return res.has_value() && (res.value() >= 2U);
+    })) << "Timed out waiting for second message in HistoryReader.";
 
     // Read the last message (request 1 message), expect msg2 (the newest)
     read_result = hr->ReadLastMessages(read_buf, sizeof(read_buf));
