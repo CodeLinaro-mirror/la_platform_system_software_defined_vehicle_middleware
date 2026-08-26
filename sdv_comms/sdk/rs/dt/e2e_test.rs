@@ -1738,7 +1738,8 @@ async fn dt_test_topic_creation_without_publisher_option_v2() {
         let default_options = SubscriberOptionsV2::default();
 
         let sub_ok =
-            Subscriber::create_for_topic(ctx, &unit_type, topic_name, default_options).await;
+            Subscriber::create_for_topic(ctx, &unit_type, topic_name, default_options.clone())
+                .await;
         assert!(sub_ok.is_ok(), "Subscriber creation failed: {:?}", sub_ok.err());
 
         let stream_ok = SubscriberStream::create_for_topic(
@@ -1746,7 +1747,7 @@ async fn dt_test_topic_creation_without_publisher_option_v2() {
             &unit_type,
             topic_name,
             Duration::ZERO,
-            default_options,
+            default_options.clone(),
         )
         .await;
         assert!(stream_ok.is_ok(), "SubscriberStream creation failed: {:?}", stream_ok.err());
@@ -1756,7 +1757,7 @@ async fn dt_test_topic_creation_without_publisher_option_v2() {
             &unit_type,
             topic_name,
             history_size,
-            default_options,
+            default_options.clone(),
         )
         .await;
         assert!(history_ok.is_ok(), "HistoryReader creation failed: {:?}", history_ok.err());
@@ -1801,7 +1802,8 @@ async fn dt_test_topic_creation_without_publisher_option_v2_require_publisher_ex
         // require_publisher_exists(true) makes creation fail without publisher
         let fail_options = SubscriberOptionsV2::builder().require_publisher_exists(true).build();
 
-        let sub_err = Subscriber::create_for_topic(ctx, &unit_type, topic_name, fail_options).await;
+        let sub_err =
+            Subscriber::create_for_topic(ctx, &unit_type, topic_name, fail_options.clone()).await;
         assert_eq!(sub_err.err().map(|e| e.status_code()), Some(SdvStatusCode::NotFound));
 
         let stream_err = SubscriberStream::create_for_topic(
@@ -1809,7 +1811,7 @@ async fn dt_test_topic_creation_without_publisher_option_v2_require_publisher_ex
             &unit_type,
             topic_name,
             Duration::ZERO,
-            fail_options,
+            fail_options.clone(),
         )
         .await;
         assert_eq!(stream_err.err().map(|e| e.status_code()), Some(SdvStatusCode::NotFound));
@@ -1819,7 +1821,7 @@ async fn dt_test_topic_creation_without_publisher_option_v2_require_publisher_ex
             &unit_type,
             topic_name,
             history_size,
-            fail_options,
+            fail_options.clone(),
         )
         .await;
         assert_eq!(history_err.err().map(|e| e.status_code()), Some(SdvStatusCode::NotFound));
