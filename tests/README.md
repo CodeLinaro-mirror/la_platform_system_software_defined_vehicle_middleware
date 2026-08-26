@@ -20,19 +20,20 @@
 Functional e2e tests of middleware through `vsidlc`-generated code using SDV Comms Stack:
 
 - `vsidl/rust/latest`: Testing the latest work-in-progress Rust middleware APIs.
+- `vsidl/rust/26q2`: Testing the 26q2 release.
 - `vsidl/rust/stable`: Testing the last major release of Rust middleware APIs.
 
 1. Regenerate:
 
     ```bash
-    m regenerator
-    regenerator --root $ANDROID_BUILD_TOP/system/software_defined_vehicle/middleware/tests/vsidl
+    m vsidlc
+    vsidlc -r $ANDROID_BUILD_TOP/system/software_defined_vehicle/middleware/tests/vsidl
     ```
 
 2. Run all end-to-end tests in this directory:
 
     ```bash
     cvd create
-    export NOTIFY_AS_NATIVE=0.0.0.0:6520
+    export NOTIFY_AS_NATIVE=127.0.0.1:6520
     atest sdv_core_middleware_unit_vsidl*e2e_test
     ```

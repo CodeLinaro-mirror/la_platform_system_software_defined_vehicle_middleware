@@ -44,7 +44,7 @@ impl From<SubscriberOptions> for SubscriberOptionsV2 {
 /// Wraps Subscriber and SubscriberStream options (V2).
 ///
 /// This struct can only be created via the builder pattern using [SubscriberOptionsV2::builder].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubscriberOptionsV2 {
     fetch_last_message: bool,
     require_publisher_exists: bool,
@@ -82,7 +82,7 @@ impl SubscriberOptionsV2 {
 }
 
 /// Builder for [SubscriberOptionsV2].
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct SubscriberOptionsV2Builder {
     fetch_last_message: bool,
     require_publisher_exists: bool,

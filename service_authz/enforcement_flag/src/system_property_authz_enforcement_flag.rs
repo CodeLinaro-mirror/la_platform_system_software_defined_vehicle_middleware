@@ -61,8 +61,11 @@ impl AuthzEnforcementFlag for SystemPropertyAuthzEnforcementFlag {
 /// Returns authz enforcement strategy read from `sdv.authz.enable` system property.
 ///
 /// Returns `AuthzStrategy::PermissionsOnly` if flag is not set correctly, or error during
-/// reading system property, or property does not exist, or failed to determine whether the build
-/// type is "user".
+/// reading system property, or property does not exist.
+///
+/// Returns `AuthzStrategy::PermissionsOnly` or `AuthzStrategy::AclsOnly` in "user" build.
+/// Other strategies are replaced with `AuthzStrategy::PermissionsOnly` in "user" build.
+/// Assumes "user" build if failed to determine build type.
 fn get_enforcement_strategy_from_property<F, E>(property_path: &str, read_fn: F) -> AuthzStrategy
 where
     F: Fn(&str) -> Result<Option<String>, E>,
@@ -70,24 +73,19 @@ where
 {
     const DEFAULT_ENFORCEMENT_STRATEGY: AuthzStrategy = AuthzStrategy::PermissionsOnly;
 
-    match is_user_build(&read_fn) {
-        Ok(is_user_build) => {
-            if is_user_build {
-                // For `user` build we should always return DEFAULT_ENFORCEMENT_STRATEGY regardless of `sdv.authz.enable` value.
-                return DEFAULT_ENFORCEMENT_STRATEGY;
-            }
-        }
+    let is_user_build = match is_user_build(&read_fn) {
+        Ok(is_user_build) => is_user_build,
         Err(err) => {
             error!(
-                r#"Failed to determine whether build type is "user": {err:?}. Defaulting to {DEFAULT_ENFORCEMENT_STRATEGY:?}"#
+                r#"Failed to determine whether build type is "user": {err:?}. Assuming "user" build"#
             );
-            return DEFAULT_ENFORCEMENT_STRATEGY;
+            true
         }
-    }
+    };
 
     let _span = trace_span!("authz_perf::flag::is_enabled_by_system_property").entered();
 
-    match read_fn(property_path) {
+    let strategy = match read_fn(property_path) {
         Ok(Some(value)) => match value.as_str() {
             // Property values mapped to AuthzStrategy enum
             "acls_only" => AuthzStrategy::AclsOnly,
@@ -117,6 +115,15 @@ where
             );
             DEFAULT_ENFORCEMENT_STRATEGY
         }
+    };
+
+    if is_user_build
+        && strategy != AuthzStrategy::PermissionsOnly
+        && strategy != AuthzStrategy::AclsOnly
+    {
+        AuthzStrategy::PermissionsOnly
+    } else {
+        strategy
     }
 }
 
@@ -189,10 +196,13 @@ mod tests {
     }
 
     #[test]
-    fn test_permissions_only_for_all_authz_property_values_in_user_builds() {
+    fn test_permissions_only_for_all_authz_property_values_except_acls_only_in_user_builds() {
         let user_build = mock_prop_result(Ok(Some("user")));
 
         for &value in VALID_PROPERTY_VALUES {
+            if value == "acls_only" {
+                continue;
+            }
             let authz_prop_value = mock_prop_result(Ok(Some(value)));
 
             let strategy = get_enforcement_strategy(user_build.clone(), authz_prop_value);
@@ -201,10 +211,14 @@ mod tests {
     }
 
     #[test]
-    fn test_permissions_only_for_all_authz_property_values_on_build_prop_read_error() {
+    fn test_permissions_only_for_all_authz_property_values_except_acls_only_on_build_prop_read_error()
+     {
         let build_prop_read_error = mock_prop_result(Err("unknown build type error"));
 
         for &value in VALID_PROPERTY_VALUES {
+            if value == "acls_only" {
+                continue;
+            }
             let authz_prop_value = mock_prop_result(Ok(Some(value)));
 
             let strategy =
@@ -214,15 +228,46 @@ mod tests {
     }
 
     #[test]
-    fn test_permissions_only_for_all_authz_property_values_on_missing_build_prop() {
+    fn test_permissions_only_for_all_authz_property_values_except_acls_only_on_missing_build_prop()
+    {
         let missing_build_prop = mock_prop_result(Ok(None));
 
         for &value in VALID_PROPERTY_VALUES {
+            if value == "acls_only" {
+                continue;
+            }
             let authz_prop_value = mock_prop_result(Ok(Some(value)));
 
             let strategy = get_enforcement_strategy(missing_build_prop.clone(), authz_prop_value);
             assert_eq!(strategy, AuthzStrategy::PermissionsOnly);
         }
+    }
+
+    #[test]
+    fn test_acls_only_can_be_set_by_authz_property_value_in_user_build() {
+        let user_build = mock_prop_result(Ok(Some("user")));
+        let acls_only = mock_prop_result(Ok(Some("acls_only")));
+
+        let strategy = get_enforcement_strategy(user_build, acls_only);
+        assert_eq!(strategy, AuthzStrategy::AclsOnly);
+    }
+
+    #[test]
+    fn test_acls_only_can_be_set_by_authz_property_value_on_build_prop_read_error() {
+        let build_prop_read_error = mock_prop_result(Err("unknown build type error"));
+        let acls_only = mock_prop_result(Ok(Some("acls_only")));
+
+        let strategy = get_enforcement_strategy(build_prop_read_error, acls_only);
+        assert_eq!(strategy, AuthzStrategy::AclsOnly);
+    }
+
+    #[test]
+    fn test_acls_only_can_be_set_by_authz_property_value_on_missing_build_prop() {
+        let missing_build_prop = mock_prop_result(Ok(None));
+        let acls_only = mock_prop_result(Ok(Some("acls_only")));
+
+        let strategy = get_enforcement_strategy(missing_build_prop, acls_only);
+        assert_eq!(strategy, AuthzStrategy::AclsOnly);
     }
 
     #[test]
