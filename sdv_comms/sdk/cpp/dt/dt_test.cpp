@@ -57,6 +57,7 @@ id::ServiceFqin _MakeTestServiceFqin() {
 }
 
 ctx::Context _MakeTestContext() {
+    android::ProcessState::self()->startThreadPool();  // idempotent
     auto fqin = _MakeTestServiceFqin();
     return ctx::Context::Create(fqin).value();
 }
