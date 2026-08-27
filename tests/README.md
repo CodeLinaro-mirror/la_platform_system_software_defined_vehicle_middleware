@@ -20,8 +20,8 @@
 Functional e2e tests of middleware through `vsidlc`-generated code using SDV Comms Stack:
 
 - `vsidl/rust/latest`: Testing the latest work-in-progress Rust middleware APIs.
-- `vsidl/rust/26q2`: Testing the 26q2 release.
-- `vsidl/rust/stable`: Testing the last major release of Rust middleware APIs.
+- `vsidl/rust/26q2`: Testing the '26q2' release.
+- `vsidl/rust/pdk29`: Testing the 'pdk29' release.
 
 1. Regenerate:
 
