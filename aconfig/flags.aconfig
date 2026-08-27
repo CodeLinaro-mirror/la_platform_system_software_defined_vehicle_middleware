@@ -37,3 +37,10 @@ flag {
     description: "Use SPIFFE IDs (instead of Service FQINs) to achieve a unified program identity model."
     bug: "539437530"
 }
+
+flag {
+    name: "vm_scope"
+    namespace: "car_sdv"
+    description: "Extend ClientLib / Middleware to fulfill the requests for VM-scoped routing"
+    bug: "509830165"
+}
