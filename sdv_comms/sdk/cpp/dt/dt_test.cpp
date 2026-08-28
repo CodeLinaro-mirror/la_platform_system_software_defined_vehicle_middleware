@@ -15,7 +15,6 @@
 #include "../sdv_comms_impl.hpp"
 
 #include <android-base/logging.h>
-#include <binder/ProcessState.h>
 #include <gtest/gtest.h>
 #include <sdv/ctx.h>
 #include <sdv/unit_metadata.h>
@@ -56,7 +55,6 @@ id::ServiceFqin _MakeTestServiceFqin() {
 }
 
 ctx::Context _MakeTestContext() {
-    android::ProcessState::self()->startThreadPool();  // idempotent
     auto fqin = _MakeTestServiceFqin();
     return ctx::Context::Create(fqin).value();
 }
